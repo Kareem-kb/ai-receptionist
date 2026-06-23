@@ -1,6 +1,8 @@
 import express, { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import { handleChat } from './api/chat.js';
+import { initializeCheckpointer } from './db/checkpointer.js';
 
 dotenv.config();
 
@@ -44,6 +46,11 @@ app.post('/webhook', (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, () => {
+// Local Testing Route (Phase 4 Prototype)
+// This allows us to test the AI and Vector Store without WhatsApp
+app.post('/api/chat', handleChat);
+
+app.listen(PORT, async () => {
+  await initializeCheckpointer();
   console.log(`Server is running on http://localhost:${PORT}`);
 });

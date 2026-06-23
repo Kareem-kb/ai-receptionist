@@ -37,7 +37,7 @@ To ensure the MVP is shipped within the 3-week timeline, the following are stric
 - **NO Unofficial WhatsApp Packages:** All interactions must use standard HTTPS requests sent directly to the official Meta WhatsApp Cloud API.
 
 ## Execution Phases
-1. **Phase 1 (The Walking Skeleton):** An Express server deployed to Render that completes the Meta webhook handshake and echoes back basic text messages.
-2. **Phase 2 (Database Schema):** Setting up Postgres tables for Doctors, Slots, and Bookings.
-3. **Phase 3 (LangChain Tools):** Wiring the LLM directly to database execution scripts.
-4. **Phase 4 (RAG Integration):** Building the vector ingestion pipeline for medical service documents.
+1. **Phase 1 (Local AI & RAG Prototype):** Build the vector ingestion pipeline for medical service documents (`pgvector`) and expose a local Express API (`/api/chat`) to test LangChain document retrieval and AI answering in isolation.
+2. **Phase 2 (WhatsApp Webhook Skeleton):** Integrate the Meta WhatsApp Cloud API to handle the webhook handshake and connect incoming WhatsApp messages directly to our Phase 1 AI logic.
+3. **Phase 3 (Booking Database Schema):** Set up Supabase Postgres tables for Doctors, Slots, and Bookings.
+4. **Phase 4 (LangChain Tools & Actions):** Wire the LLM directly to the database by giving it "Tools" to read/write doctor availability slots and create real bookings.
