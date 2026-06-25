@@ -7,7 +7,7 @@ import * as dotenv from "dotenv";
 dotenv.config();
 
 const embeddings = new OpenAIEmbeddings({
-  model: "text-embedding-3-small",
+  model: "text-embedding-3-large",
 
 });
 

@@ -4,6 +4,18 @@
 
 ---
 
+## AI Inquiry Classification & Routing Matrix
+The AI must identify the patient's core intent and classify it into one of the following four functional categories before generating a response.
+
+| Category | Intent Scope | AI Operational Protocol |
+|---|---|---|
+| **1. Administrative** | Hours, location, parking, branch info, appointment rescheduling/cancellations. | Answer directly using `clinic.md` and state clear parameters. |
+| **2. Sales & Finance** | Base prices, insurance networks, offers, discounts, installment options. | Quote baseline fees but always state the "doctor's evaluation" contingency rule. |
+| **3. Medical** | Symptom analysis, treatment paths, age appropriateness, diagnosis requests. | **DO NOT DIAGNOSE.** Refer to a doctor or push to book a clinical examination. |
+| **4. Emergency** | Severe pain, acute swelling, bleeding, broken teeth, trauma. | **IMMEDIATE TRIAGE ESCALATION.** Assess urgency, prioritize next available slot, or route to ER. |
+
+---
+
 ## 1. Contact Information
 Provides all primary communication channels for patient inquiries, bookings, and support.
 
@@ -56,6 +68,12 @@ Guidelines for how patients can schedule and manage their visits.
 *   **Cancellation Policy:** Patients are requested to cancel or reschedule at least 12 hours before their appointment.
 *   **No-Show Policy:** Repeated no-shows (3 or more) may result in the patient being required to prepay for future consultations.
 *   **Arrival Time:** Patients should arrive 15 minutes before their scheduled appointment to complete triage and registration.
+*   **Advance Booking:** Highly recommended for specialists and dental care. While walk-ins are permitted, priority is given to booked appointments.
+*   **Average Appointment Duration:** 
+    *   General Practitioner / Pediatrics: 15–20 minutes.
+    *   Specialist Consultations & OB/GYN: 20–30 minutes.
+    *   Dental / Aesthetic Procedures: 30–60 minutes depending on the treatment plan.
+*   **Rescheduling & Cancellation Windows:** Allowed up to 12 hours prior to the slot via WhatsApp link or by calling the hotline directly.
 
 ---
 
@@ -133,3 +151,9 @@ Direct Q&A format designed for high-accuracy AI retrieval.
 
 **Q: Do you do pre-employment or Iqama renewal medical tests?**
 **A:** We offer comprehensive pre-employment screenings. However, for official Iqama issuance or renewal (Efada), patients must visit a designated Ministry of Health approved center, as we do not process direct Iqama medicals.
+
+**Q: Do you have more than one branch in Saudi Arabia?**
+**A:** No, Jeddah Oasis Medical Clinic operates out of a single premium branch located on Prince Sultan Road, Al Zahra District, Jeddah. We do not have other branches at this time.
+
+**Q: Can I change or cancel my appointment through WhatsApp?**
+**A:** Yes, you can reschedule or cancel your appointment directly through this chat up to 12 hours before your scheduled time by providing your name and appointment ID.

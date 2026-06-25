@@ -1,25 +1,21 @@
-import { createAgent, createMiddleware } from 'langchain';
-import { ChatOpenAI } from '@langchain/openai';
-import { trimMessages, SystemMessage } from '@langchain/core/messages';
+import { StateGraph, MessagesAnnotation, START, END } from '@langchain/langgraph';
+import { ToolNode } from '@langchain/langgraph/prebuilt';
+import { initChatModel } from 'langchain/chat_models/universal';
+import { trimMessages, SystemMessage, AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { checkpointer } from '../db/checkpointer.js';
 import { getSystemPrompt } from '../prompts/messages.js';
 
+// Your existing tools
 import {
   searchClinicKnowledgeBase,
   askUserForClarification,
 } from '@/tools/knowledge-base-tools.js';
-
 import {
   checkAvailability,
   bookAppointment,
   cancelAppointment,
   rescheduleAppointment,
 } from '../tools/booking-tools.js';
-
-const llmmModel = new ChatOpenAI({
-  modelName: 'gpt-4o-mini',
-  temperature: 0,
-});
 
 const agentTools = [
   searchClinicKnowledgeBase,
@@ -30,11 +26,9 @@ const agentTools = [
   rescheduleAppointment,
 ];
 
-// Memory Trimming Configuration
-// We keep the last 4000 tokens of messages to prevent infinite token accumulation.
-// Using a basic token estimator: ~50 tokens per message.
+// 1. Your exact trimmer logic
 const trimmer = trimMessages({
-  maxTokens: 3500,
+  maxTokens: 3750,
   strategy: 'last',
   tokenCounter: (messages) => messages.length * 50,
   includeSystem: true,
@@ -42,30 +36,71 @@ const trimmer = trimMessages({
   startOn: 'human',
 });
 
-// Instead of stateModifier, in the new createAgent API we use a Middleware
-// to dynamically inject the SystemPrompt and trim the messages before they hit the LLM.
-const trimAndPromptMiddleware = createMiddleware({
-  name: 'TrimAndPromptMiddleware',
-  wrapModelCall: async (request, handler) => {
-    // 1. Trim the conversation history
-    const trimmedMessages = await trimmer.invoke(request.messages);
-    
-    // 2. Generate the dynamic system prompt
-    const systemMessage = new SystemMessage(getSystemPrompt());
-    
-    // 3. Pass modified request to the LLM
-    return handler({
-      ...request,
-      messages: trimmedMessages,
-      systemMessage: request.systemMessage.concat(systemMessage),
-    });
-  },
+// 2. Pre-initialize Models (Do this OUTSIDE the request cycle)
+const conversationModel = await initChatModel('gpt-4o-mini', {
+  modelProvider: 'openai',
 });
+const modelWithTools = conversationModel.bindTools(agentTools);
 
-// 3. Best Practice: Use createAgent with the middleware pipeline
-export const agent = createAgent({
-  model: llmmModel,
-  tools: agentTools,
-  checkpointer: checkpointer,
-  middleware: [trimAndPromptMiddleware],
-});
+const toolNode = new ToolNode(agentTools);
+
+// 3. Define the Nodes
+async function agentNode(state: typeof MessagesAnnotation.State) {
+  // Replaces trimAndPromptMiddleware: Trim messages and inject system prompt natively
+  const trimmedMessages = await trimmer.invoke(state.messages);
+
+  // Strip previous turns' RAG/Tool data from context to prevent cost/latency bloat
+  let lastHumanMessageIndex = -1;
+  for (let i = trimmedMessages.length - 1; i >= 0; i--) {
+    if (trimmedMessages[i] instanceof HumanMessage) {
+      lastHumanMessageIndex = i;
+      break;
+    }
+  }
+  
+  const filteredMessages = trimmedMessages.filter((msg, index) => {
+    // Always keep messages from the current turn
+    if (index >= lastHumanMessageIndex) return true;
+    
+    // For previous turns, discard ToolMessages and AIMessages that just made tool calls
+    if (msg instanceof ToolMessage) return false;
+    if (msg instanceof AIMessage) {
+      if (msg.tool_calls && msg.tool_calls.length > 0) return false;
+    }
+    
+    return true;
+  });
+
+  const systemMessage = new SystemMessage(getSystemPrompt());
+  const timeMessage = new SystemMessage(
+    `[System Note]: The current local time at the clinic is ${new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' })}`
+  );
+  const messagesToModel = [systemMessage, ...filteredMessages, timeMessage];
+
+  // Call GPT-4o-mini
+  const response = await modelWithTools.invoke(messagesToModel);
+  return { messages: [response] };
+}
+
+function routeAfterAgent(state: typeof MessagesAnnotation.State) {
+  const lastMessage = state.messages[state.messages.length - 1] as AIMessage;
+
+  // If the agent used a tool (like checkAvailability), route to the tools node
+  if (lastMessage.tool_calls && lastMessage.tool_calls.length > 0) {
+    return 'tools';
+  }
+  // Otherwise, it's just normal conversation, so end the flow
+  return END;
+}
+
+// 4. Build and Compile the Graph
+const workflow = new StateGraph(MessagesAnnotation)
+  .addNode('agent', agentNode)
+  .addNode('tools', toolNode)
+
+  .addEdge(START, 'agent')
+  .addConditionalEdges('agent', routeAfterAgent)
+  .addEdge('tools', 'agent');
+
+// Exporting as 'agent' so your other files don't immediately break when importing
+export const agent = workflow.compile({ checkpointer });
