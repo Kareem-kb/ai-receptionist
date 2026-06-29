@@ -1,7 +1,13 @@
 import { StateGraph, MessagesAnnotation, START, END } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { initChatModel } from 'langchain/chat_models/universal';
-import { trimMessages, SystemMessage, AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import {
+  trimMessages,
+  SystemMessage,
+  AIMessage,
+  HumanMessage,
+  ToolMessage,
+} from '@langchain/core/messages';
 import { checkpointer } from '../db/checkpointer.js';
 import { getSystemPrompt } from '../prompts/messages.js';
 
@@ -28,7 +34,7 @@ const agentTools = [
 
 // 1. Your exact trimmer logic
 const trimmer = trimMessages({
-  maxTokens: 3750,
+  maxTokens: 4000,
   strategy: 'last',
   tokenCounter: (messages) => messages.length * 50,
   includeSystem: true,
@@ -57,17 +63,17 @@ async function agentNode(state: typeof MessagesAnnotation.State) {
       break;
     }
   }
-  
+
   const filteredMessages = trimmedMessages.filter((msg, index) => {
     // Always keep messages from the current turn
     if (index >= lastHumanMessageIndex) return true;
-    
+
     // For previous turns, discard ToolMessages and AIMessages that just made tool calls
     if (msg instanceof ToolMessage) return false;
     if (msg instanceof AIMessage) {
       if (msg.tool_calls && msg.tool_calls.length > 0) return false;
     }
-    
+
     return true;
   });
 

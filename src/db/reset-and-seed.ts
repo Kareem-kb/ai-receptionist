@@ -6,11 +6,9 @@ async function resetAndSeed() {
   console.log('⏳ Starting complete database reset...');
   try {
     // 1. Truncate ALL tables
-    console.log('🗑️  Clearing all tables (bookings, slots, memory, clinic_documents, doctors)...');
+    console.log('🗑️  Clearing all tables (appointments, memory, clinic_documents, doctors)...');
     await pool.query(`
       TRUNCATE 
-        bookings, 
-        slots, 
         checkpoints, 
         checkpoint_blobs, 
         checkpoint_writes, 
@@ -30,6 +28,24 @@ async function resetAndSeed() {
     // AND run the INSERT statement for the doctors.
     console.log('🌱 Seeding doctors...');
     await pool.query(sqlContent);
+
+    // 4. Apply the new appointments schema migration
+    console.log('🔄 Applying appointments schema refactoring (003)...');
+    const sql003Path = path.join(process.cwd(), 'src/db/003_refactor_appointments.sql');
+    const sql003Content = await fs.readFile(sql003Path, 'utf8');
+    await pool.query(sql003Content);
+
+    // 5. Apply security policies and extensions
+    console.log('🔒 Applying security policies (004)...');
+    const sql004Path = path.join(process.cwd(), 'src/db/004_security.sql');
+    const sql004Content = await fs.readFile(sql004Path, 'utf8');
+    await pool.query(sql004Content);
+
+    // 6. Apply reminders schema update
+    console.log('⏰ Applying reminders schema update (005)...');
+    const sql005Path = path.join(process.cwd(), 'src/db/005_reminders.sql');
+    const sql005Content = await fs.readFile(sql005Path, 'utf8');
+    await pool.query(sql005Content);
 
     console.log('✅ Database reset and doctors seeded successfully.');
     console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');

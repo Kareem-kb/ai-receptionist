@@ -3,6 +3,9 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import { handleChat } from './api/chat.js';
 import { initializeCheckpointer } from './db/checkpointer.js';
+import { processIncomingWhatsAppMessage } from './services/whatsapp.js';
+import { startReminderService } from './services/reminders.js';
+import { getCalendarEvent } from './api/calendar.js';
 
 dotenv.config();
 
@@ -40,7 +43,13 @@ app.post('/webhook', (req: Request, res: Response) => {
   const body = req.body;
   if (body.object) {
     console.log('Incoming Webhook POST request from Meta');
+    // Acknowledge the webhook immediately to prevent Meta retries
     res.sendStatus(200);
+    
+    // Process the incoming message in the background
+    processIncomingWhatsAppMessage(body).catch((err) => {
+      console.error('Error in async WhatsApp processing:', err);
+    });
   } else {
     res.sendStatus(404);
   }
@@ -50,7 +59,11 @@ app.post('/webhook', (req: Request, res: Response) => {
 // This allows us to test the AI and Vector Store without WhatsApp
 app.post('/api/chat', handleChat);
 
+// Calendar Endpoint
+app.get('/api/calendar/:id', getCalendarEvent);
+
 app.listen(PORT, async () => {
   await initializeCheckpointer();
+  startReminderService();
   console.log(`Server is running on http://localhost:${PORT}`);
 });

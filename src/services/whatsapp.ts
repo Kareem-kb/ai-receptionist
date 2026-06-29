@@ -1,0 +1,130 @@
+import axios from 'axios';
+import { agent } from '../agent/main-agent.js';
+import { HumanMessage } from '@langchain/core/messages';
+
+const getMetaApiUrl = () => {
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  return `https://graph.facebook.com/v19.0/${phoneId}/messages`;
+};
+
+export const sendWhatsAppMessage = async (to: string, text: string): Promise<void> => {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  
+  if (!token) {
+    console.error('Missing WHATSAPP_ACCESS_TOKEN');
+    return;
+  }
+
+  try {
+    await axios.post(
+      getMetaApiUrl(),
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'text',
+        text: { body: text },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+  } catch (error: unknown) {
+    if (axios.isAxiosError(error)) {
+      console.error('Error sending WhatsApp message:', error.response?.data || error.message);
+    } else {
+      console.error('Error sending WhatsApp message:', error);
+    }
+  }
+};
+
+interface MetaWebhookPayload {
+  entry?: Array<{
+    changes?: Array<{
+      value?: {
+        messages?: Array<{
+          from: string;
+          type: string;
+          text?: { body: string };
+        }>;
+      };
+    }>;
+  }>;
+}
+
+export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): Promise<void> => {
+  try {
+    // Validate payload structure
+    const entry = body.entry?.[0];
+    const changes = entry?.changes?.[0];
+    const value = changes?.value;
+    const messages = value?.messages;
+
+    if (!messages || messages.length === 0) {
+      return; // Not a message event (could be a status update like delivered/read)
+    }
+
+    const messageObj = messages[0];
+    const senderPhone = messageObj.from; // User's WhatsApp number
+    
+    // Only process text messages for now
+    if (messageObj.type !== 'text' || !messageObj.text) {
+      await sendWhatsAppMessage(senderPhone, 'Sorry, I can only understand text messages at the moment.');
+      return;
+    }
+
+    const messageText = messageObj.text.body;
+    console.log(`[WhatsApp] Received message from ${senderPhone}: ${messageText}`);
+
+    // Stream the graph state to intercept tool calls for intermediate messages
+    // Use the phone number as the thread_id to persist memory per user
+    const stream = await agent.stream(
+      { messages: [new HumanMessage(messageText)] },
+      { configurable: { thread_id: senderPhone }, streamMode: "values" }
+    );
+
+    let finalReply = "";
+
+    for await (const chunk of stream) {
+      const lastMessage = chunk.messages[chunk.messages.length - 1];
+
+      if (lastMessage._getType() === "ai") {
+        const aiMessage = lastMessage as unknown as Record<string, unknown>;
+        const toolCalls = aiMessage.tool_calls as Array<{ name: string }>;
+        
+        if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+          const toolNames = toolCalls.map((t) => t.name).join(", ");
+          console.log(`[WhatsApp] AI is running tools: ${toolNames}`);
+          
+          // Send an intermediate "thinking" message so the user isn't left hanging
+          await sendWhatsAppMessage(senderPhone, "Give me a moment, I'm checking the system for you... ⏳");
+        } 
+        else if (aiMessage.content) {
+          finalReply = typeof aiMessage.content === 'string' 
+            ? aiMessage.content 
+            : JSON.stringify(aiMessage.content);
+        }
+      }
+    }
+
+    if (finalReply) {
+      console.log(`[WhatsApp] Sending reply to ${senderPhone}`);
+      await sendWhatsAppMessage(senderPhone, finalReply);
+    }
+    
+  } catch (error) {
+    console.error('Error processing WhatsApp message:', error);
+    // Try to notify user of system failure if possible
+    try {
+      const senderPhone = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from;
+      if (senderPhone) {
+        await sendWhatsAppMessage(senderPhone as string, "I'm currently experiencing technical difficulties. Please try again later.");
+      }
+    } catch {
+      // Ignore fallback error
+    }
+  }
+};

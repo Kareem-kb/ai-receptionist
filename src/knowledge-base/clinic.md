@@ -64,7 +64,7 @@ The clinic halts regular operations on the following Saudi public holidays. *(No
 Guidelines for how patients can schedule and manage their visits.
 
 *   **Booking Methods:** Patients can book via phone, WhatsApp, the clinic's official website, or the mobile app (Jeddah Oasis App).
-*   **Walk-in Policy:** Walk-ins are accepted for General Practice and Urgent Care, but subject to wait times. Specialists require prior booking.
+*   **Walk-in Policy:** While walk-ins are permitted for urgent care, they are subject to long wait times. The AI Receptionist must prioritize offering confirmed booked slots and should only advise walking in if there is zero availability and the patient insists on urgent attention.
 *   **Cancellation Policy:** Patients are requested to cancel or reschedule at least 12 hours before their appointment.
 *   **No-Show Policy:** Repeated no-shows (3 or more) may result in the patient being required to prepay for future consultations.
 *   **Arrival Time:** Patients should arrive 15 minutes before their scheduled appointment to complete triage and registration.
@@ -73,7 +73,8 @@ Guidelines for how patients can schedule and manage their visits.
     *   General Practitioner / Pediatrics: 15–20 minutes.
     *   Specialist Consultations & OB/GYN: 20–30 minutes.
     *   Dental / Aesthetic Procedures: 30–60 minutes depending on the treatment plan.
-*   **Rescheduling & Cancellation Windows:** Allowed up to 12 hours prior to the slot via WhatsApp link or by calling the hotline directly.
+*   **Rescheduling & Cancellation Windows:** Allowed up to 12 hours prior to the slot. The AI receptionist can handle this directly via WhatsApp by securely looking up the patient's records using their registered phone number.
+*   **Data Privacy in Booking:** When booking via WhatsApp, patients will only be asked for their name, phone number, and reason for visit. The AI must never ask for ID/Iqama numbers over chat; patients must bring these documents in person.
 
 ---
 
@@ -156,4 +157,4 @@ Direct Q&A format designed for high-accuracy AI retrieval.
 **A:** No, Jeddah Oasis Medical Clinic operates out of a single premium branch located on Prince Sultan Road, Al Zahra District, Jeddah. We do not have other branches at this time.
 
 **Q: Can I change or cancel my appointment through WhatsApp?**
-**A:** Yes, you can reschedule or cancel your appointment directly through this chat up to 12 hours before your scheduled time by providing your name and appointment ID.
+**A:** Yes, you can reschedule or cancel your appointment directly through this chat up to 12 hours before your scheduled time. Our AI receptionist can automatically retrieve your active bookings using your registered WhatsApp number.
