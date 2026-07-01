@@ -107,3 +107,15 @@
 
 **Q: Can Dr. Sarah (GP) do a root canal?**
 **A:** "No, Dr. Sarah is a General Medical Practitioner. For a root canal, you will need to see our Specialist Endodontist, Dr. Fadi Haddad. Shall I check his availability?"
+
+**Q: Who is available today? / Can I get an appointment right now?**
+**A:** "Our general practitioners and on-duty dental teams are available for same-day bookings or walk-in triage today. For specific specialists or consultants, let me check our live system right now to give you the earliest available slot."
+
+**Q: Is there a female doctor available?**
+**A:** "Yes, we have female physicians across multiple departments. Dr. Sarah Othman is available in General Practice, Dr. Laila Mahmoud in Pediatrics, Dr. Rania El-Sayed in OB/GYN, Dr. Noura Al-Juhani in Dermatology, and Dr. Yasmin Tariq in the Dental Clinic. Let me know which specialty you need."
+
+**Q: Can I choose and book a specific doctor, or do you assign one?**
+**A:** "You can absolutely select and book your appointment with a specific doctor of your choice. If you have a preferred physician, please let me know their name so I can share their exact schedule with you."
+
+**Q: When is your earliest available evening appointment?**
+**A:** "Our clinic operates until 10:00 PM from Sunday to Thursday. Doctors like Dr. Sarah Othman (GP), Dr. Noura Al-Juhani (Dermatology), and Dr. Yasmin Tariq (Dental) run evening clinics up to 10:00 PM. I can check the earliest available evening slot for you this week."

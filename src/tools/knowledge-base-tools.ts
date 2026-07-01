@@ -8,10 +8,13 @@ import { vectorStore } from "../db/vector-store.js";
 export const searchClinicKnowledgeBase = tool(
   async ({ query }) => {
     try {
-      const results = await vectorStore.similaritySearchWithScore(query, 3);
+      const results = await vectorStore.maxMarginalRelevanceSearch(query, {
+        k: 3,
+        fetchK: 10,
+      });
       
       return results
-        .map(([doc, score]) => `(Relevance Score: ${score.toFixed(3)})\n${doc.pageContent}`)
+        .map((doc) => doc.pageContent)
         .join("\n\n---\n\n");
     } catch (error) {
       console.error("🚨 Error searching vector store:", error);
