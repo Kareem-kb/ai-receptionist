@@ -1,6 +1,7 @@
 import { StateGraph, MessagesAnnotation, START, END } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { initChatModel } from 'langchain/chat_models/universal';
+import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import {
   trimMessages,
   SystemMessage,
@@ -9,7 +10,7 @@ import {
   ToolMessage,
 } from '@langchain/core/messages';
 import { checkpointer } from '../db/checkpointer.js';
-import { getSystemPrompt } from '../prompts/messages.js';
+import { getAgentSystemPrompt, getResponderSystemPrompt } from '../prompts/messages.js';
 
 // Your existing tools
 import {
@@ -48,6 +49,11 @@ const conversationModel = await initChatModel('gpt-4o-mini', {
 });
 const modelWithTools = conversationModel.bindTools(agentTools);
 
+const responderModel = new ChatGoogleGenerativeAI({
+  model: 'gemini-2.5-flash',
+  apiKey: process.env.GOOGLE_API_KEY,
+});
+
 const toolNode = new ToolNode(agentTools);
 
 // 3. Define the Nodes
@@ -77,7 +83,7 @@ async function agentNode(state: typeof MessagesAnnotation.State) {
     return true;
   });
 
-  const systemMessage = new SystemMessage(getSystemPrompt());
+  const systemMessage = new SystemMessage(getAgentSystemPrompt());
   const timeMessage = new SystemMessage(
     `[System Note]: The current local time at the clinic is ${new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' })}`
   );
@@ -88,6 +94,25 @@ async function agentNode(state: typeof MessagesAnnotation.State) {
   return { messages: [response] };
 }
 
+async function responderNode(state: typeof MessagesAnnotation.State) {
+  const messages = state.messages;
+  const agentMessage = messages[messages.length - 1];
+  const internalDraft = agentMessage.content;
+  
+  const systemMessage = new SystemMessage(getResponderSystemPrompt());
+  const prompt = [
+    systemMessage,
+    ...messages.slice(0, -1),
+    new HumanMessage(`INTERNAL AGENT DRAFT TO TRANSLATE AND FORMAT:\n${internalDraft}`)
+  ];
+  
+  const response = await responderModel.invoke(prompt);
+  // Overwrite the agent's message so the state only has the final user-facing response
+  response.id = agentMessage.id;
+  
+  return { messages: [response] };
+}
+
 function routeAfterAgent(state: typeof MessagesAnnotation.State) {
   const lastMessage = state.messages[state.messages.length - 1] as AIMessage;
 
@@ -95,18 +120,20 @@ function routeAfterAgent(state: typeof MessagesAnnotation.State) {
   if (lastMessage.tool_calls && lastMessage.tool_calls.length > 0) {
     return 'tools';
   }
-  // Otherwise, it's just normal conversation, so end the flow
-  return END;
+  // Otherwise, route to responder
+  return 'responder';
 }
 
 // 4. Build and Compile the Graph
 const workflow = new StateGraph(MessagesAnnotation)
   .addNode('agent', agentNode)
   .addNode('tools', toolNode)
+  .addNode('responder', responderNode)
 
   .addEdge(START, 'agent')
   .addConditionalEdges('agent', routeAfterAgent)
-  .addEdge('tools', 'agent');
+  .addEdge('tools', 'agent')
+  .addEdge('responder', END);
 
 // Exporting as 'agent' so your other files don't immediately break when importing
 export const agent = workflow.compile({ checkpointer });

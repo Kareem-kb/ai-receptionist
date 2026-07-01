@@ -53,7 +53,11 @@ To run the server in development mode (with hot-reloading):
 pnpm run dev
 ```
 
-*Note: To test WhatsApp webhooks locally, you will need to expose your local server to the internet using a tool like [Ngrok](https://ngrok.com/) or [Localtunnel](https://theboroer.github.io/localtunnel-www/).*
+*Note: To test WhatsApp webhooks locally, you will need to expose your local server to the internet using Ngrok. You can run Ngrok with your static domain so the webhook URL remains the same:*
+```bash
+ngrok http --url=phillis-sanded-patsy.ngrok-free.dev 3000
+```
+*Your Meta Webhook callback URL will then be `https://phillis-sanded-patsy.ngrok-free.dev/webhook`.*
 
 ### Building for Production (Docker)
 

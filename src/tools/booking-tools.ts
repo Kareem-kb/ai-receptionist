@@ -173,7 +173,7 @@ export const bookAppointment = tool(
   },
   {
     name: 'book_appointment',
-    description: 'Book an appointment by reserving a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly confirmed they want to book a specific time and date.',
+    description: 'Book an appointment by reserving a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly confirmed they want to book a specific time, date, AND a specific doctor. If there are multiple doctors available for a slot, you MUST ask the patient to choose a specific doctor first.',
     schema: z.object({
       doctorName: z.string().describe('The full name of the doctor (e.g., "Dr. Khalid Al-Faisal").'),
       startTime: z.string().describe('The exact ISO string of the slot start time.'),

@@ -52,7 +52,7 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
       `LOCATION:Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia`,
       'END:VEVENT',
       'END:VCALENDAR'
-    ].join('\\r\\n');
+    ].join('\r\n');
 
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="appointment_${apt.id.split('-')[0]}.ics"`);
