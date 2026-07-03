@@ -1,5 +1,5 @@
 {
-  "name": "ai-mind",
+  "name": "@ai-mind/backend",
   "version": "1.0.0",
   "description": "",
   "main": "dist/index.js",
@@ -10,7 +10,8 @@
     "start": "node dist/index.js",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.ts\"",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "ingest": "tsx src/db/ingest-knowledge-base.ts"
   },
   "keywords": [],
   "author": "",
