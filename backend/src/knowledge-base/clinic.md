@@ -37,6 +37,7 @@ Information to help patients navigate to the clinic and understand parking avail
 
 *   **City:** Jeddah, Kingdom of Saudi Arabia
 *   **Physical Address:** Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia.
+*   **Google Maps Link:** https://maps.app.goo.gl/rmtyJ5e2xoSBGj5i8
 *   **Landmark:** Next to Al-Zahra Grand Mosque, opposite the Jarir Bookstore.
 *   **Parking Information:** Free underground parking is available for all patients. Access is via the side street (Al-Batarji Street). Valet service is available at the main entrance for 20 SAR.
 *   **Wheelchair Accessibility:** Fully accessible. Ramps are located at the main entrance and elevators service all floors.

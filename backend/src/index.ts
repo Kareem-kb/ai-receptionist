@@ -6,6 +6,7 @@ import { initializeCheckpointer } from './db/checkpointer.js';
 import { processIncomingWhatsAppMessage } from './services/whatsapp.js';
 import { startReminderService } from './services/reminders.js';
 import { getCalendarEvent } from './api/calendar.js';
+import { dashboardRouter } from './api/dashboard.js';
 
 dotenv.config();
 
@@ -14,6 +15,8 @@ const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
+
+app.use('/api/dashboard', dashboardRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.json({ status: 'ok', message: 'AI Mind is running.' });
