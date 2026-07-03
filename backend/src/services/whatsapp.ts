@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { agent } from '../agent/main-agent.js';
-import { HumanMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { clearThreadHistoryIfExpired } from '../db/checkpointer.js';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -79,10 +80,19 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
     const messageText = messageObj.text.body;
     console.log(`[WhatsApp] Received message from ${senderPhone}: ${messageText}`);
 
+    // Clear conversation state if 24 hours have passed and fetch patient name
+    const { cleared, patientName } = await clearThreadHistoryIfExpired(senderPhone, 24);
+
+    const initialMessages: (HumanMessage | SystemMessage)[] = [];
+    if (cleared && patientName) {
+      initialMessages.push(new SystemMessage(`[System Note]: Welcome back! The patient's name is ${patientName}. You can greet them by name, but wait for them to state their need.`));
+    }
+    initialMessages.push(new HumanMessage(messageText));
+
     // Stream the graph state to intercept tool calls for intermediate messages
     // Use the phone number as the thread_id to persist memory per user
     const stream = await agent.stream(
-      { messages: [new HumanMessage(messageText)] },
+      { messages: initialMessages },
       { configurable: { thread_id: senderPhone }, streamMode: "values" }
     );
 

@@ -233,11 +233,11 @@ export const rescheduleAppointment = tool(
     try {
       await client.query('BEGIN');
 
-      // 1. Cancel existing
+      // 1. Mark existing as rescheduled
       const cancelBooking = await client.query(
         `
         UPDATE appointments 
-        SET status = 'cancelled' 
+        SET status = 'rescheduled' 
         WHERE id = $1 AND patient_phone = $2 AND status = 'confirmed'
         RETURNING id
       `,

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   patient_phone TEXT NOT NULL,
   patient_name TEXT NOT NULL,
   visit_reason TEXT NOT NULL,
-  status TEXT DEFAULT 'confirmed', -- 'confirmed' or 'cancelled'
+  status TEXT DEFAULT 'confirmed', -- 'confirmed', 'cancelled', or 'rescheduled'
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -32,7 +32,7 @@ DECLARE
     slot_dow INT;
 BEGIN
     -- Only enforce rules for new bookings or if changing time
-    IF NEW.status = 'cancelled' THEN
+    IF NEW.status IN ('cancelled', 'rescheduled') THEN
         RETURN NEW;
     END IF;
 
