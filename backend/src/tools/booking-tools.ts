@@ -1,22 +1,147 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
+import {
+  CLINIC_TIME_ZONE,
+  CLINIC_UTC_OFFSET,
+  formatClinicTime,
+  parseClinicExactTimeToMinutes,
+  resolveClinicDateInput,
+} from '../utils/clinic-time.js';
+import {
+  buildDoctorScheduleFilterSql,
+  formatDoctorChoices,
+  isDoctorScheduledAt,
+  resolveDepartment,
+  resolveDoctor,
+} from '../domain/clinic-directory.js';
+
+interface DoctorRow {
+  id: string;
+  name: string;
+  department: string;
+}
+
+interface DoctorLookup {
+  rows: DoctorRow[];
+  error?: string;
+}
+
+const findDoctorRowsForName = async (doctorName: string): Promise<DoctorLookup> => {
+  const resolvedDoctor = resolveDoctor(doctorName);
+
+  if (resolvedDoctor.status === 'ambiguous') {
+    return {
+      rows: [],
+      error: `Doctor name is ambiguous. Matching doctors: ${formatDoctorChoices(resolvedDoctor.matches)}. Ask the patient to choose one.`,
+    };
+  }
+
+  if (resolvedDoctor.status === 'single') {
+    if (!resolvedDoctor.match) {
+      return { rows: [], error: `No doctor matched "${doctorName}".` };
+    }
+
+    const result = await pool.query<DoctorRow>(
+      'SELECT id, name, department FROM doctors WHERE name = $1',
+      [resolvedDoctor.match.name]
+    );
+
+    return { rows: result.rows };
+  }
+
+  const result = await pool.query<DoctorRow>(
+    'SELECT id, name, department FROM doctors WHERE name ILIKE $1 ORDER BY name ASC',
+    [`%${doctorName}%`]
+  );
+
+  if (result.rows.length > 1) {
+    return {
+      rows: [],
+      error: `Doctor name is ambiguous. Matching doctors: ${result.rows
+        .map((doctor) => `${doctor.name} (${doctor.department})`)
+        .join(', ')}. Ask the patient to choose one.`,
+    };
+  }
+
+  return { rows: result.rows };
+};
+
+const findSingleDoctorForBooking = async (
+  doctorId?: string,
+  doctorName?: string
+): Promise<DoctorRow> => {
+  if (doctorId) {
+    const result = await pool.query<DoctorRow>(
+      'SELECT id, name, department FROM doctors WHERE id = $1',
+      [doctorId]
+    );
+
+    if (result.rows.length === 0) {
+      throw new Error(`Could not find a doctor matching ID: ${doctorId}. Please check availability again.`);
+    }
+
+    return result.rows[0];
+  }
+
+  if (!doctorName) {
+    throw new Error('Missing doctorId or doctorName. Please check availability again before booking.');
+  }
+
+  const lookup = await findDoctorRowsForName(doctorName);
+  if (lookup.error) throw new Error(lookup.error);
+  if (lookup.rows.length === 0) {
+    throw new Error(`Could not find a doctor matching the name: ${doctorName}. Please check availability again.`);
+  }
+
+  return lookup.rows[0];
+};
+
+const resolveDepartmentName = (department?: string): string | undefined => {
+  if (!department) return undefined;
+
+  const resolvedDepartment = resolveDepartment(department);
+  if (resolvedDepartment.status === 'single' && resolvedDepartment.match) {
+    return resolvedDepartment.match.name;
+  }
+
+  return department;
+};
 
 // Checks for available appointment slots.
 export const checkAvailability = tool(
-  async ({ doctorName, department, date }) => {
+  async ({ doctorName, department, date, timeOfDay, exactTime }) => {
     try {
-      let searchStartStr = new Date().toISOString();
-      let searchEndStr = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-      let limit = "LIMIT 10";
-
-      if (date) {
-        // If they ask for a specific date (YYYY-MM-DD), search the entire day in Riyadh time
-        searchStartStr = `${date}T00:00:00.000+03:00`;
-        searchEndStr = `${date}T23:59:59.000+03:00`;
-        limit = ""; // No limit, show all slots for that day
+      const exactTimeMinutes = exactTime ? parseClinicExactTimeToMinutes(exactTime, timeOfDay) : null;
+      if (exactTime && exactTimeMinutes === null) {
+        return 'Invalid exactTime format. Use a time like "10:00 AM", "4:30 PM", "16:30", or Arabic numerals such as "٤:٣٠ م".';
       }
 
+      const resolvedDate = resolveClinicDateInput(date);
+      if (date && !resolvedDate) {
+        return 'Invalid date format. Use YYYY-MM-DD, a weekday, or a relative date like tomorrow / بكرة.';
+      }
+
+      const doctorLookup = doctorName ? await findDoctorRowsForName(doctorName) : undefined;
+      if (doctorLookup?.error) return doctorLookup.error;
+      if (doctorName && doctorLookup && doctorLookup.rows.length === 0) {
+        return `No doctor matched "${doctorName}". Ask the patient to choose a doctor from the clinic doctor list.`;
+      }
+
+      const mappedDepartment = resolveDepartmentName(department);
+
+      let searchStartStr = new Date().toISOString();
+      let searchEndStr = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      let limit = 'LIMIT 10';
+
+      if (resolvedDate) {
+        // Search the entire date in Jeddah clinic local time.
+        searchStartStr = `${resolvedDate}T00:00:00.000${CLINIC_UTC_OFFSET}`;
+        searchEndStr = `${resolvedDate}T23:59:59.000${CLINIC_UTC_OFFSET}`;
+        limit = ''; // No limit, show all slots for that day
+      }
+
+      const doctorScheduleFilter = buildDoctorScheduleFilterSql('d.name', 'v.slot_time');
       let query = `
         WITH params AS (
             SELECT 
@@ -36,18 +161,19 @@ export const checkAvailability = tool(
             FROM generated_slots
             WHERE slot_time > NOW()
               AND slot_time <= NOW() + INTERVAL '90 days'
-              AND EXTRACT(DOW FROM slot_time AT TIME ZONE 'Asia/Riyadh') != 5
+              AND EXTRACT(DOW FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') != 5
+              AND EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') != 12
               AND (
-                  (EXTRACT(DOW FROM slot_time AT TIME ZONE 'Asia/Riyadh') = 6 AND 
-                   EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') >= 10 AND 
-                   EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') <= 17 AND
-                   NOT (EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') = 17 AND EXTRACT(MINUTE FROM slot_time AT TIME ZONE 'Asia/Riyadh') > 0)
+                  (EXTRACT(DOW FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') = 6 AND 
+                   EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 10 AND 
+                   EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') <= 17 AND
+                   NOT (EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') = 17 AND EXTRACT(MINUTE FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') > 0)
                   )
                   OR
-                  (EXTRACT(DOW FROM slot_time AT TIME ZONE 'Asia/Riyadh') IN (0,1,2,3,4) AND 
-                   EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') >= 8 AND 
-                   EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') <= 21 AND
-                   NOT (EXTRACT(HOUR FROM slot_time AT TIME ZONE 'Asia/Riyadh') = 21 AND EXTRACT(MINUTE FROM slot_time AT TIME ZONE 'Asia/Riyadh') > 0)
+                  (EXTRACT(DOW FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') IN (0,1,2,3,4) AND 
+                   EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 8 AND 
+                   EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') <= 21 AND
+                   NOT (EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') = 21 AND EXTRACT(MINUTE FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') > 0)
                   )
               )
         )
@@ -61,36 +187,41 @@ export const checkAvailability = tool(
         CROSS JOIN doctors d
         LEFT JOIN appointments a ON a.doctor_id = d.id AND a.start_time = v.slot_time AND a.status = 'confirmed'
         WHERE a.id IS NULL
+          AND (${doctorScheduleFilter})
       `;
-      const values: (string | number | boolean | Date | null)[] = [searchStartStr, searchEndStr];
+      const values: (string | number | boolean | Date | null | string[])[] = [searchStartStr, searchEndStr];
       let paramCount = 3;
 
-      if (doctorName) {
-        query += ` AND d.name ILIKE $${paramCount}`;
-        values.push(`%${doctorName}%`);
+      if (doctorLookup && doctorLookup.rows.length > 0) {
+        query += ` AND d.id = ANY($${paramCount}::uuid[])`;
+        values.push(doctorLookup.rows.map((doctor) => doctor.id));
         paramCount++;
       }
-      if (department) {
-        let mappedDepartment = department;
-        const lowerDept = department.toLowerCase();
 
-        if (lowerDept.includes('family') || lowerDept.includes('general practice') || lowerDept.includes('gp')) {
-          mappedDepartment = 'Family Medicine & General Practice';
-        } else if (lowerDept.includes('pediatric')) {
-          mappedDepartment = 'Pediatrics';
-        } else if (lowerDept.includes('ob/gyn') || lowerDept.includes('obstetrics') || lowerDept.includes('gynecology')) {
-          mappedDepartment = 'Obstetrics & Gynecology (OB/GYN)';
-        } else if (lowerDept.includes('derm') || lowerDept.includes('aesthetic') || lowerDept.includes('skin')) {
-          mappedDepartment = 'Dermatology & Aesthetics';
-        } else if (lowerDept.includes('ortho') || lowerDept.includes('physio') || lowerDept.includes('bone') || lowerDept.includes('joint')) {
-          mappedDepartment = 'Orthopedics & Physiotherapy';
-        } else if (lowerDept.includes('dent') || lowerDept.includes('teeth') || lowerDept.includes('tooth')) {
-          mappedDepartment = 'Dental Clinic';
-        }
-
-        query += ` AND d.department ILIKE $${paramCount}`;
-        values.push(`%${mappedDepartment}%`);
+      if (mappedDepartment) {
+        query += ` AND d.department = $${paramCount}`;
+        values.push(mappedDepartment);
         paramCount++;
+      }
+
+      if (timeOfDay) {
+        if (timeOfDay === 'morning') {
+          query += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') < 12`;
+        } else if (timeOfDay === 'afternoon') {
+          query += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 12 AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') < 17`;
+        } else if (timeOfDay === 'evening') {
+          query += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 17`;
+        }
+      }
+
+      const baseQuery = query;
+      const baseValues = [...values];
+
+      if (exactTimeMinutes !== null) {
+        query += ` AND (EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') * 60 + EXTRACT(MINUTE FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}')) = $${paramCount}`;
+        values.push(exactTimeMinutes);
+        paramCount++;
+        limit = '';
       }
 
       query += ` ORDER BY v.slot_time ASC ${limit}`;
@@ -98,15 +229,77 @@ export const checkAvailability = tool(
       const result = await pool.query(query, values);
 
       if (result.rows.length === 0) {
+        if (exactTimeMinutes !== null) {
+          const nearbyValues = [...baseValues, exactTimeMinutes];
+          const nearbyResult = await pool.query(
+            `${baseQuery}
+             ORDER BY ABS((EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') * 60 + EXTRACT(MINUTE FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}')) - $${baseValues.length + 1}) ASC,
+                      v.slot_time ASC
+             LIMIT 5`,
+            nearbyValues
+          );
+
+          if (nearbyResult.rows.length === 0) {
+            return 'Slot unavailable. No nearby available times found matching the criteria.';
+          }
+
+          const suggestions = nearbyResult.rows.map((row) => {
+            const timeStr = formatClinicTime(row.start_time);
+            const isoStr = new Date(row.start_time).toISOString();
+            return `${timeStr} with ${row.doctor_name} (${row.department}) | Doctor ID: ${row.doctor_id} | ISO: ${isoStr}`;
+          });
+
+          return `Slot unavailable for ${exactTime}. Nearby available times:\n- ${suggestions.join('\n- ')}`;
+        }
+
         return 'No available slots found matching the criteria in the specified time frame. Try searching a different date.';
       }
 
-      return result.rows
-        .map(
-          (row) =>
-            `Start Time: ${new Date(row.start_time).toLocaleString('en-US', { timeZone: 'Asia/Riyadh' })} | End Time: ${new Date(row.end_time).toLocaleString('en-US', { timeZone: 'Asia/Riyadh' })} | Doctor: ${row.doctor_name} (${row.department})`
-        )
-        .join('\n');
+      if (exactTimeMinutes !== null) {
+        return result.rows
+          .map((row) => {
+            const timeStr = formatClinicTime(row.start_time);
+            const isoStr = new Date(row.start_time).toISOString();
+            return `Exact Slot Available\nDoctor: ${row.doctor_name} (${row.department})\nDoctor ID: ${row.doctor_id}\nStart Time: ${timeStr} Jeddah time\nISO: ${isoStr}`;
+          })
+          .join('\n\n');
+      }
+
+      const grouped: Record<
+        string,
+        {
+          id: string;
+          name: string;
+          department: string;
+          count: number;
+          firstTime: string;
+          lastTime: string;
+        }
+      > = {};
+
+      for (const row of result.rows) {
+        const doctorKey = row.doctor_id;
+        if (!grouped[doctorKey]) {
+          const timeStr = formatClinicTime(row.start_time);
+          grouped[doctorKey] = {
+            id: row.doctor_id,
+            name: row.doctor_name,
+            department: row.department,
+            count: 0,
+            firstTime: timeStr,
+            lastTime: timeStr,
+          };
+        }
+
+        grouped[doctorKey].count++;
+        grouped[doctorKey].lastTime = formatClinicTime(row.start_time);
+      }
+
+      let output = '';
+      for (const summary of Object.values(grouped)) {
+        output += `Doctor: ${summary.name} (${summary.department})\nDoctor ID: ${summary.id}\nStatus: Available\nTotal Open Slots: ${summary.count}\nAvailable Between: ${summary.firstTime} and ${summary.lastTime} Jeddah time\n\n`;
+      }
+      return output.trim();
     } catch (error) {
       console.error('Error checking availability:', error);
       return 'Failed to check availability due to a system error.';
@@ -114,7 +307,8 @@ export const checkAvailability = tool(
   },
   {
     name: 'check_availability',
-    description: 'Check for available unbooked appointment slots. Use this before trying to book. It dynamically computes valid times based on clinic hours (no Fridays, 8am-10pm weekdays, 10am-6pm Saturday).',
+    description:
+      'Check for available unbooked appointment slots in Jeddah clinic local time. Use this before trying to book. It dynamically computes valid times based on clinic hours and each doctor schedule (no Fridays, 8am-10pm weekdays, 10am-6pm Saturday).',
     schema: z.object({
       doctorName: z.string().optional().describe('Optional name of the doctor to filter by.'),
       department: z
@@ -123,33 +317,62 @@ export const checkAvailability = tool(
         .describe(
           "Optional department name to filter by. Valid options: 'Family Medicine & General Practice', 'Pediatrics', 'Obstetrics & Gynecology (OB/GYN)', 'Dermatology & Aesthetics', 'Orthopedics & Physiotherapy', 'Dental Clinic'"
         ),
-      date: z.string().optional().describe('Optional specific date (YYYY-MM-DD) to search for slots. If provided, returns ALL available slots for that day. If omitted, returns the next few available slots from right now.'),
+      date: z
+        .string()
+        .optional()
+        .describe(
+          'Optional date to search for slots in Jeddah time. Prefer YYYY-MM-DD; Arabic/English relative dates and weekday names are accepted.'
+        ),
+      timeOfDay: z
+        .enum(['morning', 'afternoon', 'evening'])
+        .optional()
+        .describe(
+          'Optional time of day to filter by. morning (8 AM-12 PM), afternoon (12 PM-5 PM), evening (5 PM-10 PM).'
+        ),
+      exactTime: z
+        .string()
+        .optional()
+        .describe(
+          'Optional exact time to check, such as "10:00 AM", "4:30 PM", "16:30", "٤:٣٠ م", or "الساعة ٤ ونص". When provided, returns only matching bookable slots with Doctor IDs, ISO strings, or nearby alternatives.'
+        ),
     }),
   }
 );
 
 // Books an appointment for a patient.
 export const bookAppointment = tool(
-  async ({ doctorName, startTime, patientPhone, patientName, visitReason }) => {
+  async ({ doctorId, doctorName, startTime, patientPhone, patientName, visitReason, language }) => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
-      // 1. Look up Doctor ID using the Name provided by the AI
-      const docRes = await client.query('SELECT id FROM doctors WHERE name ILIKE $1', [`%${doctorName}%`]);
-      if (docRes.rowCount === 0) {
-        throw new Error(`Could not find a doctor matching the name: ${doctorName}. Please check availability again.`);
+      const doctor = await findSingleDoctorForBooking(doctorId, doctorName);
+      if (!isDoctorScheduledAt(doctor.name, startTime)) {
+        throw new Error(
+          `${doctor.name} is not scheduled at ${formatClinicTime(startTime)} Jeddah time. Please check availability again.`
+        );
       }
-      const doctorId = docRes.rows[0].id;
 
-      // 2. Create the appointment
+      const conflict = await client.query(
+        `
+        SELECT id FROM appointments
+        WHERE doctor_id = $1 AND start_time = $2 AND status = 'confirmed'
+        LIMIT 1
+      `,
+        [doctor.id, startTime]
+      );
+
+      if (conflict.rows.length > 0) {
+        throw new Error('That appointment slot was just booked. Please check availability again.');
+      }
+
       const insertBooking = `
         INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status) 
         VALUES ($1, $2, $3, $4, $5, 'confirmed')
         RETURNING id
       `;
       const bookingResult = await client.query(insertBooking, [
-        doctorId,
+        doctor.id,
         startTime,
         patientPhone,
         patientName,
@@ -157,10 +380,13 @@ export const bookAppointment = tool(
       ]);
 
       await client.query('COMMIT');
-      
+
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-      const calendarLink = `${baseUrl}/api/calendar/${bookingResult.rows[0].id}`;
-      
+      let calendarLink = `${baseUrl}/api/calendar/${bookingResult.rows[0].id}`;
+      if (language) {
+        calendarLink += `?lang=${language}`;
+      }
+
       return `Appointment successfully booked! Booking ID: ${bookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
       await client.query('ROLLBACK');
@@ -173,13 +399,26 @@ export const bookAppointment = tool(
   },
   {
     name: 'book_appointment',
-    description: 'Book an appointment by reserving a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly confirmed they want to book a specific time, date, AND a specific doctor. If there are multiple doctors available for a slot, you MUST ask the patient to choose a specific doctor first.',
+    description:
+      'Book an appointment by reserving a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly confirmed they want to book a specific time, date, AND a specific doctor. If there are multiple doctors available for a slot, you MUST ask the patient to choose a specific doctor first.',
     schema: z.object({
-      doctorName: z.string().describe('The full name of the doctor (e.g., "Dr. Khalid Al-Faisal").'),
+      doctorId: z
+        .string()
+        .uuid()
+        .optional()
+        .describe('Preferred doctor UUID returned by an exact check_availability result.'),
+      doctorName: z
+        .string()
+        .optional()
+        .describe('Fallback full name of the doctor if doctorId is not available.'),
       startTime: z.string().describe('The exact ISO string of the slot start time.'),
       patientPhone: z.string().describe("The patient's phone number (WhatsApp number)."),
       patientName: z.string().describe("The patient's full name."),
       visitReason: z.string().describe('A brief reason for the visit.'),
+      language: z
+        .enum(['en', 'ar'])
+        .optional()
+        .describe('The language the user is speaking in, to localize the calendar invite.'),
     }),
   }
 );
@@ -228,7 +467,16 @@ export const cancelAppointment = tool(
 
 // Reschedules an appointment by cancelling the old one and booking a new one.
 export const rescheduleAppointment = tool(
-  async ({ oldBookingId, newDoctorName, newStartTime, patientPhone, patientName, visitReason }) => {
+  async ({
+    oldBookingId,
+    newDoctorId,
+    newDoctorName,
+    newStartTime,
+    patientPhone,
+    patientName,
+    visitReason,
+    language,
+  }) => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -248,21 +496,33 @@ export const rescheduleAppointment = tool(
         throw new Error('Old booking not found, phone number mismatch, or already cancelled.');
       }
 
-      // 2. Look up new doctor ID
-      const docRes = await client.query('SELECT id FROM doctors WHERE name ILIKE $1', [`%${newDoctorName}%`]);
-      if (docRes.rowCount === 0) {
-        throw new Error(`Could not find a doctor matching the name: ${newDoctorName}.`);
+      const newDoctor = await findSingleDoctorForBooking(newDoctorId, newDoctorName);
+      if (!isDoctorScheduledAt(newDoctor.name, newStartTime)) {
+        throw new Error(
+          `${newDoctor.name} is not scheduled at ${formatClinicTime(newStartTime)} Jeddah time. Please check availability again.`
+        );
       }
-      const newDoctorId = docRes.rows[0].id;
 
-      // 3. Book new appointment
+      const conflict = await client.query(
+        `
+        SELECT id FROM appointments
+        WHERE doctor_id = $1 AND start_time = $2 AND status = 'confirmed'
+        LIMIT 1
+      `,
+        [newDoctor.id, newStartTime]
+      );
+
+      if (conflict.rows.length > 0) {
+        throw new Error('That appointment slot was just booked. Please check availability again.');
+      }
+
       const insertBooking = `
         INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status) 
         VALUES ($1, $2, $3, $4, $5, 'confirmed')
         RETURNING id
       `;
       const newBookingResult = await client.query(insertBooking, [
-        newDoctorId,
+        newDoctor.id,
         newStartTime,
         patientPhone,
         patientName,
@@ -270,9 +530,12 @@ export const rescheduleAppointment = tool(
       ]);
 
       await client.query('COMMIT');
-      
+
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-      const calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}`;
+      let calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}`;
+      if (language) {
+        calendarLink += `?lang=${language}`;
+      }
 
       return `Successfully rescheduled! Old appointment cancelled. New Booking ID: ${newBookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
@@ -290,11 +553,23 @@ export const rescheduleAppointment = tool(
       'Reschedule an appointment. Cancels the old booking and creates a new one at the new slot.',
     schema: z.object({
       oldBookingId: z.string().describe('The UUID of the existing booking to cancel.'),
-      newDoctorName: z.string().describe('The full name of the doctor for the new slot (e.g., "Dr. Khalid Al-Faisal").'),
+      newDoctorId: z
+        .string()
+        .uuid()
+        .optional()
+        .describe('Preferred doctor UUID returned by an exact check_availability result for the new slot.'),
+      newDoctorName: z
+        .string()
+        .optional()
+        .describe('Fallback full name of the doctor for the new slot if newDoctorId is not available.'),
       newStartTime: z.string().describe('The exact ISO string of the new slot start time.'),
       patientPhone: z.string().describe("The patient's phone number for verification."),
       patientName: z.string().describe("The patient's full name."),
       visitReason: z.string().describe('A brief reason for the visit.'),
+      language: z
+        .enum(['en', 'ar'])
+        .optional()
+        .describe('The language the user is speaking in, to localize the calendar invite.'),
     }),
   }
 );
@@ -319,7 +594,7 @@ export const getPatientBookings = tool(
       return result.rows
         .map(
           (row) =>
-            `Booking ID: ${row.id} | Doctor: ${row.doctor_name} | Time: ${new Date(row.start_time).toLocaleString('en-US', { timeZone: 'Asia/Riyadh' })} | Reason: ${row.visit_reason}`
+            `Booking ID: ${row.id} | Doctor: ${row.doctor_name} | Time: ${new Date(row.start_time).toLocaleString('en-US', { timeZone: CLINIC_TIME_ZONE })} Jeddah time | Reason: ${row.visit_reason}`
         )
         .join('\\n');
     } catch (error) {
@@ -329,7 +604,8 @@ export const getPatientBookings = tool(
   },
   {
     name: 'get_patient_bookings',
-    description: 'Fetch the active confirmed bookings for a patient. Use this tool BEFORE trying to cancel or reschedule an appointment to retrieve the correct booking ID.',
+    description:
+      'Fetch the active confirmed bookings for a patient. Use this tool BEFORE trying to cancel or reschedule an appointment to retrieve the correct booking ID.',
     schema: z.object({
       patientPhone: z.string().describe("The patient's phone number (WhatsApp number)."),
     }),

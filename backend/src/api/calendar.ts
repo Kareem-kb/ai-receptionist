@@ -8,6 +8,7 @@ const formatIcsDate = (date: Date): string => {
 
 export const getCalendarEvent = async (req: Request, res: Response) => {
   const { id } = req.params;
+  const lang = req.query.lang === 'ar' ? 'ar' : 'en';
 
   try {
     const query = `
@@ -19,7 +20,7 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
     const result = await pool.query(query, [id]);
 
     if (result.rows.length === 0) {
-      return res.status(404).send('Appointment not found.');
+      return res.status(404).send(lang === 'ar' ? 'الموعد غير موجود.' : 'Appointment not found.');
     }
 
     const apt = result.rows[0];
@@ -29,17 +30,39 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
     const endIcs = formatIcsDate(new Date(apt.end_time));
 
     let title = `${apt.department} Appointment`;
+    let titleAr = `موعد ${apt.department}`;
+    
     if (apt.department.toLowerCase().includes('dental')) {
       title = 'Dental Appointment';
+      titleAr = 'موعد أسنان';
+    } else if (apt.department.toLowerCase().includes('family') || apt.department.toLowerCase().includes('general')) {
+      titleAr = 'موعد طب الأسرة والطب العام';
+    } else if (apt.department.toLowerCase().includes('pediatric')) {
+      titleAr = 'موعد طب الأطفال';
+    } else if (apt.department.toLowerCase().includes('obstetrics') || apt.department.toLowerCase().includes('ob/gyn')) {
+      titleAr = 'موعد نساء وولادة';
+    } else if (apt.department.toLowerCase().includes('dermatology') || apt.department.toLowerCase().includes('aesthetic')) {
+      titleAr = 'موعد جلدية وتجميل';
+    } else if (apt.department.toLowerCase().includes('orthopedic') || apt.department.toLowerCase().includes('physiotherapy')) {
+      titleAr = 'موعد عظام وعلاج طبيعي';
     }
 
     // Replace newlines with literal '\n' for ICS description
-    const description = `Doctor: ${apt.doctor_name}\\nReason: ${apt.visit_reason}\\n\\nClinic Contact: +966 12 555 0100\\nLocation: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
+    let description = `Doctor: ${apt.doctor_name}\\nReason: ${apt.visit_reason}\\n\\nClinic Contact: +966 12 555 0100\\nLocation: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
+    let locationStr = 'Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia';
+    let hospitalName = 'East Jeddah General Hospital';
+
+    if (lang === 'ar') {
+      title = titleAr;
+      description = `الدكتور: ${apt.doctor_name}\\nالسبب: ${apt.visit_reason}\\n\\nرقم المستشفى: +966 12 555 0100\\nالموقع: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
+      locationStr = 'مبنى ٤٥، شارع الأمير سلطان، حي الزهراء، جدة ٢٣٥٢١، المملكة العربية السعودية';
+      hospitalName = 'مستشفى شرق جدة العام';
+    }
 
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//Jeddah Oasis Medical Clinic//EN',
+      `PRODID:-//${hospitalName}//EN`,
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       'BEGIN:VEVENT',
@@ -49,7 +72,7 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
       `DTEND:${endIcs}`,
       `SUMMARY:${title}`,
       `DESCRIPTION:${description}`,
-      `LOCATION:Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia`,
+      `LOCATION:${locationStr}`,
       'END:VEVENT',
       'END:VCALENDAR'
     ].join('\r\n');

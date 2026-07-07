@@ -108,10 +108,7 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
         if (Array.isArray(toolCalls) && toolCalls.length > 0) {
           const toolNames = toolCalls.map((t) => t.name).join(", ");
           console.log(`[WhatsApp] AI is running tools: ${toolNames}`);
-          
-          // Send an intermediate "thinking" message so the user isn't left hanging
-          await sendWhatsAppMessage(senderPhone, "Give me a moment, I'm checking the system for you... ⏳");
-        } 
+        }
         else if (aiMessage.content) {
           finalReply = typeof aiMessage.content === 'string' 
             ? aiMessage.content 

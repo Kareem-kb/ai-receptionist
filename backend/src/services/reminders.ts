@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { pool } from '../db/pool.js';
 import { sendWhatsAppMessage } from './whatsapp.js';
+import { CLINIC_TIME_ZONE } from '../utils/clinic-time.js';
 
 export const startReminderService = () => {
   console.log('⏰ Starting automated WhatsApp reminder service...');
@@ -30,7 +31,7 @@ export const startReminderService = () => {
 
       for (const row of result.rows) {
         const timeStr = new Date(row.start_time).toLocaleString('en-US', { 
-          timeZone: 'Asia/Riyadh',
+          timeZone: CLINIC_TIME_ZONE,
           weekday: 'long',
           year: 'numeric',
           month: 'long',
@@ -40,7 +41,7 @@ export const startReminderService = () => {
         });
 
         // The user's requested template
-        const message = `Friendly reminder from Jeddah Oasis Clinic: You have an appointment with ${row.doctor_name} at ${timeStr}. Please arrive 15 minutes early!`;
+        const message = `Friendly reminder from East Jeddah General Hospital: You have an appointment with ${row.doctor_name} at ${timeStr}. Please arrive 15 minutes early!`;
         
         try {
           // 1. Send the WhatsApp message

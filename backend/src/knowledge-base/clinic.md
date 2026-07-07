@@ -1,5 +1,5 @@
 # Clinic General Information 
-**Facility Name:** Jeddah Oasis Medical Clinic  
+**Facility Name:** East Jeddah General Hospital  
 **Document Purpose:** Core operational knowledge base for AI Receptionist to answer general patient inquiries regarding contact details, location, hours, and basic policies.
 
 ---
@@ -28,7 +28,7 @@ Provides all primary communication channels for patient inquiries, bookings, and
 ### Social Media Accounts
 *   **Instagram:** [@JeddahOasisClinic](https://instagram.com/jeddahoasisclinic)
 *   **X (formerly Twitter):** [@JeddahOasisMed](https://twitter.com/jeddahoasismed)
-*   **Facebook:** [Jeddah Oasis Medical Clinic](https://facebook.com/jeddahoasisclinic)
+*   **Facebook:** [East Jeddah General Hospital](https://facebook.com/jeddahoasisclinic)
 
 ---
 
@@ -64,7 +64,7 @@ The clinic halts regular operations on the following Saudi public holidays. *(No
 ## 4. Appointment and Booking Policies
 Guidelines for how patients can schedule and manage their visits.
 
-*   **Booking Methods:** Patients can book via phone, WhatsApp, the clinic's official website, or the mobile app (Jeddah Oasis App).
+*   **Booking Methods:** Patients can book via phone, WhatsApp, the clinic's official website, or the mobile app (East Jeddah General Hospital App).
 *   **Walk-in Policy:** While walk-ins are permitted for urgent care, they are subject to long wait times. The AI Receptionist must prioritize offering confirmed booked slots and should only advise walking in if there is zero availability and the patient insists on urgent attention.
 *   **Cancellation Policy:** Patients are requested to cancel or reschedule at least 12 hours before their appointment.
 *   **No-Show Policy:** Repeated no-shows (3 or more) may result in the patient being required to prepay for future consultations.
@@ -155,7 +155,7 @@ Direct Q&A format designed for high-accuracy AI retrieval.
 **A:** We offer comprehensive pre-employment screenings. However, for official Iqama issuance or renewal (Efada), patients must visit a designated Ministry of Health approved center, as we do not process direct Iqama medicals.
 
 **Q: Do you have more than one branch in Saudi Arabia?**
-**A:** No, Jeddah Oasis Medical Clinic operates out of a single premium branch located on Prince Sultan Road, Al Zahra District, Jeddah. We do not have other branches at this time.
+**A:** No, East Jeddah General Hospital operates out of a single premium branch located on Prince Sultan Road, Al Zahra District, Jeddah. We do not have other branches at this time.
 
 **Q: Can I change or cancel my appointment through WhatsApp?**
 **A:** Yes, you can reschedule or cancel your appointment directly through this chat up to 12 hours before your scheduled time. Our AI receptionist can automatically retrieve your active bookings using your registered WhatsApp number.
