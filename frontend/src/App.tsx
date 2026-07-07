@@ -25,7 +25,7 @@ function App() {
   }, []);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white">Loading...</div>;
+    return <div className="min-h-screen flex items-center justify-center bg-background text-foreground">Loading...</div>;
   }
 
   return (

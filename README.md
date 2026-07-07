@@ -70,5 +70,20 @@ docker build -t whatsapp-clinic-bot .
 docker run -p 3000:3000 --env-file .env whatsapp-clinic-bot
 ```
 
+## 🧪 Testing Architecture
+
+We follow the **Testing Pyramid** industry standard to ensure high-quality, maintainable code:
+
+### 1. Unit & Integration Testing (Vitest)
+We use `vitest` for extremely fast, isolated testing of our code logic.
+- **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment to safely mock database connections and test complex backend logic (like session expiration rules). Run with `cd backend && pnpm test`.
+- **Frontend:** Integrated directly into `frontend/vite.config.ts`. We use the `jsdom` environment alongside `@testing-library/react` to render and test UI components (like the Sidebar layout) without needing a real browser. Run with `cd frontend && pnpm test`.
+
+### 2. End-to-End (E2E) Testing (Playwright)
+We use Playwright to simulate real user behavior inside actual browser engines (Chromium, Firefox, WebKit).
+- **Location:** The `e2e/` folder contains our overarching tests.
+- **Automation:** The `playwright.config.ts` is configured to automatically boot up both the frontend and backend local development servers simultaneously before running the test suite. 
+- **Execution:** Run `cd e2e && pnpm exec playwright test --ui` to open the visual UI mode and watch the browser perform real interactions (like logging in and navigating the dashboard).
+
 ## 📖 Project Guidelines
 For strict architectural constraints, MVP goals, and our execution phase roadmap, please refer to the [PROJECT_GUIDELINES.md](PROJECT_GUIDELINES.md) file.

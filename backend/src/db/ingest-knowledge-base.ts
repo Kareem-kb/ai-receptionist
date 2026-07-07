@@ -1,9 +1,13 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import pg from 'pg';
+import * as dotenv from 'dotenv';
 import { Document } from '@langchain/core/documents';
 import { vectorStore } from './vector-store.js';
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
+
+dotenv.config();
 
 interface IngestionResult {
   docs: Document[];
@@ -42,6 +46,9 @@ async function readAndProcessMarkdown(
 
 async function ingest() {
   try {
+    const pool = new pg.Pool({ connectionString: process.env.SUPABASE_DATABASE_KEY });
+    await pool.query('TRUNCATE TABLE clinic_documents;');
+    await pool.end();
     const filesToIngest = [
       { file: 'clinic.md', source: 'clinic_general' },
       { file: 'services.md', source: 'clinic_services' },
