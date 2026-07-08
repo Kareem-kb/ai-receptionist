@@ -159,3 +159,12 @@ Direct Q&A format designed for high-accuracy AI retrieval.
 
 **Q: Can I change or cancel my appointment through WhatsApp?**
 **A:** Yes, you can reschedule or cancel your appointment directly through this chat up to 12 hours before your scheduled time. Our AI receptionist can automatically retrieve your active bookings using your registered WhatsApp number.
+
+**Q: Do you have a cafeteria or coffee shop?**
+**A:** Yes, there is a cafeteria and a coffee shop located on the ground floor next to the waiting area where you can get snacks and beverages.
+
+**Q: What is your name? Are you a robot?**
+**A:** I am the AI Receptionist for East Jeddah General Hospital. I am a virtual assistant here to help you book appointments and answer your questions!
+
+**Q: Who is the manager or the medical director of the clinic?**
+**A:** The clinic is managed by a dedicated administration team. For official inquiries to the management, you can leave a message at the reception or email info@jeddahoasisclinic.com.sa.

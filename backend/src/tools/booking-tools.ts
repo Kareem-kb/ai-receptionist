@@ -5,8 +5,11 @@ import {
   CLINIC_TIME_ZONE,
   CLINIC_UTC_OFFSET,
   formatClinicTime,
+  getClinicYmd,
   parseClinicExactTimeToMinutes,
   resolveClinicDateInput,
+  getClinicDateParts,
+  addDaysToYmd,
 } from '../utils/clinic-time.js';
 import {
   buildDoctorScheduleFilterSql,
@@ -14,12 +17,14 @@ import {
   isDoctorScheduledAt,
   resolveDepartment,
   resolveDoctor,
+  DOCTOR_DEFINITIONS,
 } from '../domain/clinic-directory.js';
 
 interface DoctorRow {
   id: string;
   name: string;
   department: string;
+  rank?: string;
 }
 
 interface DoctorLookup {
@@ -43,7 +48,7 @@ const findDoctorRowsForName = async (doctorName: string): Promise<DoctorLookup> 
     }
 
     const result = await pool.query<DoctorRow>(
-      'SELECT id, name, department FROM doctors WHERE name = $1',
+      'SELECT id, name, department, rank FROM doctors WHERE name = $1',
       [resolvedDoctor.match.name]
     );
 
@@ -51,7 +56,7 @@ const findDoctorRowsForName = async (doctorName: string): Promise<DoctorLookup> 
   }
 
   const result = await pool.query<DoctorRow>(
-    'SELECT id, name, department FROM doctors WHERE name ILIKE $1 ORDER BY name ASC',
+    'SELECT id, name, department, rank FROM doctors WHERE name ILIKE $1 ORDER BY name ASC',
     [`%${doctorName}%`]
   );
 
@@ -73,7 +78,7 @@ const findSingleDoctorForBooking = async (
 ): Promise<DoctorRow> => {
   if (doctorId) {
     const result = await pool.query<DoctorRow>(
-      'SELECT id, name, department FROM doctors WHERE id = $1',
+      'SELECT id, name, department, rank FROM doctors WHERE id = $1',
       [doctorId]
     );
 
@@ -117,9 +122,16 @@ export const checkAvailability = tool(
         return 'Invalid exactTime format. Use a time like "10:00 AM", "4:30 PM", "16:30", or Arabic numerals such as "٤:٣٠ م".';
       }
 
-      const resolvedDate = resolveClinicDateInput(date);
+      let resolvedDate = resolveClinicDateInput(date);
       if (date && !resolvedDate) {
         return 'Invalid date format. Use YYYY-MM-DD, a weekday, or a relative date like tomorrow / بكرة.';
+      }
+
+      const nowParts = getClinicDateParts();
+      const isPastEightThirty = nowParts.hour > 20 || (nowParts.hour === 20 && nowParts.minute >= 30);
+      
+      if (!date && isPastEightThirty) {
+        resolvedDate = addDaysToYmd(getClinicYmd(), 1);
       }
 
       const doctorLookup = doctorName ? await findDoctorRowsForName(doctorName) : undefined;
@@ -132,7 +144,7 @@ export const checkAvailability = tool(
 
       let searchStartStr = new Date().toISOString();
       let searchEndStr = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-      let limit = 'LIMIT 10';
+      let limit = 'LIMIT 100';
 
       if (resolvedDate) {
         // Search the entire date in Jeddah clinic local time.
@@ -182,7 +194,8 @@ export const checkAvailability = tool(
             v.slot_time + INTERVAL '30 minutes' as end_time,
             d.id as doctor_id,
             d.name as doctor_name, 
-            d.department 
+            d.department,
+            d.rank as doctor_rank
         FROM valid_slots v
         CROSS JOIN doctors d
         LEFT JOIN appointments a ON a.doctor_id = d.id AND a.start_time = v.slot_time AND a.status = 'confirmed'
@@ -229,6 +242,22 @@ export const checkAvailability = tool(
       const result = await pool.query(query, values);
 
       if (result.rows.length === 0) {
+        if (doctorName && resolvedDate && doctorLookup && doctorLookup.rows.length === 1) {
+            const dbDoctor = doctorLookup.rows[0];
+            const resolvedDocDef = DOCTOR_DEFINITIONS.find(d => d.name === dbDoctor.name);
+            if (resolvedDocDef) {
+               const searchDateObj = new Date(`${resolvedDate}T12:00:00.000${CLINIC_UTC_OFFSET}`);
+               const searchDow = getClinicDateParts(searchDateObj).dow;
+               const worksThatDay = resolvedDocDef.schedule.some(w => w.dow === searchDow);
+               
+               if (!worksThatDay) {
+                   return `Doctor ${dbDoctor.name} is not in the office on ${resolvedDate}.`;
+               } else if (exactTimeMinutes === null) {
+                   return `Doctor ${dbDoctor.name} is fully booked on ${resolvedDate}. No available slots found.`;
+               }
+            }
+        }
+
         if (exactTimeMinutes !== null) {
           const nearbyValues = [...baseValues, exactTimeMinutes];
           const nearbyResult = await pool.query(
@@ -240,13 +269,17 @@ export const checkAvailability = tool(
           );
 
           if (nearbyResult.rows.length === 0) {
+            if (doctorName && resolvedDate && doctorLookup && doctorLookup.rows.length === 1) {
+                const dbDoctor = doctorLookup.rows[0];
+                return `Doctor ${dbDoctor.name} is fully booked around ${exactTime} on ${resolvedDate}. No nearby available times found.`;
+            }
             return 'Slot unavailable. No nearby available times found matching the criteria.';
           }
 
           const suggestions = nearbyResult.rows.map((row) => {
             const timeStr = formatClinicTime(row.start_time);
             const isoStr = new Date(row.start_time).toISOString();
-            return `${timeStr} with ${row.doctor_name} (${row.department}) | Doctor ID: ${row.doctor_id} | ISO: ${isoStr}`;
+            return `${timeStr} with ${row.doctor_name} (${row.doctor_rank} - ${row.department}) | Doctor ID: ${row.doctor_id} | ISO: ${isoStr}`;
           });
 
           return `Slot unavailable for ${exactTime}. Nearby available times:\n- ${suggestions.join('\n- ')}`;
@@ -260,7 +293,7 @@ export const checkAvailability = tool(
           .map((row) => {
             const timeStr = formatClinicTime(row.start_time);
             const isoStr = new Date(row.start_time).toISOString();
-            return `Exact Slot Available\nDoctor: ${row.doctor_name} (${row.department})\nDoctor ID: ${row.doctor_id}\nStart Time: ${timeStr} Jeddah time\nISO: ${isoStr}`;
+            return `Exact Slot Available\nDoctor: ${row.doctor_name} (${row.doctor_rank} - ${row.department})\nDoctor ID: ${row.doctor_id}\nStart Time: ${timeStr} Jeddah time\nISO: ${isoStr}`;
           })
           .join('\n\n');
       }
@@ -271,6 +304,8 @@ export const checkAvailability = tool(
           id: string;
           name: string;
           department: string;
+          rank: string;
+          dateStr: string;
           count: number;
           firstTime: string;
           lastTime: string;
@@ -278,13 +313,17 @@ export const checkAvailability = tool(
       > = {};
 
       for (const row of result.rows) {
-        const doctorKey = row.doctor_id;
+        const dateStr = getClinicYmd(new Date(row.start_time));
+        const doctorKey = `${row.doctor_id}|${dateStr}`;
+        
         if (!grouped[doctorKey]) {
           const timeStr = formatClinicTime(row.start_time);
           grouped[doctorKey] = {
             id: row.doctor_id,
             name: row.doctor_name,
             department: row.department,
+            rank: row.doctor_rank,
+            dateStr,
             count: 0,
             firstTime: timeStr,
             lastTime: timeStr,
@@ -297,7 +336,7 @@ export const checkAvailability = tool(
 
       let output = '';
       for (const summary of Object.values(grouped)) {
-        output += `Doctor: ${summary.name} (${summary.department})\nDoctor ID: ${summary.id}\nStatus: Available\nTotal Open Slots: ${summary.count}\nAvailable Between: ${summary.firstTime} and ${summary.lastTime} Jeddah time\n\n`;
+        output += `Doctor: ${summary.name} (${summary.rank} - ${summary.department})\nDoctor ID: ${summary.id}\nDate: ${summary.dateStr}\nStatus: Available\nTotal Open Slots: ${summary.count}\nAvailable Between: ${summary.firstTime} and ${summary.lastTime} Jeddah time\n\n`;
       }
       return output.trim();
     } catch (error) {
