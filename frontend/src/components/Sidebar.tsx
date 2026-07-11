@@ -1,41 +1,152 @@
+import { NavLink, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  BarChart3,
+  Bot,
+  Building2,
+  CalendarDays,
+  ChevronsUpDown,
+  LayoutDashboard,
+  LogOut,
+  Sparkles,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { LayoutDashboard, LogOut } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from '@/components/ui/sidebar';
 
-export default function Sidebar() {
+const navigation = [
+  { titleKey: 'sidebar.overview', to: '/dashboard', icon: LayoutDashboard, end: true },
+  { titleKey: 'sidebar.calendar', to: '/dashboard/calendar', icon: CalendarDays },
+  { titleKey: 'sidebar.insights', to: '/dashboard/insights', icon: BarChart3 },
+];
+
+export default function AppSidebar() {
+  const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const isRtl = i18n.dir() === 'rtl';
+
   const handleLogout = async () => {
     await supabase.auth.signOut();
   };
 
   return (
-    <div className="w-64 bg-sidebar border-r border-sidebar-border text-sidebar-foreground min-h-screen flex flex-col fixed left-0 top-0">
-      <div className="p-6">
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-          <div className="w-8 h-8 bg-primary text-primary-foreground rounded-lg flex items-center justify-center">
-            <span className="text-sm font-semibold">AI</span>
-          </div>
-          Clinic
-        </h1>
-      </div>
+    <Sidebar collapsible="icon" side={isRtl ? 'right' : 'left'} dir={isRtl ? 'rtl' : 'ltr'}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" tooltip={t('sidebar.title')}>
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <Sparkles className="size-4" />
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <h1 className="truncate font-semibold">{t('sidebar.title')}</h1>
+                <span className="truncate text-xs text-muted-foreground">{t('sidebar.demoWorkspace')}</span>
+              </div>
+              <ChevronsUpDown className="ms-auto size-4" />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-      <nav className="flex-1 px-4 space-y-2 mt-4">
-        <NavLink end to="/dashboard" className={({isActive}) => `flex items-center gap-3 px-3 py-2 rounded-md transition-colors font-medium ${isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'}`}>
-          <LayoutDashboard size={20} />
-          Overview
-        </NavLink>
-      </nav>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{t('sidebar.workspace')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {navigation.map((item) => {
+                const title = t(item.titleKey);
+                const isActive = item.end
+                  ? location.pathname === item.to
+                  : location.pathname.startsWith(item.to);
 
-      <div className="p-4 border-t border-sidebar-border">
-        <Button 
-          variant="ghost" 
-          className="w-full justify-start text-muted-foreground hover:text-foreground"
-          onClick={handleLogout}
-        >
-          <LogOut className="mr-2 h-4 w-4" />
-          Log out
-        </Button>
-      </div>
-    </div>
+                return (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton
+                      render={<NavLink to={item.to} end={item.end} />}
+                      isActive={isActive}
+                      tooltip={title}
+                    >
+                      <item.icon />
+                      <span>{title}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup className="mt-auto">
+          <SidebarGroupLabel>{t('sidebar.activeAgent')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip={t('sidebar.bookingAgent')}>
+                  <Bot />
+                  <span>{t('sidebar.bookingAgent')}</span>
+                  <Badge variant="outline" className="ms-auto border-emerald-200 bg-emerald-50 text-emerald-700">
+                    {t('common.live')}
+                  </Badge>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
+                <Avatar className="size-8 rounded-lg">
+                  <AvatarFallback className="rounded-lg">AD</AvatarFallback>
+                </Avatar>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-medium">{t('sidebar.clinicAdmin')}</span>
+                  <span className="truncate text-xs text-muted-foreground">admin@clinic.com</span>
+                </div>
+                <ChevronsUpDown className="ms-auto size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side={isRtl ? 'left' : 'right'} align="end" className="min-w-56">
+                <DropdownMenuLabel>
+                  <div className="flex items-center gap-2">
+                    <Building2 className="size-4" />
+                    {t('sidebar.clinicName')}
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleLogout}>
+                  <LogOut />
+                  {t('sidebar.logout')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
   );
 }

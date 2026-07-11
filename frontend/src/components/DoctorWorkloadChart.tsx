@@ -8,22 +8,21 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-
-export interface DoctorStat {
-  name: string;
-  department: string;
-  appointment_count: number;
-}
+import type { DashboardDoctorStat } from '@/types/dashboard';
+import { useTranslation } from 'react-i18next';
 
 interface DoctorWorkloadChartProps {
-  data: DoctorStat[];
+  data: DashboardDoctorStat[];
 }
 
 export default function DoctorWorkloadChart({ data }: DoctorWorkloadChartProps) {
+  const { t, i18n } = useTranslation();
+  const formatNumber = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Doctor Workload</CardTitle>
+        <CardTitle>{t('workload.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-[300px]">
@@ -41,7 +40,7 @@ export default function DoctorWorkloadChart({ data }: DoctorWorkloadChartProps) 
                 textAnchor="end"
                 height={80}
               />
-              <YAxis stroke="var(--color-muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke="var(--color-muted-foreground)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={formatNumber} />
               <RechartsTooltip 
                 cursor={{ fill: 'var(--color-accent)' }}
                 contentStyle={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius)', color: 'var(--color-foreground)' }}

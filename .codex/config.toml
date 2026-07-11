@@ -1,0 +1,47 @@
+[mcp_servers.firebase-mcp-server]
+command = "/Users/kareemAhmad/.nvm/versions/node/v22.21.1/bin/npx"
+args = ["-y", "firebase-tools@latest", "mcp"]
+
+[mcp_servers.github-mcp-server]
+command = "/Users/kareemAhmad/.nvm/versions/node/v22.21.1/bin/npx"
+args = ["-y", "@modelcontextprotocol/server-github"]
+env_vars = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+disabled_tools = [
+  "update_pull_request_branch",
+  "get_pull_request_files",
+  "search_users",
+  "search_code",
+  "update_issue",
+  "list_commits",
+]
+
+[mcp_servers.docs-reader]
+command = "/Users/kareemAhmad/.nvm/versions/node/v22.21.1/bin/npx"
+args = ["-y", "read-docs-mcp"]
+disabled_tools = ["get-create-docs-instructions"]
+
+[mcp_servers.google-cloud-resource-manager]
+url = "https://cloudresourcemanager.googleapis.com/mcp"
+
+[mcp_servers.chrome-devtools-mcp]
+command = "npx"
+args = ["-y", "chrome-devtools-mcp@latest"]
+
+[mcp_servers.supabase]
+url = "https://mcp.supabase.com/mcp"
+
+[mcp_servers.langsmith]
+command = "uvx"
+args = ["langsmith-mcp-server"]
+env_vars = ["LANGSMITH_API_KEY"]
+
+[mcp_servers.shadcn]
+command = "/Users/kareemAhmad/.nvm/versions/node/v22.21.1/bin/node"
+args = [
+  "/Users/kareemAhmad/Downloads/Personal/ai-mind/frontend/node_modules/shadcn/dist/index.js",
+  "mcp",
+]
+cwd = "/Users/kareemAhmad/Downloads/Personal/ai-mind/frontend"
+
+[mcp_servers.shadcn.env]
+PATH = "/Users/kareemAhmad/.nvm/versions/node/v22.21.1/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"

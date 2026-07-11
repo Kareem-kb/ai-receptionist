@@ -60,6 +60,84 @@ interface MetaWebhookPayload {
   }>;
 }
 
+interface BufferedMessage {
+  texts: string[];
+  messageIds: string[];
+  timer: NodeJS.Timeout;
+}
+
+const messageBuffer = new Map<string, BufferedMessage>();
+
+const processBufferedMessages = async (senderPhone: string, combinedText: string, messageIds: string[]) => {
+  try {
+    const redactedPhone = senderPhone.length > 7 ? `+${senderPhone.slice(0, 3)}***${senderPhone.slice(-4)}` : '***';
+    console.log(`[WhatsApp] Processing buffered messages from ${redactedPhone}:\n${combinedText}`);
+
+    // Clear conversation state if 24 hours have passed and fetch patient name
+    const { cleared, patientName } = await clearThreadHistoryIfExpired(senderPhone, 24);
+
+    const initialMessages: (HumanMessage | SystemMessage)[] = [];
+    if (cleared && patientName) {
+      initialMessages.push(new SystemMessage(`[System Note]: Welcome back! The patient's name is ${patientName}. You can greet them by name, but wait for them to state their need.`));
+    }
+    initialMessages.push(new HumanMessage(combinedText));
+
+    // Stream the graph state to intercept tool calls for intermediate messages
+    // Use the phone number as the thread_id to persist memory per user
+    const stream = await agent.stream(
+      { messages: initialMessages },
+      { configurable: { thread_id: senderPhone, patientPhone: senderPhone }, streamMode: "values" }
+    );
+
+    let finalReply = "";
+
+    for await (const chunk of stream) {
+      const lastMessage = chunk.messages[chunk.messages.length - 1];
+
+      if (lastMessage._getType() === "ai") {
+        const aiMessage = lastMessage as unknown as Record<string, unknown>;
+        const toolCalls = aiMessage.tool_calls as Array<{ name: string }>;
+        
+        if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+          const toolNames = toolCalls.map((t) => t.name).join(", ");
+          console.log(`[WhatsApp] AI is running tools: ${toolNames}`);
+        }
+        else if (aiMessage.content) {
+          finalReply = typeof aiMessage.content === 'string' 
+            ? aiMessage.content 
+            : JSON.stringify(aiMessage.content);
+        }
+      }
+    }
+
+    if (finalReply) {
+      console.log(`[WhatsApp] Sending reply to ${redactedPhone}`);
+      await sendWhatsAppMessage(senderPhone, finalReply);
+    }
+    
+    // Mark all messageIds as processed
+    for (const msgId of messageIds) {
+      await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['processed', msgId]);
+    }
+  } catch (error) {
+    console.error('Error processing buffered WhatsApp messages:', error);
+    
+    for (const msgId of messageIds) {
+      try {
+        await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['failed', msgId]);
+      } catch (dbErr) {
+        console.error('Error updating webhook status to failed:', dbErr);
+      }
+    }
+
+    try {
+      await sendWhatsAppMessage(senderPhone, "I'm currently experiencing technical difficulties. Please try again later.");
+    } catch {
+      // Ignore fallback error
+    }
+  }
+};
+
 export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): Promise<void> => {
   try {
     // Validate payload structure
@@ -102,74 +180,35 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
     }
 
     const messageText = messageObj.text.body;
-    console.log(`[WhatsApp] Received message from ${redactedPhone} (content redacted)`);
+    console.log(`[WhatsApp] Received message from ${redactedPhone}, queuing in debounce buffer...`);
 
-    // Clear conversation state if 24 hours have passed and fetch patient name
-    const { cleared, patientName } = await clearThreadHistoryIfExpired(senderPhone, 24);
-
-    const initialMessages: (HumanMessage | SystemMessage)[] = [];
-    if (cleared && patientName) {
-      initialMessages.push(new SystemMessage(`[System Note]: Welcome back! The patient's name is ${patientName}. You can greet them by name, but wait for them to state their need.`));
-    }
-    initialMessages.push(new HumanMessage(messageText));
-
-    // Stream the graph state to intercept tool calls for intermediate messages
-    // Use the phone number as the thread_id to persist memory per user
-    const stream = await agent.stream(
-      { messages: initialMessages },
-      { configurable: { thread_id: senderPhone, patientPhone: senderPhone }, streamMode: "values" }
-    );
-
-    let finalReply = "";
-
-    for await (const chunk of stream) {
-      const lastMessage = chunk.messages[chunk.messages.length - 1];
-
-      if (lastMessage._getType() === "ai") {
-        const aiMessage = lastMessage as unknown as Record<string, unknown>;
-        const toolCalls = aiMessage.tool_calls as Array<{ name: string }>;
-        
-        if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-          const toolNames = toolCalls.map((t) => t.name).join(", ");
-          console.log(`[WhatsApp] AI is running tools: ${toolNames}`);
+    if (messageBuffer.has(senderPhone)) {
+      const buffer = messageBuffer.get(senderPhone)!;
+      clearTimeout(buffer.timer);
+      buffer.texts.push(messageText);
+      if (messageId) buffer.messageIds.push(messageId);
+      
+      buffer.timer = setTimeout(() => {
+        const currentBuffer = messageBuffer.get(senderPhone);
+        if (currentBuffer) {
+          messageBuffer.delete(senderPhone);
+          processBufferedMessages(senderPhone, currentBuffer.texts.join('\n'), currentBuffer.messageIds);
         }
-        else if (aiMessage.content) {
-          finalReply = typeof aiMessage.content === 'string' 
-            ? aiMessage.content 
-            : JSON.stringify(aiMessage.content);
-        }
-      }
+      }, 2000);
+    } else {
+      messageBuffer.set(senderPhone, {
+        texts: [messageText],
+        messageIds: messageId ? [messageId] : [],
+        timer: setTimeout(() => {
+          const currentBuffer = messageBuffer.get(senderPhone);
+          if (currentBuffer) {
+            messageBuffer.delete(senderPhone);
+            processBufferedMessages(senderPhone, currentBuffer.texts.join('\n'), currentBuffer.messageIds);
+          }
+        }, 2000)
+      });
     }
-
-    if (finalReply) {
-      console.log(`[WhatsApp] Sending reply to ${redactedPhone}`);
-      await sendWhatsAppMessage(senderPhone, finalReply);
-    }
-    
-    if (messageId) {
-      await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['processed', messageId]);
-    }
-    
   } catch (error) {
-    console.error('Error processing WhatsApp message:', error);
-    
-    try {
-      const messageId = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id;
-      if (messageId) {
-        await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['failed', messageId]);
-      }
-    } catch (dbErr) {
-      console.error('Error updating webhook status to failed:', dbErr);
-    }
-
-    // Try to notify user of system failure if possible
-    try {
-      const senderPhone = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from;
-      if (senderPhone) {
-        await sendWhatsAppMessage(senderPhone as string, "I'm currently experiencing technical difficulties. Please try again later.");
-      }
-    } catch {
-      // Ignore fallback error
-    }
+    console.error('Error in processIncomingWhatsAppMessage wrapper:', error);
   }
 };

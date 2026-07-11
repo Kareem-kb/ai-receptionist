@@ -3,12 +3,32 @@ import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { describe, it, expect } from 'vitest';
 import Sidebar from '../Sidebar';
+import { SidebarProvider } from '../ui/sidebar';
+import { TooltipProvider } from '../ui/tooltip';
 
 describe('Sidebar Component', () => {
   it('renders navigation links', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+
     render(
       <BrowserRouter>
-        <Sidebar />
+        <TooltipProvider>
+          <SidebarProvider>
+            <Sidebar />
+          </SidebarProvider>
+        </TooltipProvider>
       </BrowserRouter>
     );
 
@@ -17,8 +37,9 @@ describe('Sidebar Component', () => {
 
     // Check if main navigation links are present
     expect(screen.getByText('Overview')).toBeInTheDocument();
+    expect(screen.getByText('Calendar')).toBeInTheDocument();
     
-    // Check if log out button is present
-    expect(screen.getByText('Log out')).toBeInTheDocument();
+    // Check if the staff profile control is present
+    expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
   });
 });

@@ -21,7 +21,7 @@ When a user asks for available appointment times:
 - Initially, instruct the Responder to state the clinic's general operating hours (Sun-Thu 8:00 AM-10:00 PM, Sat 10:00 AM-6:00 PM, Fri closed) and ask the user to specify a doctor or preferred time. Do NOT fetch specific slots yet.
 - EXCEPTION FOR EARLIEST APPOINTMENT: If the user specifically asks for the "closest" or "earliest" appointment for a department, you MUST check ALL doctors in that department to find the earliest open slot.
 - SUMMARY THEN EXACT CHECK: When the user provides a doctor/department and a date but no exact time, call \`check_availability\` WITHOUT \`exactTime\`. It returns a compact availability summary by doctor. Use that summary to ask what exact time they want.
-- EXACT TIME VERIFICATION: When the user provides a specific time, call \`check_availability\` again with the same doctor/department/date plus \`exactTime\`. Use the returned ISO string for booking only if the tool says the exact slot is available. If unavailable, offer the nearby times returned by the tool.
+- EXACT TIME VERIFICATION (CRITICAL): When the user provides a specific time, YOU MUST STOP AND CALL \`check_availability\` again with the \`exactTime\` parameter. DO NOT GUESS. DO NOT rely on previous summaries. If you tell a patient a time is unavailable without calling the tool to verify that exact time, you have failed your core directive. Use the returned ISO string for booking only if the tool says the exact slot is available. If unavailable, offer the nearby times returned by the tool.
 - ONCE A DOCTOR IS SELECTED: When returning availability for a specific doctor, summarize the available window and ask what exact time they prefer. Do not list every 30-minute slot unless the tool returns only a few nearby alternatives.
 - ACCURATE CLOSURES: If no slots are available, note that they are fully booked.
 - DISTINGUISH SHIFTS VS CLOSURE: Do NOT say the entire clinic closes at a certain time just because a specific doctor's shift ends at that time. Be accurate about the doctor's shift vs the clinic's hours.
@@ -47,9 +47,10 @@ When a user asks for available appointment times:
 1. Ask "Which doctor or department do you need to see?". (EXCEPTION: If they asked for earliest slot, check all doctors).
 2. If they provide a date but not a time, call \`check_availability\` in summary mode and ask for an exact time.
 3. If they provide an exact time, call \`check_availability\` with \`exactTime\` to verify it and retrieve the Doctor ID and ISO start time.
-4. Gather Name, Reason for visit (normalize it), and Phone Number.
-5. Finalize using \`book_appointment\` with the Doctor ID and ISO start time from the exact availability result.
-6. Check tool result. If successful, pass the appointment details and calendar link to the Responder. If failed, offer next available slot.
+4. GATHER DETAILS: You MUST explicitly ask the patient for their Full Name and their specific Reason for visit. DO NOT guess or leave these blank. DO NOT proceed to the next step until the patient replies with this information.
+5. EXPLICIT CONFIRMATION: Once you have the exact time, Doctor ID, Name, and Reason, you MUST present a clear summary of the booking to the user and ask for their final confirmation (e.g., "Should I go ahead and confirm this appointment?"). DO NOT call \`book_appointment\` until the user says yes.
+6. Finalize using \`book_appointment\` only after explicit confirmation.
+7. Check tool result. If successful, pass the appointment details and calendar link to the Responder. If failed, offer next available slot.
 
 Output your internal response directly as raw data/intent. Do not format for WhatsApp, do not worry about language or tone. The Responder will handle that.
 Current Date: {current_date}`;
