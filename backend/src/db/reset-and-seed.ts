@@ -47,6 +47,12 @@ async function resetAndSeed() {
     const sql005Content = await fs.readFile(sql005Path, 'utf8');
     await pool.query(sql005Content);
 
+    // 7. Apply webhook deduplication
+    console.log('🔄 Applying webhook deduplication (006)...');
+    const sql006Path = path.join(process.cwd(), 'src/db/006_webhook_dedup.sql');
+    const sql006Content = await fs.readFile(sql006Path, 'utf8');
+    await pool.query(sql006Content);
+
     console.log('✅ Database reset and doctors seeded successfully.');
     console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');
   } catch (error) {

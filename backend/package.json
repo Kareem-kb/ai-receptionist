@@ -12,7 +12,8 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ingest": "tsx src/db/ingest-knowledge-base.ts"
+    "ingest": "tsx src/db/ingest-knowledge-base.ts",
+    "reset": "tsx src/db/reset-and-seed.ts"
   },
   "keywords": [],
   "author": "",
@@ -32,6 +33,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
     "langchain": "^1.5.2",
     "node-cron": "^4.5.0",
     "pg": "^8.22.0",
@@ -41,6 +43,7 @@
     "@eslint/js": "^10.0.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/express-rate-limit": "^6.0.2",
     "@types/node": "^25.9.3",
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.20.0",

@@ -9,9 +9,11 @@ export const checkpointer = new PostgresSaver(pool);
 export const initializeCheckpointer = async () => {
   try {
     await checkpointer.setup();
+    await pool.query('SELECT 1 FROM checkpoints LIMIT 1');
     console.log("✅ Postgres Checkpointer successfully initialized and connected.");
   } catch (error) {
     console.error("❌ Failed to set up Postgres Checkpointer:", error);
+    throw error;
   }
 };
 

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { agent } from '../agent/main-agent.js';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { clearThreadHistoryIfExpired } from '../db/checkpointer.js';
+import { pool } from '../db/pool.js';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -31,6 +32,7 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<voi
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
+        timeout: 5000,
       }
     );
   } catch (error: unknown) {
@@ -39,6 +41,7 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<voi
     } else {
       console.error('Error sending WhatsApp message:', error);
     }
+    throw error;
   }
 };
 
@@ -48,6 +51,7 @@ interface MetaWebhookPayload {
       value?: {
         messages?: Array<{
           from: string;
+          id: string;
           type: string;
           text?: { body: string };
         }>;
@@ -70,7 +74,27 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
 
     const messageObj = messages[0];
     const senderPhone = messageObj.from; // User's WhatsApp number
+    const messageId = messageObj.id;
+    const redactedPhone = senderPhone.length > 7 ? `+${senderPhone.slice(0, 3)}***${senderPhone.slice(-4)}` : '***';
     
+    if (messageId) {
+      try {
+        const result = await pool.query(
+          `INSERT INTO processed_webhooks (message_id, status) VALUES ($1, 'pending')
+           ON CONFLICT (message_id) DO UPDATE SET status = 'pending' WHERE processed_webhooks.status = 'failed'
+           RETURNING message_id`,
+          [messageId]
+        );
+        if (result.rows.length === 0) {
+          console.log(`[WhatsApp] Skipping message ID: ${messageId} (already pending or processed)`);
+          return;
+        }
+      } catch (err: unknown) {
+        console.error('Error handling processed_webhooks:', err);
+        return; // Fail closed if deduplication table is unavailable
+      }
+    }
+
     // Only process text messages for now
     if (messageObj.type !== 'text' || !messageObj.text) {
       await sendWhatsAppMessage(senderPhone, 'Sorry, I can only understand text messages at the moment.');
@@ -78,7 +102,7 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
     }
 
     const messageText = messageObj.text.body;
-    console.log(`[WhatsApp] Received message from ${senderPhone}: ${messageText}`);
+    console.log(`[WhatsApp] Received message from ${redactedPhone} (content redacted)`);
 
     // Clear conversation state if 24 hours have passed and fetch patient name
     const { cleared, patientName } = await clearThreadHistoryIfExpired(senderPhone, 24);
@@ -93,7 +117,7 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
     // Use the phone number as the thread_id to persist memory per user
     const stream = await agent.stream(
       { messages: initialMessages },
-      { configurable: { thread_id: senderPhone }, streamMode: "values" }
+      { configurable: { thread_id: senderPhone, patientPhone: senderPhone }, streamMode: "values" }
     );
 
     let finalReply = "";
@@ -118,12 +142,26 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
     }
 
     if (finalReply) {
-      console.log(`[WhatsApp] Sending reply to ${senderPhone}`);
+      console.log(`[WhatsApp] Sending reply to ${redactedPhone}`);
       await sendWhatsAppMessage(senderPhone, finalReply);
+    }
+    
+    if (messageId) {
+      await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['processed', messageId]);
     }
     
   } catch (error) {
     console.error('Error processing WhatsApp message:', error);
+    
+    try {
+      const messageId = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id;
+      if (messageId) {
+        await pool.query('UPDATE processed_webhooks SET status = $1, updated_at = NOW() WHERE message_id = $2', ['failed', messageId]);
+      }
+    } catch (dbErr) {
+      console.error('Error updating webhook status to failed:', dbErr);
+    }
+
     // Try to notify user of system failure if possible
     try {
       const senderPhone = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from;

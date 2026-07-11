@@ -1,5 +1,6 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { pool } from '../db/pool.js';
 import {
   CLINIC_TIME_ZONE,
@@ -378,9 +379,25 @@ export const checkAvailability = tool(
   }
 );
 
+// Helper to create expiring signed calendar links
+const createSignedCalendarParams = (id: string, lang?: string): string => {
+  const expires = Date.now() + 3 * 24 * 60 * 60 * 1000; // 3 days
+  const secret = process.env.CALENDAR_SIGNING_SECRET;
+  if (!secret) {
+    throw new Error('Server configuration error: CALENDAR_SIGNING_SECRET is missing.');
+  }
+  const data = `${id}:${expires}`;
+  const sig = crypto.createHmac('sha256', secret).update(data).digest('hex');
+  let params = `?expires=${expires}&sig=${sig}`;
+  if (lang) params += `&lang=${lang}`;
+  return params;
+};
+
 // Books an appointment for a patient.
 export const bookAppointment = tool(
-  async ({ doctorId, doctorName, startTime, patientPhone, patientName, visitReason, language }) => {
+  async ({ doctorId, doctorName, startTime, patientName, visitReason, language }, config) => {
+    const patientPhone = config?.configurable?.patientPhone;
+    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -421,10 +438,7 @@ export const bookAppointment = tool(
       await client.query('COMMIT');
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-      let calendarLink = `${baseUrl}/api/calendar/${bookingResult.rows[0].id}`;
-      if (language) {
-        calendarLink += `?lang=${language}`;
-      }
+      const calendarLink = `${baseUrl}/api/calendar/${bookingResult.rows[0].id}${createSignedCalendarParams(bookingResult.rows[0].id, language)}`;
 
       return `Appointment successfully booked! Booking ID: ${bookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
@@ -451,7 +465,6 @@ export const bookAppointment = tool(
         .optional()
         .describe('Fallback full name of the doctor if doctorId is not available.'),
       startTime: z.string().describe('The exact ISO string of the slot start time.'),
-      patientPhone: z.string().describe("The patient's phone number (WhatsApp number)."),
       patientName: z.string().describe("The patient's full name."),
       visitReason: z.string().describe('A brief reason for the visit.'),
       language: z
@@ -464,7 +477,9 @@ export const bookAppointment = tool(
 
 // Cancels an existing appointment.
 export const cancelAppointment = tool(
-  async ({ bookingId, patientPhone }) => {
+  async ({ bookingId }, config) => {
+    const patientPhone = config?.configurable?.patientPhone;
+    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -499,7 +514,6 @@ export const cancelAppointment = tool(
     description: 'Cancel an existing appointment and free up the time slot.',
     schema: z.object({
       bookingId: z.string().describe('The UUID of the booking to cancel.'),
-      patientPhone: z.string().describe("The patient's phone number, for verification."),
     }),
   }
 );
@@ -511,11 +525,12 @@ export const rescheduleAppointment = tool(
     newDoctorId,
     newDoctorName,
     newStartTime,
-    patientPhone,
     patientName,
     visitReason,
     language,
-  }) => {
+  }, config) => {
+    const patientPhone = config?.configurable?.patientPhone;
+    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -571,10 +586,7 @@ export const rescheduleAppointment = tool(
       await client.query('COMMIT');
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-      let calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}`;
-      if (language) {
-        calendarLink += `?lang=${language}`;
-      }
+      const calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}${createSignedCalendarParams(newBookingResult.rows[0].id, language)}`;
 
       return `Successfully rescheduled! Old appointment cancelled. New Booking ID: ${newBookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
@@ -602,7 +614,6 @@ export const rescheduleAppointment = tool(
         .optional()
         .describe('Fallback full name of the doctor for the new slot if newDoctorId is not available.'),
       newStartTime: z.string().describe('The exact ISO string of the new slot start time.'),
-      patientPhone: z.string().describe("The patient's phone number for verification."),
       patientName: z.string().describe("The patient's full name."),
       visitReason: z.string().describe('A brief reason for the visit.'),
       language: z
@@ -615,7 +626,9 @@ export const rescheduleAppointment = tool(
 
 // Fetches existing bookings for a patient.
 export const getPatientBookings = tool(
-  async ({ patientPhone }) => {
+  async (_input, config) => {
+    const patientPhone = config?.configurable?.patientPhone;
+    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
     try {
       const query = `
         SELECT a.id, a.status, a.visit_reason, a.start_time, d.name as doctor_name
@@ -645,8 +658,6 @@ export const getPatientBookings = tool(
     name: 'get_patient_bookings',
     description:
       'Fetch the active confirmed bookings for a patient. Use this tool BEFORE trying to cancel or reschedule an appointment to retrieve the correct booking ID.',
-    schema: z.object({
-      patientPhone: z.string().describe("The patient's phone number (WhatsApp number)."),
-    }),
+    schema: z.object({}),
   }
 );

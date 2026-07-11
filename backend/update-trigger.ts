@@ -1,12 +1,7 @@
 import { pool } from './src/db/pool.js';
-import fs from 'fs/promises';
-import path from 'path';
 
 async function update() {
   try {
-    const sqlPath = path.join(process.cwd(), 'src/db/003_refactor_appointments.sql');
-    const sqlContent = await fs.readFile(sqlPath, 'utf8');
-    
     // We only need to run the CREATE OR REPLACE FUNCTION part, but since the file has DROP TRIGGER and CREATE TRIGGER, running the whole 003 file is fine and idempotent (it won't delete the table because there's no DROP TABLE in it, wait... there is DROP TABLE IF EXISTS bookings CASCADE... and appointments CASCADE!).
     // WAIT!
     // NO, DO NOT RUN THE WHOLE 003 FILE! It drops appointments table.

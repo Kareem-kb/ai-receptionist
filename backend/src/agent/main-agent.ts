@@ -115,18 +115,18 @@ async function responderNode(state: typeof MessagesAnnotation.State) {
       return true;
     })
   );
-  
+
   const systemMessage = new SystemMessage(getResponderSystemPrompt());
   const prompt = [
     systemMessage,
     ...responderHistory,
     new HumanMessage(`INTERNAL AGENT DRAFT TO TRANSLATE AND FORMAT:\n${internalDraft}`)
   ];
-  
+
   const response = await responderModel.invoke(prompt);
   // Overwrite the agent's message so the state only has the final user-facing response
   response.id = agentMessage.id;
-  
+
   return { messages: [response] };
 }
 

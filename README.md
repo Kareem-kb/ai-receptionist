@@ -82,8 +82,14 @@ We use `vitest` for extremely fast, isolated testing of our code logic.
 ### 2. End-to-End (E2E) Testing (Playwright)
 We use Playwright to simulate real user behavior inside actual browser engines (Chromium, Firefox, WebKit).
 - **Location:** The `e2e/` folder contains our overarching tests.
-- **Automation:** The `playwright.config.ts` is configured to automatically boot up both the frontend and backend local development servers simultaneously before running the test suite. 
-- **Execution:** Run `cd e2e && pnpm exec playwright test --ui` to open the visual UI mode and watch the browser perform real interactions (like logging in and navigating the dashboard).
+- **Authentication:** We use a global setup fixture (`auth.setup.ts`) to securely log into Supabase before the tests run, storing the session in `playwright-.auth/user.json`.
+- **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites. 
+- **Execution:** Run `cd e2e && pnpm test` for headless CI execution, or `pnpm run test:ui` for the visual trace viewer.
+
+### 3. Continuous Integration (CI)
+We use GitHub Actions to enforce code quality and stability on every pull request and push to the main branch.
+- **Core CI:** The `.github/workflows/ci.yml` pipeline runs the backend and frontend builds, lints the codebase (ignoring generated artifacts), and executes all Vitest unit suites.
+- **Playwright CI:** The `.github/workflows/playwright.yml` pipeline sets up the environment, installs browser binaries, and executes the full E2E dashboard suite against the local servers.
 
 ## 📖 Project Guidelines
 For strict architectural constraints, MVP goals, and our execution phase roadmap, please refer to the [PROJECT_GUIDELINES.md](PROJECT_GUIDELINES.md) file.

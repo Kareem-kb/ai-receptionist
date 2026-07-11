@@ -1,3 +1,4 @@
+/* global console, process */
 import { pool } from './src/db/pool.js';
 async function test() {
   try {

@@ -1,3 +1,7 @@
+-- This migration script refactors the appointment and booking system.
+-- Purpose: It drops older overlapping booking tables, standardizes on an 'appointments' table,
+-- and ensures doctors and schedules are structured properly for the AI booking tools.
+
 -- 1. Drop existing tables if they exist
 DROP TABLE IF EXISTS public.bookings CASCADE;
 DROP TABLE IF EXISTS public.slots CASCADE;

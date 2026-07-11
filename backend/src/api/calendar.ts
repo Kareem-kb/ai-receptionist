@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { pool } from '../db/pool.js';
+import crypto from 'crypto';
 
 // Helper to format JS Date into ICS UTC string: YYYYMMDDTHHMMSSZ
 const formatIcsDate = (date: Date): string => {
@@ -9,10 +10,31 @@ const formatIcsDate = (date: Date): string => {
 export const getCalendarEvent = async (req: Request, res: Response) => {
   const { id } = req.params;
   const lang = req.query.lang === 'ar' ? 'ar' : 'en';
+  const expires = req.query.expires as string;
+  const sig = req.query.sig as string;
+  const secret = process.env.CALENDAR_SIGNING_SECRET;
+
+  if (!secret) {
+    return res.status(500).send('Server configuration error: CALENDAR_SIGNING_SECRET is missing.');
+  }
+
+  if (!expires || !sig) {
+    return res.status(403).send(lang === 'ar' ? 'رابط غير صالح.' : 'Invalid calendar link.');
+  }
+
+  const expiresTimestamp = parseInt(expires, 10);
+  if (isNaN(expiresTimestamp) || Date.now() > expiresTimestamp) {
+    return res.status(403).send(lang === 'ar' ? 'انتهت صلاحية الرابط.' : 'Calendar link has expired.');
+  }
+
+  const expectedSig = crypto.createHmac('sha256', secret).update(`${id}:${expires}`).digest('hex');
+  if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(expectedSig, 'hex'))) {
+    return res.status(403).send(lang === 'ar' ? 'توقيع الرابط غير صالح.' : 'Invalid calendar link signature.');
+  }
 
   try {
     const query = `
-      SELECT a.id, a.start_time, a.end_time, a.visit_reason, d.name as doctor_name, d.department 
+      SELECT a.id, a.start_time, a.end_time, a.visit_reason, a.patient_name, d.name as doctor_name, d.department 
       FROM appointments a
       JOIN doctors d ON a.doctor_id = d.id
       WHERE a.id = $1
@@ -47,14 +69,17 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
       titleAr = 'موعد عظام وعلاج طبيعي';
     }
 
-    // Replace newlines with literal '\n' for ICS description
-    let description = `Doctor: ${apt.doctor_name}\\nReason: ${apt.visit_reason}\\n\\nClinic Contact: +966 12 555 0100\\nLocation: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
+    // Replace newlines with literal '\n' for ICS description, and escape real newlines
+    const cleanReason = (apt.visit_reason || '').replace(/[\r\n]+/g, ' ');
+    const cleanPatient = (apt.patient_name || '').replace(/[\r\n]+/g, ' ');
+    
+    let description = `Patient: ${cleanPatient}\\nDoctor: ${apt.doctor_name}\\nReason: ${cleanReason}\\n\\nClinic Contact: +966 12 555 0100\\nLocation: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
     let locationStr = 'Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia';
     let hospitalName = 'East Jeddah General Hospital';
 
     if (lang === 'ar') {
       title = titleAr;
-      description = `الدكتور: ${apt.doctor_name}\\nالسبب: ${apt.visit_reason}\\n\\nرقم المستشفى: +966 12 555 0100\\nالموقع: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
+      description = `المريض: ${cleanPatient}\\nالدكتور: ${apt.doctor_name}\\nالسبب: ${cleanReason}\\n\\nرقم المستشفى: +966 12 555 0100\\nالموقع: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
       locationStr = 'مبنى ٤٥، شارع الأمير سلطان، حي الزهراء، جدة ٢٣٥٢١، المملكة العربية السعودية';
       hospitalName = 'مستشفى شرق جدة العام';
     }
