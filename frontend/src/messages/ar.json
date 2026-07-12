@@ -6,7 +6,8 @@
     "english": "English",
     "arabic": "العربية",
     "jeddahTime": "بتوقيت جدة",
-    "close": "إغلاق"
+    "close": "إغلاق",
+    "moreInformation": "معلومات إضافية عن {{label}}"
   },
   "login": {
     "tagline": "عمليات أعمال ذكية",
@@ -73,6 +74,8 @@
     "status": "الحالة",
     "actions": "الإجراءات",
     "cancel": "إلغاء",
+    "complete": "مكتمل",
+    "noShow": "لم يحضر",
     "updateFailed": "تعذّر تحديث حالة الموعد.",
     "empty": "لا توجد مواعيد حديثة."
   },
@@ -80,7 +83,9 @@
     "appointment": "موعد",
     "cancelled": "ملغي",
     "canceled": "ملغي",
-    "rescheduled": "أُعيدت جدولته"
+    "rescheduled": "أُعيدت جدولته",
+    "completed": "مكتمل",
+    "noShow": "لم يحضر"
   },
   "calendar": {
     "previous": "{{view}} السابق",
@@ -122,27 +127,117 @@
   "insights": {
     "unavailable": "الإحصاءات غير متاحة",
     "unavailableDescription": "تعذّر تحميل نقطة نهاية إحصاءات Supabase.",
-    "whatsappMessages": "رسائل واتساب",
-    "messagesReceived": "الرسائل المستلمة",
-    "conversationThreads": "سجلات المحادثات",
-    "producedBooking": "نتج عنها {{count}} حجز",
-    "totalAppointments": "إجمالي المواعيد",
-    "activeAppointments": "{{count}} نشط",
+    "filters": "فلاتر التقرير",
+    "lastDays": "آخر {{count}} يومًا",
+    "conversations": "المحادثات",
+    "inboundMessagesDetail": "{{count}} رسالة واردة",
+    "resolutionRate": "معدل إنجاز الذكاء الاصطناعي",
+    "failedRunsDetail": "{{count}} عملية فاشلة",
+    "bookingConversion": "تحويل المحادثات إلى حجوزات",
+    "bookingsDetail": "{{count}} حجزًا عبر الذكاء الاصطناعي",
+    "billableCost": "الاستخدام القابل للفوترة",
+    "actualCostDetail": "تكلفة المزود {{cost}}",
     "chartTitle": "الرسائل والحجوزات",
-    "chartDescription": "النشاط المسجل خلال آخر سبعة أيام.",
+    "chartDescription": "النشاط المسجل عبر القنوات خلال الفترة المحددة.",
     "messages": "الرسائل",
     "bookings": "الحجوزات",
-    "measuredRates": "المعدلات المقاسة",
-    "measuredRatesDescription": "معدلات الأداء المحسوبة من نشاط العيادة.",
-    "chatBookingRate": "معدل تحويل المحادثة إلى حجز",
-    "reminderCoverage": "تغطية التذكيرات",
-    "basedOn": "استنادًا إلى {{messages}} سجل رسالة واتساب و{{threads}} سجل محادثة."
+    "performance": "الأداء المقاس",
+    "performanceDescription": "تعتمد المعدلات على أحداث القنوات والإجراءات المحفوظة.",
+    "actionSuccess": "نجاح الإجراءات المحمية",
+    "reminderDelivery": "تسليم التذكيرات",
+    "repeatPatients": "نسبة المرضى المتكررين",
+    "channelPerformance": "أداء القنوات",
+    "channelPerformanceDescription": "التحويل والتكلفة لكل نقطة تواصل مع العملاء.",
+    "channel": "القناة",
+    "actualCost": "تكلفة المزود",
+    "billableCost": "التكلفة + 15٪",
+    "intentBreakdown": "هدف العميل",
+    "toolBreakdown": "إجراءات الذكاء الاصطناعي",
+    "intentLabels": {
+      "booking": "حجز موعد",
+      "rescheduling": "إعادة جدولة موعد",
+      "cancellation": "إلغاء موعد",
+      "availability": "التحقق من المواعيد المتاحة",
+      "booking_management": "إدارة المواعيد",
+      "identity_verification": "التحقق من الهوية",
+      "information": "معلومات العيادة",
+      "clarification": "طلب توضيح",
+      "other": "محادثة عامة"
+    },
+    "toolLabels": {
+      "search_clinic_knowledge_base": "البحث في معلومات العيادة",
+      "ask_user_for_clarification": "طلب توضيح من المريض",
+      "check_availability": "التحقق من المواعيد المتاحة",
+      "book_appointment": "حجز موعد",
+      "cancel_appointment": "إلغاء موعد",
+      "reschedule_appointment": "إعادة جدولة موعد",
+      "get_patient_bookings": "عرض مواعيد المريض",
+      "start_phone_verification": "بدء التحقق من رقم الهاتف",
+      "confirm_phone_verification": "تأكيد رقم الهاتف"
+    },
+    "tooltips": {
+      "conversations": "جلسة واحدة للعميل عبر قناة واحدة، وتبقى مفتوحة لمدة تصل إلى 24 ساعة.",
+      "resolutionRate": "نسبة عمليات الذكاء الاصطناعي التي اكتملت بنجاح. العمليات الفاشلة أو الفارغة تخفض هذه النسبة.",
+      "bookingConversion": "نسبة المحادثات التي كان هدفها الحجز وانتهت بحجز ناجح.",
+      "billableCost": "تكلفة المزود مضافًا إليها هامش 15 بالمئة المحدد.",
+      "actionSuccess": "نسبة إجراءات الحجز المحمية التي أكملها الذكاء الاصطناعي بنجاح.",
+      "repeatPatients": "نسبة المرضى الذين لديهم أكثر من موعد خلال الفترة المحددة.",
+      "reminderDelivery": "نسبة التذكيرات المرسلة التي تم تأكيد تسليمها.",
+      "actualCost": "المبلغ الذي يفرضه مزود الذكاء الاصطناعي أو الرسائل قبل إضافة الهامش.",
+      "intentBreakdown": "سبب تواصل العملاء مع الذكاء الاصطناعي. يعرض كل صف عدد المحادثات المسجلة بهذا الهدف.",
+      "toolBreakdown": "الإجراءات التي استدعاها الذكاء الاصطناعي. يعرض كل صف عدد مرات استخدام الإجراء.",
+      "unknownCategory": "تصنيف داخلي للذكاء الاصطناعي تم تسجيله لأغراض التقارير."
+    },
+    "intentDescriptions": {
+      "booking": "أراد العميل إنشاء موعد جديد.",
+      "rescheduling": "أراد العميل نقل موعد قائم إلى وقت أو طبيب آخر.",
+      "cancellation": "أراد العميل إلغاء موعد قائم.",
+      "availability": "سأل العميل عن الأطباء أو التواريخ أو الأوقات المتاحة.",
+      "booking_management": "عرض الذكاء الاصطناعي مواعيد العميل القائمة للمساعدة في إدارتها.",
+      "identity_verification": "احتاج العميل إلى توثيق هاتفه قبل عرض المواعيد أو تغييرها.",
+      "information": "سأل العميل عن خدمات العيادة أو الأطباء أو الأقسام أو السياسات.",
+      "clarification": "احتاج الذكاء الاصطناعي إلى معلومات إضافية قبل الإجابة أو تنفيذ الإجراء.",
+      "other": "رسالة عامة لم تتطلب حجزًا أو تحققًا أو بحثًا في معلومات العيادة."
+    },
+    "toolDescriptions": {
+      "search_clinic_knowledge_base": "بحث في معلومات العيادة المعتمدة قبل الإجابة.",
+      "ask_user_for_clarification": "طلب من العميل معلومات ناقصة أو غير واضحة.",
+      "check_availability": "تحقق من أوقات المواعيد المتاحة لطبيب أو قسم أو تاريخ.",
+      "book_appointment": "أنشأ موعدًا مؤكدًا بعد موافقة العميل على التفاصيل.",
+      "cancel_appointment": "ألغى موعدًا مجدولًا لعميل تم التحقق من هويته.",
+      "reschedule_appointment": "نقل موعد عميل تم التحقق من هويته إلى طبيب أو وقت جديد.",
+      "get_patient_bookings": "استرجع المواعيد النشطة لعميل تم التحقق من هويته.",
+      "start_phone_verification": "أرسل رمز تحقق عبر واتساب إلى هاتف العميل.",
+      "confirm_phone_verification": "تحقق من الرمز وربط هوية العميل."
+    },
+    "healthTitle": "حالة النظام تحتاج إلى الانتباه",
+    "healthKnowledgeEmpty": "قاعدة المعرفة فارغة؛ شغّل مهمة الاستيعاب قبل الاعتماد على إجابات العيادة.",
+    "healthStuckRuns": "توجد {{count}} عملية ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
+    "healthFailedMessages": "فشل إرسال {{count}} رسالة خلال آخر 24 ساعة."
+  },
+  "channels": {
+    "all": "جميع القنوات",
+    "whatsapp": "واتساب",
+    "instagram": "إنستغرام",
+    "website": "الموقع"
+  },
+  "widget": {
+    "title": "مساعد العيادة",
+    "description": "محادثة آمنة عبر الموقع",
+    "welcome": "أهلًا. أقدر أجاوب عن أسئلة العيادة وأتحقق من المواعيد المتاحة وأساعدك في الحجوزات.",
+    "placeholder": "اكتب رسالتك…",
+    "send": "إرسال الرسالة",
+    "thinking": "جارٍ التحقق…",
+    "unavailable": "محادثة الموقع غير متاحة حاليًا.",
+    "sendFailed": "تعذّر إرسال رسالتك. حاول مرة أخرى."
   },
   "errors": {
     "patientKpis": "مؤشرات المرضى والمواعيد",
     "appointments": "المواعيد",
     "doctorWorkload": "عبء عمل الأطباء",
     "whatsappInsights": "إحصاءات واتساب",
-    "doctors": "الأطباء"
+    "doctors": "الأطباء",
+    "overview": "نظرة عامة على لوحة التحكم",
+    "calendar": "التقويم"
   }
 }

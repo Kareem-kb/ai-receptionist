@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import AppSidebar from '../components/Sidebar';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
-import type { AppointmentStatus, CreateAppointmentInput, DashboardAppointment, DashboardDoctor, DashboardDoctorStat, DashboardInsights, DashboardKpis } from '@/types/dashboard';
+import { getFormattingLocale } from '@/lib/locale';
+import type { AppointmentStatus, CreateAppointmentInput, DashboardAppointment, DashboardDoctor, DashboardDoctorStat, DashboardInsights, DashboardKpis, InsightChannel } from '@/types/dashboard';
 import OverviewPage from './dashboard/OverviewPage';
 import CalendarPage from './dashboard/CalendarPage';
 import InsightsPage from './dashboard/InsightsPage';
@@ -13,6 +14,20 @@ import InsightsPage from './dashboard/InsightsPage';
 interface DashboardProps {
   session: Session;
 }
+
+interface OverviewResponse {
+  kpis: DashboardKpis;
+  recentAppointments: DashboardAppointment[];
+  doctorStats: DashboardDoctorStat[];
+}
+
+interface CalendarResponse {
+  appointments: DashboardAppointment[];
+  doctors: DashboardDoctor[];
+}
+
+type DashboardSection = 'overview' | 'calendar' | 'insights';
+const refreshIntervalMs = 30_000;
 
 const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard': { title: 'header.overviewTitle', description: 'header.overviewDescription' },
@@ -28,59 +43,81 @@ export default function Dashboard({ session }: DashboardProps) {
   const [doctorStats, setDoctorStats] = useState<DashboardDoctorStat[]>([]);
   const [doctors, setDoctors] = useState<DashboardDoctor[]>([]);
   const [insights, setInsights] = useState<DashboardInsights | null>(null);
+  const [insightDays, setInsightDays] = useState(30);
+  const [insightChannel, setInsightChannel] = useState<InsightChannel>('all');
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const section: DashboardSection = location.pathname.endsWith('/calendar')
+    ? 'calendar'
+    : location.pathname.endsWith('/insights')
+      ? 'insights'
+      : 'overview';
 
-  const fetchData = useCallback(async () => {
+  const fetchPageData = useCallback(async (showLoading = false, bypassCache = false) => {
+    if (showLoading) setLoading(true);
+    setHasError(false);
+    setErrors([]);
     const headers = { Authorization: `Bearer ${session.access_token}` };
-    const results = await Promise.allSettled([
-      fetch('/api/dashboard/kpis', { headers }),
-      fetch('/api/dashboard/recent-appointments', { headers }),
-      fetch('/api/dashboard/doctor-stats', { headers }),
-      fetch('/api/dashboard/insights', { headers }),
-      fetch('/api/dashboard/doctors', { headers }),
-    ]);
-
-    const failedSources: string[] = [];
-    const readResponse = async <T,>(result: PromiseSettledResult<Response>, source: string): Promise<T | null> => {
-      if (result.status === 'rejected' || !result.value.ok) {
-        failedSources.push(source);
-        return null;
+    const request = async <T,>(url: string): Promise<T> => {
+      const response = await fetch(url, {
+        headers,
+        cache: bypassCache ? 'no-store' : 'default',
+      });
+      if (!response.ok) {
+        throw new Error(`Dashboard request failed with status ${response.status}`);
       }
-      return result.value.json() as Promise<T>;
+      return response.json() as Promise<T>;
     };
 
-    const [nextKpis, nextAppointments, nextStats, nextInsights, nextDoctors] = await Promise.all([
-      readResponse<DashboardKpis>(results[0], 'errors.patientKpis'),
-      readResponse<DashboardAppointment[]>(results[1], 'errors.appointments'),
-      readResponse<DashboardDoctorStat[]>(results[2], 'errors.doctorWorkload'),
-      readResponse<DashboardInsights>(results[3], 'errors.whatsappInsights'),
-      readResponse<DashboardDoctor[]>(results[4], 'errors.doctors'),
-    ]);
-
-    if (nextKpis) setKpis(nextKpis);
-    if (nextAppointments) setRecentAppointments(nextAppointments);
-    if (nextStats) setDoctorStats(nextStats);
-    if (nextInsights) setInsights(nextInsights);
-    if (nextDoctors) setDoctors(nextDoctors);
-
-    setHasError(failedSources.length > 0);
-    setErrors(failedSources);
-    setLastUpdated(new Date());
-    setLoading(false);
-  }, [session.access_token]);
+    try {
+      if (section === 'overview') {
+        const data = await request<OverviewResponse>('/api/dashboard/overview');
+        setKpis(data.kpis);
+        setRecentAppointments(data.recentAppointments);
+        setDoctorStats(data.doctorStats);
+      } else if (section === 'calendar') {
+        const data = await request<CalendarResponse>('/api/dashboard/calendar');
+        setRecentAppointments(data.appointments);
+        setDoctors(data.doctors);
+      } else {
+        const to = new Date();
+        const from = new Date(to);
+        from.setDate(from.getDate() - (insightDays - 1));
+        const query = new URLSearchParams({
+          from: from.toISOString().slice(0, 10),
+          to: to.toISOString().slice(0, 10),
+          channel: insightChannel,
+        });
+        setInsights(await request<DashboardInsights>(`/api/dashboard/insights?${query}`));
+      }
+      setLastUpdated(new Date());
+    } catch {
+      setHasError(true);
+      setErrors([`errors.${section === 'insights' ? 'whatsappInsights' : section}`]);
+    } finally {
+      setLoading(false);
+    }
+  }, [insightChannel, insightDays, section, session.access_token]);
 
   useEffect(() => {
-    fetchData();
-    const refreshTimer = window.setInterval(fetchData, 10_000);
-    return () => window.clearInterval(refreshTimer);
-  }, [fetchData]);
+    const refreshIfVisible = (showLoading = false) => {
+      if (document.visibilityState === 'visible') void fetchPageData(showLoading);
+    };
+    refreshIfVisible(true);
+    const refreshTimer = window.setInterval(() => refreshIfVisible(false), refreshIntervalMs);
+    const handleVisibilityChange = () => refreshIfVisible(false);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchPageData]);
 
   const updateAppointmentStatus = useCallback(async (
     appointmentId: string,
-    status: Extract<AppointmentStatus, 'cancelled'>,
+    status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>,
   ) => {
     const response = await fetch(`/api/dashboard/appointments/${appointmentId}/status`, {
       method: 'PATCH',
@@ -99,8 +136,8 @@ export default function Dashboard({ session }: DashboardProps) {
     setRecentAppointments((current) => current.map((appointment) => (
       appointment.id === appointmentId ? { ...appointment, status } : appointment
     )));
-    await fetchData();
-  }, [fetchData, session.access_token, t]);
+    await fetchPageData(false, true);
+  }, [fetchPageData, session.access_token, t]);
 
   const createAppointment = useCallback(async (input: CreateAppointmentInput) => {
     const response = await fetch('/api/dashboard/appointments', {
@@ -119,9 +156,9 @@ export default function Dashboard({ session }: DashboardProps) {
     }
 
     setRecentAppointments((current) => [body, ...current]);
-    await fetchData();
+    await fetchPageData(false, true);
     return body;
-  }, [fetchData, session.access_token, t]);
+  }, [fetchPageData, session.access_token, t]);
 
   const rescheduleAppointment = useCallback(async (appointmentId: string, input: CreateAppointmentInput) => {
     const response = await fetch(`/api/dashboard/appointments/${appointmentId}`, {
@@ -140,15 +177,22 @@ export default function Dashboard({ session }: DashboardProps) {
     }
 
     setRecentAppointments((current) => current.map((appointment) => appointment.id === appointmentId ? body : appointment));
-    await fetchData();
+    await fetchPageData(false, true);
     return body;
-  }, [fetchData, session.access_token, t]);
+  }, [fetchPageData, session.access_token, t]);
 
   const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
-  const dashboardData = { kpis, recentAppointments, doctorStats, insights, loading, hasError, errors };
+  const dashboardData = {
+    kpis,
+    recentAppointments,
+    doctorStats,
+    loading: loading && section === 'overview',
+    hasError: hasError && section === 'overview',
+    errors,
+  };
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', {
-        time: lastUpdated.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       })
     : null;
 
@@ -168,7 +212,16 @@ export default function Dashboard({ session }: DashboardProps) {
           <Routes>
             <Route index element={<OverviewPage data={dashboardData} onStatusChange={updateAppointmentStatus} />} />
             <Route path="calendar" element={<CalendarPage appointments={recentAppointments} doctors={doctors} onCreate={createAppointment} onReschedule={rescheduleAppointment} onStatusChange={updateAppointmentStatus} />} />
-            <Route path="insights" element={<InsightsPage insights={insights} loading={loading} />} />
+            <Route path="insights" element={(
+              <InsightsPage
+                insights={insights}
+                loading={loading && section === 'insights'}
+                days={insightDays}
+                channel={insightChannel}
+                onDaysChange={setInsightDays}
+                onChannelChange={setInsightChannel}
+              />
+            )} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </div>

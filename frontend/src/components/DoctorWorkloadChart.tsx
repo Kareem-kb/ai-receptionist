@@ -8,6 +8,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { getFormattingLocale } from '@/lib/locale';
 import type { DashboardDoctorStat } from '@/types/dashboard';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +18,7 @@ interface DoctorWorkloadChartProps {
 
 export default function DoctorWorkloadChart({ data }: DoctorWorkloadChartProps) {
   const { t, i18n } = useTranslation();
-  const formatNumber = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
+  const formatNumber = (value: number) => new Intl.NumberFormat(getFormattingLocale(i18n.language)).format(value);
 
   return (
     <Card>

@@ -41,5 +41,8 @@ describe('Sidebar Component', () => {
     
     // Check if the staff profile control is present
     expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
+
+    // Log out is always visible instead of being hidden in the profile menu
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
   });
 });

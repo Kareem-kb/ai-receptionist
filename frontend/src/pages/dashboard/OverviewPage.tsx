@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { AppointmentStatus, DashboardData } from '@/types/dashboard';
 import DoctorWorkloadChart from '@/components/DoctorWorkloadChart';
 import RecentAppointmentsTable from '@/components/RecentAppointmentsTable';
+import { getFormattingLocale } from '@/lib/locale';
 import {
   Card,
   CardContent,
@@ -15,12 +16,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 interface OverviewPageProps {
   data: DashboardData;
-  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled'>) => Promise<void>;
+  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>) => Promise<void>;
 }
 
 export default function OverviewPage({ data, onStatusChange }: OverviewPageProps) {
   const { t, i18n } = useTranslation();
-  const formatNumber = (value: number) => new Intl.NumberFormat(i18n.language).format(value);
+  const formatNumber = (value: number) => new Intl.NumberFormat(getFormattingLocale(i18n.language)).format(value);
 
   if (data.loading) {
     return (

@@ -5,6 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import ChatWidget from './pages/ChatWidget';
 
 function App() {
   const { t } = useTranslation();
@@ -33,6 +34,7 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/chat" element={<ChatWidget />} />
         <Route 
           path="/login" 
           element={!session ? <Login /> : <Navigate to="/dashboard" replace />} 

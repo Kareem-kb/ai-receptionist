@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   BarChart3,
   Bot,
-  Building2,
   CalendarDays,
   ChevronsUpDown,
   LayoutDashboard,
@@ -13,14 +12,6 @@ import {
 import { supabase } from '../lib/supabase';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Sidebar,
   SidebarContent,
@@ -118,31 +109,21 @@ export default function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
-                <Avatar className="size-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg">AD</AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">{t('sidebar.clinicAdmin')}</span>
-                  <span className="truncate text-xs text-muted-foreground">admin@clinic.com</span>
-                </div>
-                <ChevronsUpDown className="ms-auto size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side={isRtl ? 'left' : 'right'} align="end" className="min-w-56">
-                <DropdownMenuLabel>
-                  <div className="flex items-center gap-2">
-                    <Building2 className="size-4" />
-                    {t('sidebar.clinicName')}
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleLogout}>
-                  <LogOut />
-                  {t('sidebar.logout')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div className="flex h-12 items-center gap-2 overflow-hidden rounded-md p-2 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
+              <Avatar className="size-8 shrink-0 rounded-lg">
+                <AvatarFallback className="rounded-lg">AD</AvatarFallback>
+              </Avatar>
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-medium">{t('sidebar.clinicAdmin')}</span>
+                <span className="truncate text-xs text-muted-foreground">admin@clinic.com</span>
+              </div>
+            </div>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={handleLogout} tooltip={t('sidebar.logout')}>
+              <LogOut />
+              <span>{t('sidebar.logout')}</span>
+            </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

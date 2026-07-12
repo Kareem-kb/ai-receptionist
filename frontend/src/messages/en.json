@@ -6,11 +6,12 @@
     "english": "English",
     "arabic": "العربية",
     "jeddahTime": "Jeddah time",
-    "close": "Close"
+    "close": "Close",
+    "moreInformation": "More information about {{label}}"
   },
   "login": {
     "tagline": "Intelligent business operations",
-    "badge": "AI-powered clinic front desk",
+    "badge": "AI powered clinic front desk",
     "title": "Turn every customer conversation into action.",
     "description": "Answer questions, check real availability, complete bookings, and keep staff in control from one connected workspace.",
     "customerResponse": "Customer response",
@@ -47,7 +48,7 @@
   },
   "header": {
     "overviewTitle": "Overview",
-    "overviewDescription": "Clinic operations and AI front-desk performance",
+    "overviewDescription": "Clinic operations and AI front desk performance",
     "calendarTitle": "Calendar",
     "calendarDescription": "Appointments, availability, and daily operations",
     "insightsTitle": "Reports & insights",
@@ -73,6 +74,8 @@
     "status": "Status",
     "actions": "Actions",
     "cancel": "Cancel",
+    "complete": "Complete",
+    "noShow": "No show",
     "updateFailed": "Could not update the appointment status.",
     "empty": "No recent appointments found."
   },
@@ -80,7 +83,9 @@
     "appointment": "Appointment",
     "cancelled": "Cancelled",
     "canceled": "Cancelled",
-    "rescheduled": "Rescheduled"
+    "rescheduled": "Rescheduled",
+    "completed": "Completed",
+    "noShow": "No show"
   },
   "calendar": {
     "previous": "Previous {{view}}",
@@ -111,7 +116,7 @@
     "saving": "Saving…",
     "fillAllFields": "Complete all appointment fields.",
     "invalidPhone": "Enter a valid patient phone number.",
-    "invalidTime": "Appointments must start on the hour or half-hour.",
+    "invalidTime": "Appointments must start on the hour or half hour.",
     "slotUnavailable": "This doctor already has an appointment at that time.",
     "createFailed": "Could not create the appointment.",
     "rescheduleFailed": "Could not reschedule the appointment.",
@@ -122,27 +127,117 @@
   "insights": {
     "unavailable": "Insights unavailable",
     "unavailableDescription": "The Supabase insights endpoint could not be loaded.",
-    "whatsappMessages": "WhatsApp messages",
-    "messagesReceived": "Messages received",
-    "conversationThreads": "Conversation threads",
-    "producedBooking": "{{count}} produced a booking",
-    "totalAppointments": "Total appointments",
-    "activeAppointments": "{{count}} active",
+    "filters": "Report filters",
+    "lastDays": "Last {{count}} days",
+    "conversations": "Conversations",
+    "inboundMessagesDetail": "{{count}} inbound messages",
+    "resolutionRate": "AI resolution rate",
+    "failedRunsDetail": "{{count}} failed runs",
+    "bookingConversion": "Booking conversion",
+    "bookingsDetail": "{{count}} AI bookings",
+    "billableCost": "Billable usage",
+    "actualCostDetail": "{{cost}} provider cost",
     "chartTitle": "Messages and bookings",
-    "chartDescription": "Recorded activity during the last seven days.",
+    "chartDescription": "Recorded activity across all channels during the selected period.",
     "messages": "Messages",
     "bookings": "Bookings",
-    "measuredRates": "Measured rates",
-    "measuredRatesDescription": "Performance rates calculated from clinic activity.",
-    "chatBookingRate": "Chat-to-booking rate",
-    "reminderCoverage": "Reminder coverage",
-    "basedOn": "Based on {{messages}} WhatsApp message records and {{threads}} conversation threads."
+    "performance": "Measured performance",
+    "performanceDescription": "Rates are based only on durable channel and action events.",
+    "actionSuccess": "Protected action success",
+    "reminderDelivery": "Reminder delivery",
+    "repeatPatients": "Repeat patient share",
+    "channelPerformance": "Channel performance",
+    "channelPerformanceDescription": "Conversion and cost across every customer entry point.",
+    "channel": "Channel",
+    "actualCost": "Provider cost",
+    "billableCost": "Cost + 15%",
+    "intentBreakdown": "Customer intent",
+    "toolBreakdown": "AI actions",
+    "intentLabels": {
+      "booking": "Booking",
+      "rescheduling": "Rescheduling",
+      "cancellation": "Cancellation",
+      "availability": "Availability check",
+      "booking_management": "Booking management",
+      "identity_verification": "Identity verification",
+      "information": "Clinic information",
+      "clarification": "Clarification needed",
+      "other": "General conversation"
+    },
+    "toolLabels": {
+      "search_clinic_knowledge_base": "Search clinic information",
+      "ask_user_for_clarification": "Ask for clarification",
+      "check_availability": "Check availability",
+      "book_appointment": "Book appointment",
+      "cancel_appointment": "Cancel appointment",
+      "reschedule_appointment": "Reschedule appointment",
+      "get_patient_bookings": "View patient bookings",
+      "start_phone_verification": "Start phone verification",
+      "confirm_phone_verification": "Confirm phone verification"
+    },
+    "tooltips": {
+      "conversations": "One customer session on one channel. A session stays open for up to 24 hours.",
+      "resolutionRate": "The percentage of AI runs that completed successfully. Failed or empty runs lower this rate.",
+      "bookingConversion": "The percentage of conversations with booking interest that ended with a successful booking.",
+      "billableCost": "The provider cost plus the configured 15 percent markup.",
+      "actionSuccess": "The percentage of protected booking actions that the AI completed successfully.",
+      "repeatPatients": "The percentage of patients who had more than one appointment in the selected period.",
+      "reminderDelivery": "The percentage of sent reminders that were confirmed as delivered.",
+      "actualCost": "The amount charged by the AI or messaging provider before markup.",
+      "intentBreakdown": "Why customers contacted the AI. Each row shows how many conversations were recorded with that intent.",
+      "toolBreakdown": "Actions called by the AI. Each row shows how many times the action was used.",
+      "unknownCategory": "An internal AI category recorded for reporting."
+    },
+    "intentDescriptions": {
+      "booking": "The customer wanted to create a new appointment.",
+      "rescheduling": "The customer wanted to move an existing appointment to another time or doctor.",
+      "cancellation": "The customer wanted to cancel an existing appointment.",
+      "availability": "The customer asked which doctors, dates, or times were available.",
+      "booking_management": "The AI viewed the customer's existing appointments to help manage them.",
+      "identity_verification": "The customer needed to verify their phone before accessing or changing appointments.",
+      "information": "The customer asked about clinic services, doctors, departments, or policies.",
+      "clarification": "The AI needed more information before it could answer or take action.",
+      "other": "A general message that did not require a booking, verification, or clinic information action."
+    },
+    "toolDescriptions": {
+      "search_clinic_knowledge_base": "Looked up approved clinic information before answering.",
+      "ask_user_for_clarification": "Asked the customer for missing or unclear information.",
+      "check_availability": "Checked open appointment times for a doctor, department, or date.",
+      "book_appointment": "Created a confirmed appointment after the customer approved the details.",
+      "cancel_appointment": "Cancelled a verified customer's scheduled appointment.",
+      "reschedule_appointment": "Moved a verified customer's appointment to a new doctor or time.",
+      "get_patient_bookings": "Retrieved a verified customer's active appointments.",
+      "start_phone_verification": "Sent a WhatsApp verification code to the customer's phone.",
+      "confirm_phone_verification": "Checked the verification code and linked the customer identity."
+    },
+    "healthTitle": "System health needs attention",
+    "healthKnowledgeEmpty": "The knowledge base is empty; run the ingestion job before relying on clinic answers.",
+    "healthStuckRuns": "{{count}} AI run is stuck for more than five minutes.",
+    "healthFailedMessages": "{{count}} outbound message failed during the last 24 hours."
+  },
+  "channels": {
+    "all": "All channels",
+    "whatsapp": "WhatsApp",
+    "instagram": "Instagram",
+    "website": "Website"
+  },
+  "widget": {
+    "title": "Clinic assistant",
+    "description": "Secure website chat",
+    "welcome": "Hello. I can answer clinic questions, check availability, and help with appointments.",
+    "placeholder": "Type your message…",
+    "send": "Send message",
+    "thinking": "Checking…",
+    "unavailable": "Website chat is currently unavailable.",
+    "sendFailed": "Your message could not be sent. Please try again."
   },
   "errors": {
     "patientKpis": "patient and appointment KPIs",
     "appointments": "appointments",
     "doctorWorkload": "doctor workload",
     "whatsappInsights": "WhatsApp insights",
-    "doctors": "doctors"
+    "doctors": "doctors",
+    "overview": "dashboard overview",
+    "calendar": "calendar"
   }
 }

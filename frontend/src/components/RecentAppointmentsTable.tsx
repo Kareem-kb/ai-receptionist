@@ -4,19 +4,21 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { getFormattingLocale } from '@/lib/locale';
 import type { AppointmentStatus, DashboardAppointment } from '@/types/dashboard';
 
 interface RecentAppointmentsTableProps {
   appointments: DashboardAppointment[];
-  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled'>) => Promise<void>;
+  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>) => Promise<void>;
 }
 
 export default function RecentAppointmentsTable({ appointments, onStatusChange }: RecentAppointmentsTableProps) {
   const { t, i18n } = useTranslation();
+  const locale = getFormattingLocale(i18n.language);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const updateStatus = async (appointmentId: string, status: 'cancelled') => {
+  const updateStatus = async (appointmentId: string, status: 'cancelled' | 'completed' | 'no_show') => {
     setUpdatingId(appointmentId);
     setActionError(null);
     try {
@@ -36,6 +38,10 @@ export default function RecentAppointmentsTable({ appointments, onStatusChange }
         return <Badge className="border-none bg-red-100 text-red-800 hover:bg-red-100">{t('status.cancelled')}</Badge>;
       case 'rescheduled':
         return <Badge className="border-none bg-blue-100 text-blue-800 hover:bg-blue-100">{t('status.rescheduled')}</Badge>;
+      case 'completed':
+        return <Badge className="border-none bg-emerald-100 text-emerald-800 hover:bg-emerald-100">{t('status.completed')}</Badge>;
+      case 'no_show':
+        return <Badge className="border-none bg-amber-100 text-amber-800 hover:bg-amber-100">{t('status.noShow')}</Badge>;
     }
   };
 
@@ -63,12 +69,16 @@ export default function RecentAppointmentsTable({ appointments, onStatusChange }
                   <div className="text-xs text-muted-foreground">{appointment.patient_phone}</div>
                 </TableCell>
                 <TableCell>{appointment.doctor_name}</TableCell>
-                <TableCell>{new Date(appointment.start_time).toLocaleString(i18n.language, { timeZone: 'Asia/Riyadh' })}</TableCell>
+                <TableCell>{new Date(appointment.start_time).toLocaleString(locale, { timeZone: 'Asia/Riyadh' })}</TableCell>
                 <TableCell className="max-w-[200px] truncate" title={appointment.visit_reason}>{appointment.visit_reason}</TableCell>
                 <TableCell>{getStatusBadge(appointment.status)}</TableCell>
                 <TableCell>
                   {appointment.status === 'scheduled' ? (
-                    <Button size="sm" variant="outline" disabled={updatingId === appointment.id} onClick={() => updateStatus(appointment.id, 'cancelled')}>{t('appointmentsTable.cancel')}</Button>
+                    <div className="flex flex-wrap gap-1">
+                      <Button size="sm" variant="outline" disabled={updatingId === appointment.id} onClick={() => updateStatus(appointment.id, 'completed')}>{t('appointmentsTable.complete')}</Button>
+                      <Button size="sm" variant="outline" disabled={updatingId === appointment.id} onClick={() => updateStatus(appointment.id, 'no_show')}>{t('appointmentsTable.noShow')}</Button>
+                      <Button size="sm" variant="outline" disabled={updatingId === appointment.id} onClick={() => updateStatus(appointment.id, 'cancelled')}>{t('appointmentsTable.cancel')}</Button>
+                    </div>
                   ) : null}
                 </TableCell>
               </TableRow>

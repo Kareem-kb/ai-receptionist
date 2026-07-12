@@ -10,13 +10,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { getFormattingLocale } from '@/lib/locale';
 
 interface CalendarPageProps {
   appointments: DashboardAppointment[];
   doctors: DashboardDoctor[];
   onCreate: (input: CreateAppointmentInput) => Promise<DashboardAppointment>;
   onReschedule: (appointmentId: string, input: CreateAppointmentInput) => Promise<DashboardAppointment>;
-  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled'>) => Promise<void>;
+  onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>) => Promise<void>;
 }
 
 type CalendarView = 'day' | 'week' | 'month';
@@ -88,7 +89,7 @@ export default function CalendarPage({ appointments, doctors, onCreate, onResche
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [appointmentForm, setAppointmentForm] = useState<CreateAppointmentInput>(emptyAppointmentForm);
-  const locale = i18n.language.startsWith('ar') ? 'ar-SA' : 'en-US';
+  const locale = getFormattingLocale(i18n.language);
   const isRtl = i18n.dir() === 'rtl';
   const availableTimeSlots = useMemo(() => getClinicTimeSlots(appointmentForm.date), [appointmentForm.date]);
 
@@ -286,7 +287,7 @@ export default function CalendarPage({ appointments, doctors, onCreate, onResche
         </CardContent>
       </Card>
 
-      <Dialog open={formOpen} onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingId(null); }}>
+      <Dialog open={formOpen} onOpenChange={(open: boolean) => { setFormOpen(open); if (!open) setEditingId(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editingId ? t('calendar.rescheduleTitle') : t('calendar.createTitle')}</DialogTitle>
@@ -371,5 +372,12 @@ function MonthAppointmentButton({ appointment, onSelect, locale }: { appointment
 function StatusBadge({ status }: { status: AppointmentStatus }) {
   const { t } = useTranslation();
   const className = status === 'scheduled' ? 'shrink-0 border-teal-300 bg-teal-50 text-teal-800' : 'shrink-0';
-  return <Badge variant="outline" className={className}>{status === 'scheduled' ? t('status.appointment') : t(`status.${status}`)}</Badge>;
+  const labelKey: Record<AppointmentStatus, string> = {
+    scheduled: 'appointment',
+    cancelled: 'cancelled',
+    rescheduled: 'rescheduled',
+    completed: 'completed',
+    no_show: 'noShow',
+  };
+  return <Badge variant="outline" className={className}>{t(`status.${labelKey[status]}`)}</Badge>;
 }

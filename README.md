@@ -1,6 +1,6 @@
 # AI Mind
 
-An AI-powered clinic coordinator designed to help patients book appointments, check live availability, and get answers to service questions directly through a natural WhatsApp conversation. 
+An AI-powered clinic coordinator that serves WhatsApp, Instagram Direct Messages, and an embeddable website chat while sharing one secure booking and knowledge core.
 
 This project serves as a digital front desk, bypassing rigid forms and long phone queues to deliver instant, automated scheduling via the official Meta WhatsApp Cloud API.
 
@@ -9,6 +9,8 @@ This project serves as a digital front desk, bypassing rigid forms and long phon
 - **RAG-Powered Q&A:** Retrieves clinic and medical service information from a PostgreSQL vector database (pgvector) to answer patient questions.
 - **Automated Availability:** Uses LangChain tool-calling to read/write real-time doctor availability in Supabase.
 - **Webhook Integration:** Securely receives and processes incoming messages via Meta's WhatsApp Cloud API.
+- **Multi-channel Identity:** Links Instagram and website users to a verified WhatsApp identity before protected appointment actions.
+- **Owner Insights:** Reports content-free AI activity, channel conversion, model usage, delivery health, and actual cost plus markup.
 - **Dockerized:** Fully containerized for easy deployment to private servers.
 
 ## 🛠️ Technology Stack
@@ -57,7 +59,13 @@ pnpm run dev
 ```bash
 ngrok http --url=phillis-sanded-patsy.ngrok-free.dev 3000
 ```
-*Your Meta Webhook callback URL will then be `https://phillis-sanded-patsy.ngrok-free.dev/webhook`.*
+*Your WhatsApp callback URL is `/webhooks/whatsapp` (the legacy `/webhook` path remains supported), Instagram uses `/webhooks/instagram`, and the public widget is available at `/chat`.*
+
+### Multi-channel configuration
+
+Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. The website widget also requires a signing secret and an explicit comma-separated origin allowlist. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
+
+Database changes are forward-only in `backend/src/db/009_multichannel_analytics.sql` and `010_multichannel_fk_indexes.sql`. After setting identity secrets, run `pnpm backfill:customers` to link legacy appointments. Run `pnpm ingest` to populate the knowledge base. Detailed telemetry is kept for 90 days, daily rollups for 13 months, and LangGraph checkpoints for 24 hours.
 
 ### Building for Production (Docker)
 
