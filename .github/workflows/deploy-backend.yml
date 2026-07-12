@@ -1,0 +1,145 @@
+name: Deploy backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-mind-backend-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.30.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build production Docker image
+        run: docker build --tag ai-mind-backend:ci .
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://api.stealthnode.link
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Package backend only
+        run: tar -czf "backend-${GITHUB_SHA}.tar.gz" backend
+
+      - name: Configure SSH
+        env:
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+
+      - name: Upload backend
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          scp "backend-${GITHUB_SHA}.tar.gz" \
+            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-mind-backend-${GITHUB_SHA}.tar.gz"
+
+      - name: Build and restart backend
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" \
+            "bash -s -- '${GITHUB_SHA}'" <<'REMOTE'
+          set -euo pipefail
+
+          SHA="$1"
+          ARCHIVE="/tmp/ai-mind-backend-${SHA}.tar.gz"
+          RELEASE="/opt/ai-mind/releases/${SHA}"
+
+          mkdir -p "$RELEASE"
+          tar -xzf "$ARCHIVE" -C "$RELEASE"
+          cd "$RELEASE/backend"
+
+          docker build --pull -t "ai-mind-backend:${SHA}" .
+
+          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-backend 2>/dev/null || true)"
+
+          run_backend() {
+            docker run -d \
+              --name ai-mind-backend \
+              --restart unless-stopped \
+              --init \
+              --env-file /opt/ai-mind/shared/backend.env \
+              --publish 127.0.0.1:3000:3000 \
+              --log-opt max-size=10m \
+              --log-opt max-file=3 \
+              "$1"
+          }
+
+          docker rm -f ai-mind-backend >/dev/null 2>&1 || true
+          run_backend "ai-mind-backend:${SHA}"
+
+          HEALTHY=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              HEALTHY=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$HEALTHY" != "true" ]; then
+            docker logs --tail 100 ai-mind-backend || true
+            docker rm -f ai-mind-backend >/dev/null 2>&1 || true
+
+            if [ -n "$OLD_IMAGE" ]; then
+              run_backend "$OLD_IMAGE"
+            fi
+
+            exit 1
+          fi
+
+          ln -sfn "$RELEASE" /opt/ai-mind/current
+          rm -f "$ARCHIVE"
+          REMOTE

@@ -65,6 +65,18 @@ async function resetAndSeed() {
     const sql008Content = await fs.readFile(sql008Path, 'utf8');
     await pool.query(sql008Content);
 
+    // 10. Apply multichannel identity, analytics, and hardening
+    console.log('📊 Applying multichannel analytics and security schema (009)...');
+    const sql009Path = path.join(process.cwd(), 'src/db/009_multichannel_analytics.sql');
+    const sql009Content = await fs.readFile(sql009Path, 'utf8');
+    await pool.query(sql009Content);
+
+    // 11. Apply advisor-driven multichannel indexes
+    console.log('⚡ Applying multichannel performance indexes (010)...');
+    const sql010Path = path.join(process.cwd(), 'src/db/010_multichannel_fk_indexes.sql');
+    const sql010Content = await fs.readFile(sql010Path, 'utf8');
+    await pool.query(sql010Content);
+
     console.log('✅ Database reset and doctors seeded successfully.');
     console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');
   } catch (error) {

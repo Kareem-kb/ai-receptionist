@@ -12,12 +12,16 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
+    "backfill:customers": "tsx src/db/backfill-customers.ts",
     "ingest": "tsx src/db/ingest-knowledge-base.ts",
     "reset": "tsx src/db/reset-and-seed.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "engines": {
+    "node": ">=20"
+  },
   "packageManager": "pnpm@10.30.0",
   "dependencies": {
     "@langchain/anthropic": "^1.5.1",
@@ -30,8 +34,10 @@
     "@langchain/textsplitters": "^1.0.1",
     "@supabase/supabase-js": "^2.108.2",
     "axios": "^1.18.0",
+    "compression": "1.8.1",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
+    "drizzle-orm": "0.45.2",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",
     "langchain": "^1.5.2",
@@ -41,6 +47,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/compression": "1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/express-rate-limit": "^6.0.2",

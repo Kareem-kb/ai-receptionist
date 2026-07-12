@@ -20,6 +20,7 @@ import {
   resolveDoctor,
   DOCTOR_DEFINITIONS,
 } from '../domain/clinic-directory.js';
+import { getIdentityPrincipal } from '../services/identity.js';
 
 interface DoctorRow {
   id: string;
@@ -32,6 +33,48 @@ interface DoctorLookup {
   rows: DoctorRow[];
   error?: string;
 }
+
+interface TrustedPatientPrincipal {
+  patientPhone: string;
+  customerId?: string;
+  analyticsRunId?: string;
+}
+
+const getTrustedPatientPrincipal = async (config: unknown): Promise<TrustedPatientPrincipal> => {
+  const configurable = (config as { configurable?: Record<string, unknown> } | undefined)?.configurable;
+  let identityVerified = configurable?.identityVerified === true;
+  let patientPhone = typeof configurable?.patientPhone === 'string' ? configurable.patientPhone : undefined;
+  let customerId = typeof configurable?.customerId === 'string' ? configurable.customerId : undefined;
+  const channelIdentityId = typeof configurable?.channelIdentityId === 'string' ? configurable.channelIdentityId : undefined;
+  if ((!identityVerified || !patientPhone) && channelIdentityId) {
+    const refreshed = await getIdentityPrincipal(channelIdentityId);
+    identityVerified = refreshed.verified;
+    patientPhone = refreshed.patientPhone;
+    customerId = refreshed.customerId;
+  }
+  if (!identityVerified || !patientPhone) {
+    throw new Error('Verify your phone through WhatsApp before accessing or changing appointments.');
+  }
+  return {
+    patientPhone,
+    customerId,
+    analyticsRunId: typeof configurable?.analyticsRunId === 'string' ? configurable.analyticsRunId : undefined,
+  };
+};
+
+const setAppointmentActorContext = async (
+  client: { query: (query: string, values?: unknown[]) => Promise<unknown> },
+  principal: TrustedPatientPrincipal,
+  relatedAppointmentId?: string,
+) => {
+  await client.query(
+    `SELECT
+       set_config('app.actor_type', 'ai', true),
+       set_config('app.ai_run_id', $1, true),
+       set_config('app.related_appointment_id', $2, true)`,
+    [principal.analyticsRunId ?? '', relatedAppointmentId ?? ''],
+  );
+};
 
 const findDoctorRowsForName = async (doctorName: string): Promise<DoctorLookup> => {
   const resolvedDoctor = resolveDoctor(doctorName);
@@ -394,11 +437,12 @@ const createSignedCalendarParams = (id: string, lang?: string): string => {
 // Books an appointment for a patient.
 export const bookAppointment = tool(
   async ({ doctorId, doctorName, startTime, patientName, visitReason, language }, config) => {
-    const patientPhone = config?.configurable?.patientPhone;
-    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
+    const principal = await getTrustedPatientPrincipal(config);
+    const patientPhone = principal.patientPhone;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await setAppointmentActorContext(client, principal);
 
       const doctor = await findSingleDoctorForBooking(doctorId, doctorName);
       if (!isDoctorScheduledAt(doctor.name, startTime)) {
@@ -421,8 +465,8 @@ export const bookAppointment = tool(
       }
 
       const insertBooking = `
-        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status)
-        VALUES ($1, $2, $3, $4, $5, 'scheduled')
+        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status, customer_id, source)
+        VALUES ($1, $2, $3, $4, $5, 'scheduled', $6, 'ai')
         RETURNING id
       `;
       const bookingResult = await client.query(insertBooking, [
@@ -431,6 +475,7 @@ export const bookAppointment = tool(
         patientPhone,
         patientName,
         visitReason,
+        principal.customerId ?? null,
       ]);
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
@@ -475,20 +520,23 @@ export const bookAppointment = tool(
 // Cancels an existing appointment.
 export const cancelAppointment = tool(
   async ({ bookingId }, config) => {
-    const patientPhone = config?.configurable?.patientPhone;
-    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
+    const principal = await getTrustedPatientPrincipal(config);
+    const patientPhone = principal.patientPhone;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await setAppointmentActorContext(client, principal);
 
       const updateBooking = await client.query(
         `
         UPDATE appointments 
         SET status = 'cancelled' 
-        WHERE id = $1 AND patient_phone = $2 AND status = 'scheduled'
+        WHERE id = $1
+          AND (customer_id = $3 OR ($3::uuid IS NULL AND patient_phone = $2))
+          AND status = 'scheduled'
         RETURNING id
       `,
-        [bookingId, patientPhone]
+        [bookingId, patientPhone, principal.customerId ?? null]
       );
 
       if (updateBooking.rowCount === 0) {
@@ -526,24 +574,24 @@ export const rescheduleAppointment = tool(
     visitReason,
     language,
   }, config) => {
-    const patientPhone = config?.configurable?.patientPhone;
-    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
+    const principal = await getTrustedPatientPrincipal(config);
+    const patientPhone = principal.patientPhone;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
-      // 1. Mark existing as rescheduled
-      const cancelBooking = await client.query(
+      const existingBooking = await client.query(
         `
-        UPDATE appointments 
-        SET status = 'rescheduled' 
-        WHERE id = $1 AND patient_phone = $2 AND status = 'scheduled'
-        RETURNING id
+        SELECT id FROM appointments
+        WHERE id = $1
+          AND (customer_id = $3 OR ($3::uuid IS NULL AND patient_phone = $2))
+          AND status = 'scheduled'
+        FOR UPDATE
       `,
-        [oldBookingId, patientPhone]
+        [oldBookingId, patientPhone, principal.customerId ?? null]
       );
 
-      if (cancelBooking.rowCount === 0) {
+      if (existingBooking.rowCount === 0) {
         throw new Error('Active booking not found, phone number mismatch, or booking already closed.');
       }
 
@@ -567,9 +615,10 @@ export const rescheduleAppointment = tool(
         throw new Error('That appointment slot was just booked. Please check availability again.');
       }
 
+      await setAppointmentActorContext(client, principal, oldBookingId);
       const insertBooking = `
-        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status)
-        VALUES ($1, $2, $3, $4, $5, 'scheduled')
+        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status, customer_id, source)
+        VALUES ($1, $2, $3, $4, $5, 'scheduled', $6, 'ai')
         RETURNING id
       `;
       const newBookingResult = await client.query(insertBooking, [
@@ -578,7 +627,16 @@ export const rescheduleAppointment = tool(
         patientPhone,
         patientName,
         visitReason,
+        principal.customerId ?? null,
       ]);
+
+      await setAppointmentActorContext(client, principal, newBookingResult.rows[0].id);
+      await client.query(
+        `UPDATE appointments
+         SET status = 'rescheduled', replaced_by_appointment_id = $2
+         WHERE id = $1`,
+        [oldBookingId, newBookingResult.rows[0].id],
+      );
 
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}${createSignedCalendarParams(newBookingResult.rows[0].id, language)}`;
@@ -623,17 +681,18 @@ export const rescheduleAppointment = tool(
 // Fetches existing bookings for a patient.
 export const getPatientBookings = tool(
   async (_input, config) => {
-    const patientPhone = config?.configurable?.patientPhone;
-    if (!patientPhone) throw new Error('Missing verified patient phone number from context.');
+    const principal = await getTrustedPatientPrincipal(config);
+    const patientPhone = principal.patientPhone;
     try {
       const query = `
         SELECT a.id, a.status, a.visit_reason, a.start_time, d.name as doctor_name
         FROM appointments a
         JOIN doctors d ON a.doctor_id = d.id
-        WHERE a.patient_phone = $1 AND a.status = 'scheduled'
+        WHERE (a.customer_id = $2 OR ($2::uuid IS NULL AND a.patient_phone = $1))
+          AND a.status = 'scheduled'
         ORDER BY a.start_time ASC
       `;
-      const result = await pool.query(query, [patientPhone]);
+      const result = await pool.query(query, [patientPhone, principal.customerId ?? null]);
 
       if (result.rows.length === 0) {
         return 'No active appointments found for this phone number.';
