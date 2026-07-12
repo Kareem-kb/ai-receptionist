@@ -1,44 +1,104 @@
 import axios from 'axios';
-import { agent } from '../agent/main-agent.js';
-import { HumanMessage } from '@langchain/core/messages';
+import type { ChannelAdapter, SendTextResult } from '../channels/types.js';
+import { pool } from '../db/pool.js';
+import { updateMessageDelivery } from './analytics.js';
+import { processChannelMessages } from './channel-processor.js';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  return `https://graph.facebook.com/v19.0/${phoneId}/messages`;
+  const version = process.env.META_GRAPH_API_VERSION || 'v25.0';
+  if (!phoneId) throw new Error('WHATSAPP_PHONE_NUMBER_ID is required.');
+  return `https://graph.facebook.com/${version}/${phoneId}/messages`;
 };
 
-export const sendWhatsAppMessage = async (to: string, text: string): Promise<void> => {
+const getHeaders = () => {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
-  
-  if (!token) {
-    console.error('Missing WHATSAPP_ACCESS_TOKEN');
-    return;
-  }
+  if (!token) throw new Error('WHATSAPP_ACCESS_TOKEN is required.');
+  return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+};
 
-  try {
-    await axios.post(
-      getMetaApiUrl(),
-      {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to,
-        type: 'text',
-        text: { body: text },
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      }
-    );
-  } catch (error: unknown) {
-    if (axios.isAxiosError(error)) {
-      console.error('Error sending WhatsApp message:', error.response?.data || error.message);
-    } else {
-      console.error('Error sending WhatsApp message:', error);
-    }
+interface MetaSendResponse {
+  messages?: Array<{ id?: string }>;
+}
+
+export const sendWhatsAppMessage = async (to: string, text: string): Promise<SendTextResult> => {
+  const response = await axios.post<MetaSendResponse>(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { body: text },
+    },
+    { headers: getHeaders(), timeout: 5000 },
+  );
+  return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+export const sendWhatsAppVerificationCode = async (to: string, code: string): Promise<SendTextResult> => {
+  const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
+  const languageCode = process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
+  if (!templateName || !languageCode) {
+    throw new Error('WHATSAPP_AUTH_TEMPLATE_NAME and WHATSAPP_AUTH_TEMPLATE_LANGUAGE are required for verification.');
   }
+  const response = await axios.post<MetaSendResponse>(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components: [{ type: 'body', parameters: [{ type: 'text', text: code }] }],
+      },
+    },
+    { headers: getHeaders(), timeout: 5000 },
+  );
+  return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+export const sendWhatsAppAppointmentReminder = async (
+  to: string,
+  doctorName: string,
+  appointmentTime: string,
+): Promise<SendTextResult> => {
+  const templateName = process.env.WHATSAPP_REMINDER_TEMPLATE_NAME;
+  const languageCode = process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE;
+  if (!templateName || !languageCode) {
+    throw new Error(
+      'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE are required for reminders.',
+    );
+  }
+  const response = await axios.post<MetaSendResponse>(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components: [{
+          type: 'body',
+          parameters: [
+            { type: 'text', text: doctorName },
+            { type: 'text', text: appointmentTime },
+          ],
+        }],
+      },
+    },
+    { headers: getHeaders(), timeout: 5000 },
+  );
+  return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+export const whatsappAdapter: ChannelAdapter = {
+  channel: 'whatsapp',
+  sendText: sendWhatsAppMessage,
 };
 
 interface MetaWebhookPayload {
@@ -47,84 +107,116 @@ interface MetaWebhookPayload {
       value?: {
         messages?: Array<{
           from: string;
+          id: string;
           type: string;
+          timestamp?: string;
           text?: { body: string };
+        }>;
+        statuses?: Array<{
+          id: string;
+          status: 'sent' | 'delivered' | 'read' | 'failed';
+          errors?: Array<{ code?: number }>;
         }>;
       };
     }>;
   }>;
 }
 
-export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): Promise<void> => {
+interface BufferedMessage {
+  texts: string[];
+  messageIds: string[];
+  timer: NodeJS.Timeout;
+}
+
+const messageBuffer = new Map<string, BufferedMessage>();
+
+const updateLegacyWebhookStatus = async (messageIds: string[], status: 'processed' | 'failed') => {
+  if (!messageIds.length) return;
+  await pool.query(
+    `UPDATE public.processed_webhooks SET status = $1, updated_at = now() WHERE message_id = ANY($2::text[])`,
+    [status, messageIds],
+  );
+};
+
+const processBufferedMessages = async (senderPhone: string, texts: string[], messageIds: string[]) => {
   try {
-    // Validate payload structure
-    const entry = body.entry?.[0];
-    const changes = entry?.changes?.[0];
-    const value = changes?.value;
-    const messages = value?.messages;
-
-    if (!messages || messages.length === 0) {
-      return; // Not a message event (could be a status update like delivered/read)
-    }
-
-    const messageObj = messages[0];
-    const senderPhone = messageObj.from; // User's WhatsApp number
-    
-    // Only process text messages for now
-    if (messageObj.type !== 'text' || !messageObj.text) {
-      await sendWhatsAppMessage(senderPhone, 'Sorry, I can only understand text messages at the moment.');
-      return;
-    }
-
-    const messageText = messageObj.text.body;
-    console.log(`[WhatsApp] Received message from ${senderPhone}: ${messageText}`);
-
-    // Stream the graph state to intercept tool calls for intermediate messages
-    // Use the phone number as the thread_id to persist memory per user
-    const stream = await agent.stream(
-      { messages: [new HumanMessage(messageText)] },
-      { configurable: { thread_id: senderPhone }, streamMode: "values" }
-    );
-
-    let finalReply = "";
-
-    for await (const chunk of stream) {
-      const lastMessage = chunk.messages[chunk.messages.length - 1];
-
-      if (lastMessage._getType() === "ai") {
-        const aiMessage = lastMessage as unknown as Record<string, unknown>;
-        const toolCalls = aiMessage.tool_calls as Array<{ name: string }>;
-        
-        if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-          const toolNames = toolCalls.map((t) => t.name).join(", ");
-          console.log(`[WhatsApp] AI is running tools: ${toolNames}`);
-          
-          // Send an intermediate "thinking" message so the user isn't left hanging
-          await sendWhatsAppMessage(senderPhone, "Give me a moment, I'm checking the system for you... ⏳");
-        } 
-        else if (aiMessage.content) {
-          finalReply = typeof aiMessage.content === 'string' 
-            ? aiMessage.content 
-            : JSON.stringify(aiMessage.content);
-        }
-      }
-    }
-
-    if (finalReply) {
-      console.log(`[WhatsApp] Sending reply to ${senderPhone}`);
-      await sendWhatsAppMessage(senderPhone, finalReply);
-    }
-    
+    const result = await processChannelMessages({
+      channel: 'whatsapp',
+      channelAccountId: 'default',
+      externalUserId: senderPhone,
+      providerMessageIds: messageIds,
+      texts,
+      verifiedByChannel: true,
+      sendText: sendWhatsAppMessage,
+    });
+    await updateLegacyWebhookStatus(messageIds, result.duplicate ? 'processed' : 'processed');
   } catch (error) {
-    console.error('Error processing WhatsApp message:', error);
-    // Try to notify user of system failure if possible
-    try {
-      const senderPhone = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.from;
-      if (senderPhone) {
-        await sendWhatsAppMessage(senderPhone as string, "I'm currently experiencing technical difficulties. Please try again later.");
+    console.error('[WhatsApp] Failed to process a buffered message batch:', error instanceof Error ? error.message : 'unknown error');
+    await updateLegacyWebhookStatus(messageIds, 'failed').catch(() => undefined);
+    await sendWhatsAppMessage(senderPhone, "I'm currently experiencing technical difficulties. Please try again later.").catch(() => undefined);
+  }
+};
+
+const enqueueTextMessage = (senderPhone: string, text: string, messageId: string) => {
+  const existing = messageBuffer.get(senderPhone);
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.texts.push(text);
+    existing.messageIds.push(messageId);
+    existing.timer = setTimeout(() => {
+      const batch = messageBuffer.get(senderPhone);
+      if (!batch) return;
+      messageBuffer.delete(senderPhone);
+      void processBufferedMessages(senderPhone, batch.texts, batch.messageIds);
+    }, 2000);
+    return;
+  }
+
+  const buffer: BufferedMessage = {
+    texts: [text],
+    messageIds: [messageId],
+    timer: setTimeout(() => {
+      const batch = messageBuffer.get(senderPhone);
+      if (!batch) return;
+      messageBuffer.delete(senderPhone);
+      void processBufferedMessages(senderPhone, batch.texts, batch.messageIds);
+    }, 2000),
+  };
+  messageBuffer.set(senderPhone, buffer);
+};
+
+export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): Promise<void> => {
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      const value = change.value;
+      for (const status of value?.statuses ?? []) {
+        await updateMessageDelivery({
+          channel: 'whatsapp',
+          providerMessageId: status.id,
+          status: status.status,
+          failureCode: status.errors?.[0]?.code ? String(status.errors[0].code) : undefined,
+        }).catch((error) => console.error('[WhatsApp] Delivery update failed:', error instanceof Error ? error.message : 'unknown error'));
       }
-    } catch {
-      // Ignore fallback error
+
+      for (const message of value?.messages ?? []) {
+        const dedup = await pool.query(
+          `INSERT INTO public.processed_webhooks (message_id, status)
+           VALUES ($1, 'pending')
+           ON CONFLICT (message_id) DO UPDATE
+             SET status = 'pending', updated_at = now()
+             WHERE public.processed_webhooks.status = 'failed'
+           RETURNING message_id`,
+          [message.id],
+        );
+        if (!dedup.rowCount) continue;
+
+        if (message.type !== 'text' || !message.text?.body) {
+          await sendWhatsAppMessage(message.from, 'Sorry, I can only understand text messages at the moment.');
+          await updateLegacyWebhookStatus([message.id], 'processed');
+          continue;
+        }
+        enqueueTextMessage(message.from, message.text.body, message.id);
+      }
     }
   }
 };

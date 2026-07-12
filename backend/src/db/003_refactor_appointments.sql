@@ -1,3 +1,7 @@
+-- This migration script refactors the appointment and booking system.
+-- Purpose: It drops older overlapping booking tables, standardizes on an 'appointments' table,
+-- and ensures doctors and schedules are structured properly for the AI booking tools.
+
 -- 1. Drop existing tables if they exist
 DROP TABLE IF EXISTS public.bookings CASCADE;
 DROP TABLE IF EXISTS public.slots CASCADE;
@@ -12,15 +16,17 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   patient_phone TEXT NOT NULL,
   patient_name TEXT NOT NULL,
   visit_reason TEXT NOT NULL,
-  status TEXT DEFAULT 'confirmed', -- 'confirmed' or 'cancelled'
+  status TEXT NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'cancelled', 'rescheduled')),
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
 -- 3. Add Unique Constraint to prevent double booking the exact same time for the same doctor
--- This only applies to 'confirmed' appointments, allowing a cancelled slot to be re-booked.
+-- Only active appointments reserve a slot. Cancelled and rescheduled records
+-- no longer block availability.
 CREATE UNIQUE INDEX unique_active_appointment 
 ON public.appointments (doctor_id, start_time) 
-WHERE status = 'confirmed';
+WHERE status = 'scheduled';
 
 -- 4. Create the Trigger Function to enforce scheduling rules on appointments
 CREATE OR REPLACE FUNCTION public.enforce_appointment_rules()
@@ -32,7 +38,7 @@ DECLARE
     slot_dow INT;
 BEGIN
     -- Only enforce rules for new bookings or if changing time
-    IF NEW.status = 'cancelled' THEN
+    IF NEW.status IN ('cancelled', 'rescheduled') THEN
         RETURN NEW;
     END IF;
 
@@ -52,9 +58,9 @@ BEGIN
         RAISE EXCEPTION 'Appointment start_time cannot be in the past.';
     END IF;
 
-    -- Rule 3: 90-day booking limit
-    IF NEW.start_time > (NOW() + INTERVAL '90 days') THEN
-        RAISE EXCEPTION 'Appointment start_time cannot be more than 90 days in the future.';
+    -- Rule 3: Four-calendar-month booking limit
+    IF NEW.start_time > (NOW() + INTERVAL '4 months') THEN
+        RAISE EXCEPTION 'Appointment start_time cannot be more than 4 months in the future.';
     END IF;
 
     -- Rule 4: End time must exactly match start time + 30 mins

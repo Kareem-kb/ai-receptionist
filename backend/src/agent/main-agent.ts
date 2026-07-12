@@ -8,9 +8,11 @@ import {
   AIMessage,
   HumanMessage,
   ToolMessage,
+  type BaseMessage,
 } from '@langchain/core/messages';
 import { checkpointer } from '../db/checkpointer.js';
 import { getAgentSystemPrompt, getResponderSystemPrompt } from '../prompts/messages.js';
+import { CLINIC_TIME_ZONE, formatClinicDateTimeForPrompt } from '../utils/clinic-time.js';
 
 // Your existing tools
 import {
@@ -22,7 +24,12 @@ import {
   bookAppointment,
   cancelAppointment,
   rescheduleAppointment,
+  getPatientBookings,
 } from '../tools/booking-tools.js';
+import {
+  confirmPhoneVerificationTool,
+  startPhoneVerificationTool,
+} from '../tools/identity-tools.js';
 
 const agentTools = [
   searchClinicKnowledgeBase,
@@ -31,13 +38,44 @@ const agentTools = [
   bookAppointment,
   cancelAppointment,
   rescheduleAppointment,
+  getPatientBookings,
+  startPhoneVerificationTool,
+  confirmPhoneVerificationTool,
 ];
+
+const estimateTokens = (value: unknown): number => {
+  if (typeof value === 'string') return Math.ceil(value.length / 4);
+  return Math.ceil(JSON.stringify(value ?? '').length / 4);
+};
+
+const getCurrentSystemContext = (messages: readonly BaseMessage[]): string | undefined => {
+  let lastHumanMessageIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index] instanceof HumanMessage) {
+      lastHumanMessageIndex = index;
+      break;
+    }
+  }
+
+  const context: string[] = [];
+  for (let index = lastHumanMessageIndex - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (!(message instanceof SystemMessage)) break;
+    if (typeof message.content === 'string') context.unshift(message.content);
+  }
+
+  return context.length ? context.join('\n\n') : undefined;
+};
+
+const createSystemMessage = (...instructions: Array<string | undefined>) =>
+  new SystemMessage(instructions.filter(Boolean).join('\n\n'));
 
 // 1. Your exact trimmer logic
 const trimmer = trimMessages({
   maxTokens: 4000,
   strategy: 'last',
-  tokenCounter: (messages) => messages.length * 50,
+  tokenCounter: (messages) =>
+    messages.reduce((total, message) => total + estimateTokens(message.content) + 24, 0),
   includeSystem: true,
   allowPartial: false,
   startOn: 'human',
@@ -60,6 +98,7 @@ const toolNode = new ToolNode(agentTools);
 async function agentNode(state: typeof MessagesAnnotation.State) {
   // Replaces trimAndPromptMiddleware: Trim messages and inject system prompt natively
   const trimmedMessages = await trimmer.invoke(state.messages);
+  const currentSystemContext = getCurrentSystemContext(state.messages);
 
   // Strip previous turns' RAG/Tool data from context to prevent cost/latency bloat
   let lastHumanMessageIndex = -1;
@@ -71,6 +110,9 @@ async function agentNode(state: typeof MessagesAnnotation.State) {
   }
 
   const filteredMessages = trimmedMessages.filter((msg, index) => {
+    // Trusted context is merged into the single leading system message below.
+    if (msg instanceof SystemMessage) return false;
+
     // Always keep messages from the current turn
     if (index >= lastHumanMessageIndex) return true;
 
@@ -83,11 +125,12 @@ async function agentNode(state: typeof MessagesAnnotation.State) {
     return true;
   });
 
-  const systemMessage = new SystemMessage(getAgentSystemPrompt());
-  const timeMessage = new SystemMessage(
-    `[System Note]: The current local time at the clinic is ${new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' })}`
+  const systemMessage = createSystemMessage(
+    getAgentSystemPrompt(),
+    currentSystemContext,
+    `[System Note]: The current local date/time at the clinic in Jeddah is ${formatClinicDateTimeForPrompt()}. Use ${CLINIC_TIME_ZONE} for all appointment reasoning.`
   );
-  const messagesToModel = [systemMessage, ...filteredMessages, timeMessage];
+  const messagesToModel = [systemMessage, ...filteredMessages];
 
   // Call GPT-4o-mini
   const response = await modelWithTools.invoke(messagesToModel);
@@ -98,18 +141,29 @@ async function responderNode(state: typeof MessagesAnnotation.State) {
   const messages = state.messages;
   const agentMessage = messages[messages.length - 1];
   const internalDraft = agentMessage.content;
-  
-  const systemMessage = new SystemMessage(getResponderSystemPrompt());
+  const currentSystemContext = getCurrentSystemContext(messages);
+
+  const responderHistory = await trimmer.invoke(
+    messages.slice(0, -1).filter((msg) => {
+      // Gemini accepts one system message, and it must be first.
+      if (msg instanceof SystemMessage) return false;
+      if (msg instanceof ToolMessage) return false;
+      if (msg instanceof AIMessage && msg.tool_calls && msg.tool_calls.length > 0) return false;
+      return true;
+    })
+  );
+
+  const systemMessage = createSystemMessage(getResponderSystemPrompt(), currentSystemContext);
   const prompt = [
     systemMessage,
-    ...messages.slice(0, -1),
-    new HumanMessage(`INTERNAL AGENT DRAFT TO TRANSLATE AND FORMAT:\n${internalDraft}`)
+    ...responderHistory,
+    new HumanMessage(`INTERNAL AGENT DRAFT TO TRANSLATE AND FORMAT:\n${internalDraft}`),
   ];
-  
+
   const response = await responderModel.invoke(prompt);
   // Overwrite the agent's message so the state only has the final user-facing response
   response.id = agentMessage.id;
-  
+
   return { messages: [response] };
 }
 

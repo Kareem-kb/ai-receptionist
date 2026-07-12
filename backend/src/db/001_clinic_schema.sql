@@ -1,3 +1,7 @@
+-- This migration script sets up the initial foundational schema for the clinic application.
+-- Purpose: It creates extensions like UUIDs, creates the initial tables (doctors, appointments, etc.),
+-- and sets up the basic structure needed for the application to function when it was first built.
+
 -- Enable the extension for UUID generation if it isn't already
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
@@ -30,7 +34,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   patient_phone TEXT NOT NULL,
   patient_name TEXT,
   visit_reason TEXT,
-  status TEXT DEFAULT 'confirmed',
+  status TEXT NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'cancelled', 'rescheduled')),
   created_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(slot_id)
 );

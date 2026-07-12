@@ -1,5 +1,5 @@
 # Clinic Medical Staff Directory
-**Facility Name:** Jeddah Oasis Medical Clinic  
+**Facility Name:** East Jeddah General Hospital  
 **Document Purpose:** Comprehensive physician directory for the AI Receptionist. Used to answer patient inquiries regarding doctor availability, credentials, clinical focus areas, spoken languages, and official classifications.
 
 ---

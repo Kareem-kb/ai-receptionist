@@ -47,6 +47,36 @@ async function resetAndSeed() {
     const sql005Content = await fs.readFile(sql005Path, 'utf8');
     await pool.query(sql005Content);
 
+    // 7. Apply webhook deduplication
+    console.log('🔄 Applying webhook deduplication (006)...');
+    const sql006Path = path.join(process.cwd(), 'src/db/006_webhook_dedup.sql');
+    const sql006Content = await fs.readFile(sql006Path, 'utf8');
+    await pool.query(sql006Content);
+
+    // 8. Apply the appointment status lifecycle
+    console.log('⌛ Applying appointment status workflow (007)...');
+    const sql007Path = path.join(process.cwd(), 'src/db/007_appointment_status.sql');
+    const sql007Content = await fs.readFile(sql007Path, 'utf8');
+    await pool.query(sql007Content);
+
+    // 9. Apply the four-calendar-month booking window
+    console.log('📅 Applying four-month booking window (008)...');
+    const sql008Path = path.join(process.cwd(), 'src/db/008_four_month_booking_window.sql');
+    const sql008Content = await fs.readFile(sql008Path, 'utf8');
+    await pool.query(sql008Content);
+
+    // 10. Apply multichannel identity, analytics, and hardening
+    console.log('📊 Applying multichannel analytics and security schema (009)...');
+    const sql009Path = path.join(process.cwd(), 'src/db/009_multichannel_analytics.sql');
+    const sql009Content = await fs.readFile(sql009Path, 'utf8');
+    await pool.query(sql009Content);
+
+    // 11. Apply advisor-driven multichannel indexes
+    console.log('⚡ Applying multichannel performance indexes (010)...');
+    const sql010Path = path.join(process.cwd(), 'src/db/010_multichannel_fk_indexes.sql');
+    const sql010Content = await fs.readFile(sql010Path, 'utf8');
+    await pool.query(sql010Content);
+
     console.log('✅ Database reset and doctors seeded successfully.');
     console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');
   } catch (error) {
