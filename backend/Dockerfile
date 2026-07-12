@@ -23,6 +23,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 COPY --chown=node:node --from=builder /app/dist ./dist
+COPY --chown=node:node certs ./certs
 
 USER node
 
