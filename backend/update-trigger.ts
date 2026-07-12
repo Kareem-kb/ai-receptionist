@@ -29,8 +29,8 @@ async function update() {
           IF NEW.start_time < NOW() THEN
               RAISE EXCEPTION 'Appointment start_time cannot be in the past.';
           END IF;
-          IF NEW.start_time > (NOW() + INTERVAL '90 days') THEN
-              RAISE EXCEPTION 'Appointment start_time cannot be more than 90 days in the future.';
+          IF NEW.start_time > (NOW() + INTERVAL '4 months') THEN
+              RAISE EXCEPTION 'Appointment start_time cannot be more than 4 months in the future.';
           END IF;
           NEW.end_time := NEW.start_time + INTERVAL '30 minutes';
           IF slot_dow = 5 THEN

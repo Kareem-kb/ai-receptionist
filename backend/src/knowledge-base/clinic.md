@@ -65,7 +65,7 @@ The clinic halts regular operations on the following Saudi public holidays. *(No
 Guidelines for how patients can schedule and manage their visits.
 
 *   **Booking Methods:** Patients can book via phone, WhatsApp, the clinic's official website, or the mobile app (East Jeddah General Hospital App).
-*   **Walk-in Policy:** While walk-ins are permitted for urgent care, they are subject to long wait times. The AI Receptionist must prioritize offering confirmed booked slots and should only advise walking in if there is zero availability and the patient insists on urgent attention.
+*   **Walk-in Policy:** While walk-ins are permitted for urgent care, they are subject to long wait times. The AI Receptionist must prioritize offering booked slots and should only advise walking in if there is zero availability and the patient insists on urgent attention.
 *   **Cancellation Policy:** Patients are requested to cancel or reschedule at least 12 hours before their appointment.
 *   **No-Show Policy:** Repeated no-shows (3 or more) may result in the patient being required to prepay for future consultations.
 *   **Arrival Time:** Patients should arrive 15 minutes before their scheduled appointment to complete triage and registration.

@@ -173,7 +173,7 @@ export const checkAvailability = tool(
             SELECT slot_time 
             FROM generated_slots
             WHERE slot_time > NOW()
-              AND slot_time <= NOW() + INTERVAL '90 days'
+              AND slot_time <= NOW() + INTERVAL '4 months'
               AND EXTRACT(DOW FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') != 5
               AND EXTRACT(HOUR FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') != 12
               AND (
@@ -199,7 +199,7 @@ export const checkAvailability = tool(
             d.rank as doctor_rank
         FROM valid_slots v
         CROSS JOIN doctors d
-        LEFT JOIN appointments a ON a.doctor_id = d.id AND a.start_time = v.slot_time AND a.status = 'confirmed'
+        LEFT JOIN appointments a ON a.doctor_id = d.id AND a.start_time = v.slot_time AND a.status = 'scheduled'
         WHERE a.id IS NULL
           AND (${doctorScheduleFilter})
       `;
@@ -379,18 +379,16 @@ export const checkAvailability = tool(
   }
 );
 
-// Helper to create expiring signed calendar links
+// Helper to create expiring signed calendar links.
 const createSignedCalendarParams = (id: string, lang?: string): string => {
-  const expires = Date.now() + 3 * 24 * 60 * 60 * 1000; // 3 days
+  const expires = Date.now() + 3 * 24 * 60 * 60 * 1000;
   const secret = process.env.CALENDAR_SIGNING_SECRET;
   if (!secret) {
     throw new Error('Server configuration error: CALENDAR_SIGNING_SECRET is missing.');
   }
   const data = `${id}:${expires}`;
   const sig = crypto.createHmac('sha256', secret).update(data).digest('hex');
-  let params = `?expires=${expires}&sig=${sig}`;
-  if (lang) params += `&lang=${lang}`;
-  return params;
+  return `?expires=${expires}&sig=${sig}${lang ? `&lang=${lang}` : ''}`;
 };
 
 // Books an appointment for a patient.
@@ -412,7 +410,7 @@ export const bookAppointment = tool(
       const conflict = await client.query(
         `
         SELECT id FROM appointments
-        WHERE doctor_id = $1 AND start_time = $2 AND status = 'confirmed'
+        WHERE doctor_id = $1 AND start_time = $2 AND status = 'scheduled'
         LIMIT 1
       `,
         [doctor.id, startTime]
@@ -423,8 +421,8 @@ export const bookAppointment = tool(
       }
 
       const insertBooking = `
-        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status) 
-        VALUES ($1, $2, $3, $4, $5, 'confirmed')
+        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status)
+        VALUES ($1, $2, $3, $4, $5, 'scheduled')
         RETURNING id
       `;
       const bookingResult = await client.query(insertBooking, [
@@ -435,10 +433,9 @@ export const bookAppointment = tool(
         visitReason,
       ]);
 
-      await client.query('COMMIT');
-
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const calendarLink = `${baseUrl}/api/calendar/${bookingResult.rows[0].id}${createSignedCalendarParams(bookingResult.rows[0].id, language)}`;
+      await client.query('COMMIT');
 
       return `Appointment successfully booked! Booking ID: ${bookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
@@ -453,7 +450,7 @@ export const bookAppointment = tool(
   {
     name: 'book_appointment',
     description:
-      'Book an appointment by reserving a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly confirmed they want to book a specific time, date, AND a specific doctor. If there are multiple doctors available for a slot, you MUST ask the patient to choose a specific doctor first.',
+      'Book an appointment and reserve a specific doctor and time. STRICT RULE: DO NOT call this tool unless the patient has explicitly approved the specific time, date, AND doctor. If multiple doctors are available, ask the patient to choose one first.',
     schema: z.object({
       doctorId: z
         .string()
@@ -488,14 +485,14 @@ export const cancelAppointment = tool(
         `
         UPDATE appointments 
         SET status = 'cancelled' 
-        WHERE id = $1 AND patient_phone = $2 AND status = 'confirmed'
+        WHERE id = $1 AND patient_phone = $2 AND status = 'scheduled'
         RETURNING id
       `,
         [bookingId, patientPhone]
       );
 
       if (updateBooking.rowCount === 0) {
-        throw new Error('Booking not found, mismatching phone number, or already cancelled.');
+        throw new Error('Active booking not found, phone number mismatch, or booking already closed.');
       }
 
       await client.query('COMMIT');
@@ -540,14 +537,14 @@ export const rescheduleAppointment = tool(
         `
         UPDATE appointments 
         SET status = 'rescheduled' 
-        WHERE id = $1 AND patient_phone = $2 AND status = 'confirmed'
+        WHERE id = $1 AND patient_phone = $2 AND status = 'scheduled'
         RETURNING id
       `,
         [oldBookingId, patientPhone]
       );
 
       if (cancelBooking.rowCount === 0) {
-        throw new Error('Old booking not found, phone number mismatch, or already cancelled.');
+        throw new Error('Active booking not found, phone number mismatch, or booking already closed.');
       }
 
       const newDoctor = await findSingleDoctorForBooking(newDoctorId, newDoctorName);
@@ -560,7 +557,7 @@ export const rescheduleAppointment = tool(
       const conflict = await client.query(
         `
         SELECT id FROM appointments
-        WHERE doctor_id = $1 AND start_time = $2 AND status = 'confirmed'
+        WHERE doctor_id = $1 AND start_time = $2 AND status = 'scheduled'
         LIMIT 1
       `,
         [newDoctor.id, newStartTime]
@@ -571,8 +568,8 @@ export const rescheduleAppointment = tool(
       }
 
       const insertBooking = `
-        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status) 
-        VALUES ($1, $2, $3, $4, $5, 'confirmed')
+        INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status)
+        VALUES ($1, $2, $3, $4, $5, 'scheduled')
         RETURNING id
       `;
       const newBookingResult = await client.query(insertBooking, [
@@ -583,12 +580,11 @@ export const rescheduleAppointment = tool(
         visitReason,
       ]);
 
-      await client.query('COMMIT');
-
       const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
       const calendarLink = `${baseUrl}/api/calendar/${newBookingResult.rows[0].id}${createSignedCalendarParams(newBookingResult.rows[0].id, language)}`;
+      await client.query('COMMIT');
 
-      return `Successfully rescheduled! Old appointment cancelled. New Booking ID: ${newBookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
+      return `Successfully rescheduled! New Booking ID: ${newBookingResult.rows[0].id}.\nCalendar Link: ${calendarLink}`;
     } catch (error) {
       await client.query('ROLLBACK');
       console.error('Error rescheduling appointment:', error);
@@ -601,7 +597,7 @@ export const rescheduleAppointment = tool(
   {
     name: 'reschedule_appointment',
     description:
-      'Reschedule an appointment. Cancels the old booking and creates a new one at the new slot.',
+      'Reschedule an appointment. Marks the old appointment as rescheduled and books the new slot immediately.',
     schema: z.object({
       oldBookingId: z.string().describe('The UUID of the existing booking to cancel.'),
       newDoctorId: z
@@ -634,19 +630,19 @@ export const getPatientBookings = tool(
         SELECT a.id, a.status, a.visit_reason, a.start_time, d.name as doctor_name
         FROM appointments a
         JOIN doctors d ON a.doctor_id = d.id
-        WHERE a.patient_phone = $1 AND a.status = 'confirmed'
+        WHERE a.patient_phone = $1 AND a.status = 'scheduled'
         ORDER BY a.start_time ASC
       `;
       const result = await pool.query(query, [patientPhone]);
 
       if (result.rows.length === 0) {
-        return 'No active confirmed bookings found for this phone number.';
+        return 'No active appointments found for this phone number.';
       }
 
       return result.rows
         .map(
           (row) =>
-            `Booking ID: ${row.id} | Doctor: ${row.doctor_name} | Time: ${new Date(row.start_time).toLocaleString('en-US', { timeZone: CLINIC_TIME_ZONE })} Jeddah time | Reason: ${row.visit_reason}`
+            `Booking ID: ${row.id} | Status: ${row.status} | Doctor: ${row.doctor_name} | Time: ${new Date(row.start_time).toLocaleString('en-US', { timeZone: CLINIC_TIME_ZONE })} Jeddah time | Reason: ${row.visit_reason}`
         )
         .join('\\n');
     } catch (error) {
@@ -657,7 +653,7 @@ export const getPatientBookings = tool(
   {
     name: 'get_patient_bookings',
     description:
-      'Fetch the active confirmed bookings for a patient. Use this tool BEFORE trying to cancel or reschedule an appointment to retrieve the correct booking ID.',
+      'Fetch active appointments for a patient. Use this tool BEFORE trying to cancel or reschedule an appointment to retrieve the correct booking ID.',
     schema: z.object({}),
   }
 );

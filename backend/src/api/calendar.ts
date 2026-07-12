@@ -37,12 +37,12 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
       SELECT a.id, a.start_time, a.end_time, a.visit_reason, a.patient_name, d.name as doctor_name, d.department 
       FROM appointments a
       JOIN doctors d ON a.doctor_id = d.id
-      WHERE a.id = $1
+      WHERE a.id = $1 AND a.status = 'scheduled'
     `;
     const result = await pool.query(query, [id]);
 
     if (result.rows.length === 0) {
-      return res.status(404).send(lang === 'ar' ? 'الموعد غير موجود.' : 'Appointment not found.');
+      return res.status(404).send(lang === 'ar' ? 'الموعد غير موجود أو غير متاح.' : 'Appointment not found or unavailable.');
     }
 
     const apt = result.rows[0];

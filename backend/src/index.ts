@@ -107,7 +107,7 @@ app.post('/webhook', webhookLimiter, (req: RequestWithRawBody, res: Response) =>
 
 // Local Testing Route (Phase 4 Prototype)
 // This allows us to test the AI and Vector Store without WhatsApp
-app.post('/api/chat', (req: Request, res: Response, next) => {
+app.post('/api/chat', (_req: Request, res: Response, next) => {
   if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
     res.status(404).json({ error: 'Endpoint disabled.' });
     return;

@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   patient_phone TEXT NOT NULL,
   patient_name TEXT,
   visit_reason TEXT,
-  status TEXT DEFAULT 'confirmed',
+  status TEXT NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'cancelled', 'rescheduled')),
   created_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(slot_id)
 );

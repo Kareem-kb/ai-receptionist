@@ -13,13 +13,13 @@ export const startReminderService = () => {
     try {
       client = await pool.connect();
       await client.query('BEGIN');
-      // Find all confirmed appointments happening within the next 12 hours
+      // Find all scheduled appointments happening within the next 12 hours
       // that haven't received a reminder yet.
       const query = `
         SELECT a.id, a.patient_phone, a.patient_name, a.start_time, d.name as doctor_name 
         FROM appointments a
         JOIN doctors d ON a.doctor_id = d.id
-        WHERE a.status = 'confirmed' 
+        WHERE a.status = 'scheduled'
           AND a.reminder_sent = FALSE 
           AND a.start_time > NOW() 
           AND a.start_time <= NOW() + INTERVAL '12 hours'

@@ -53,6 +53,18 @@ async function resetAndSeed() {
     const sql006Content = await fs.readFile(sql006Path, 'utf8');
     await pool.query(sql006Content);
 
+    // 8. Apply the appointment status lifecycle
+    console.log('⌛ Applying appointment status workflow (007)...');
+    const sql007Path = path.join(process.cwd(), 'src/db/007_appointment_status.sql');
+    const sql007Content = await fs.readFile(sql007Path, 'utf8');
+    await pool.query(sql007Content);
+
+    // 9. Apply the four-calendar-month booking window
+    console.log('📅 Applying four-month booking window (008)...');
+    const sql008Path = path.join(process.cwd(), 'src/db/008_four_month_booking_window.sql');
+    const sql008Content = await fs.readFile(sql008Path, 'utf8');
+    await pool.query(sql008Content);
+
     console.log('✅ Database reset and doctors seeded successfully.');
     console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');
   } catch (error) {

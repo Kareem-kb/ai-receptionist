@@ -1,9 +1,8 @@
-import { Bot, CalendarCheck, CircleAlert, MessageCircleMore } from 'lucide-react';
+import { Bot, CalendarCheck, MessageCircleMore } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { DashboardInsights } from '@/types/dashboard';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -27,10 +26,9 @@ export default function InsightsPage({ insights, loading }: InsightsPageProps) {
   }
 
   const cards = [
-    { label: t('insights.whatsappMessages'), value: insights.total_webhooks, detail: t('insights.processed', { count: formatNumber(insights.processed_webhooks) }), icon: MessageCircleMore },
+    { label: t('insights.whatsappMessages'), value: insights.total_webhooks, detail: t('insights.messagesReceived'), icon: MessageCircleMore },
     { label: t('insights.conversationThreads'), value: insights.conversation_threads, detail: t('insights.producedBooking', { count: formatNumber(insights.booked_conversations) }), icon: Bot },
-    { label: t('insights.totalAppointments'), value: insights.total_appointments, detail: t('insights.confirmed', { count: formatNumber(insights.confirmed_appointments) }), icon: CalendarCheck },
-    { label: t('insights.failedMessages'), value: insights.failed_webhooks, detail: t('insights.pending', { count: formatNumber(insights.pending_webhooks) }), icon: CircleAlert },
+    { label: t('insights.totalAppointments'), value: insights.total_appointments, detail: t('insights.activeAppointments', { count: formatNumber(insights.scheduled_appointments) }), icon: CalendarCheck },
   ];
 
   const trend = insights.daily_activity.map((item) => ({
@@ -39,27 +37,18 @@ export default function InsightsPage({ insights, loading }: InsightsPageProps) {
   }));
 
   const funnel = [
-    [t('insights.webhookSuccess'), insights.webhook_success_rate],
-    [t('insights.appointmentConfirmation'), insights.appointment_confirmation_rate],
     [t('insights.chatBookingRate'), insights.chat_booking_rate],
     [t('insights.reminderCoverage'), insights.reminder_coverage],
   ] as const;
 
   return (
     <div className="space-y-6">
-      <div>
-        <Badge variant="outline" className="mb-3">{t('insights.badge')}</Badge>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('insights.title')}</h1>
-        <p className="mt-1 text-muted-foreground">{t('insights.description')}</p>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
           <Card key={card.label} className="bg-linear-to-t from-primary/5 to-card shadow-xs">
             <CardHeader>
               <CardDescription>{card.label}</CardDescription>
               <CardTitle className="text-3xl tabular-nums">{formatNumber(card.value)}</CardTitle>
-              <CardAction><Badge variant="outline">{t('common.live')}</Badge></CardAction>
             </CardHeader>
             <CardFooter className="justify-between text-xs text-muted-foreground"><span>{card.detail}</span><card.icon className="size-4" /></CardFooter>
           </Card>
