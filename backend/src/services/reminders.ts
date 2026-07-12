@@ -1,60 +1,87 @@
 import cron from 'node-cron';
 import { pool } from '../db/pool.js';
-import { sendWhatsAppMessage } from './whatsapp.js';
+import { sendWhatsAppAppointmentReminder } from './whatsapp.js';
+import { CLINIC_TIME_ZONE } from '../utils/clinic-time.js';
+import { getOrCreateChannelIdentity } from './identity.js';
+import { recordOutboundMessage } from './analytics.js';
+
+interface ReminderRow {
+  id: string;
+  patient_phone: string;
+  start_time: Date;
+  doctor_name: string;
+}
+
+const claimDueReminders = async (): Promise<ReminderRow[]> => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query<ReminderRow>(
+      `WITH due AS (
+         SELECT appointments.id
+         FROM public.appointments appointments
+         WHERE appointments.status = 'scheduled'
+           AND appointments.reminder_sent = false
+           AND appointments.start_time > now()
+           AND appointments.start_time <= now() + interval '12 hours'
+         ORDER BY appointments.start_time
+         FOR UPDATE SKIP LOCKED
+         LIMIT 100
+       ), claimed AS (
+         UPDATE public.appointments appointments
+         SET reminder_sent = true
+         FROM due
+         WHERE appointments.id = due.id
+         RETURNING appointments.id, appointments.patient_phone, appointments.start_time, appointments.doctor_id
+       )
+       SELECT claimed.id, claimed.patient_phone, claimed.start_time, doctors.name AS doctor_name
+       FROM claimed JOIN public.doctors doctors ON doctors.id = claimed.doctor_id`,
+    );
+    await client.query('COMMIT');
+    return result.rows;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export const runReminderCycle = async () => {
+  const reminders = await claimDueReminders();
+  for (const row of reminders) {
+    const time = new Date(row.start_time).toLocaleString('en-US', {
+      timeZone: CLINIC_TIME_ZONE,
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
+    try {
+      const identity = await getOrCreateChannelIdentity({
+        channel: 'whatsapp',
+        channelAccountId: 'default',
+        externalUserId: row.patient_phone.replace(/^\+/, ''),
+        verifiedByChannel: true,
+      });
+      const delivery = await sendWhatsAppAppointmentReminder(row.patient_phone, row.doctor_name, time);
+      await recordOutboundMessage({
+        channelIdentityId: identity.id,
+        channel: 'whatsapp',
+        providerMessageId: delivery.providerMessageId,
+        purpose: 'reminder',
+        status: 'sent',
+        appointmentId: row.id,
+      });
+    } catch (error) {
+      await pool.query(`UPDATE public.appointments SET reminder_sent = false WHERE id = $1`, [row.id]);
+      console.error('[Reminders] Delivery failed:', error instanceof Error ? error.message : 'unknown error');
+    }
+  }
+};
 
 export const startReminderService = () => {
-  console.log('⏰ Starting automated WhatsApp reminder service...');
-
-  // Run every hour at minute 0 (e.g., 10:00, 11:00, 12:00)
-  cron.schedule('0 * * * *', async () => {
-    console.log('[Reminders] Checking for upcoming appointments...');
-    try {
-      // Find all confirmed appointments happening within the next 12 hours
-      // that haven't received a reminder yet.
-      const query = `
-        SELECT a.id, a.patient_phone, a.patient_name, a.start_time, d.name as doctor_name 
-        FROM appointments a
-        JOIN doctors d ON a.doctor_id = d.id
-        WHERE a.status = 'confirmed' 
-          AND a.reminder_sent = FALSE 
-          AND a.start_time > NOW() 
-          AND a.start_time <= NOW() + INTERVAL '12 hours';
-      `;
-      
-      const result = await pool.query(query);
-
-      if (result.rows.length === 0) {
-        console.log('[Reminders] No new reminders to send right now.');
-        return;
-      }
-
-      for (const row of result.rows) {
-        const timeStr = new Date(row.start_time).toLocaleString('en-US', { 
-          timeZone: 'Asia/Riyadh',
-          weekday: 'long',
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        });
-
-        // The user's requested template
-        const message = `Friendly reminder from Jeddah Oasis Clinic: You have an appointment with ${row.doctor_name} at ${timeStr}. Please arrive 15 minutes early!`;
-        
-        try {
-          // 1. Send the WhatsApp message
-          await sendWhatsAppMessage(row.patient_phone, message);
-          
-          // 2. Mark as sent in the database so we don't spam them on the next hourly run
-          await pool.query('UPDATE appointments SET reminder_sent = TRUE WHERE id = $1', [row.id]);
-          console.log(`[Reminders] Successfully sent reminder to ${row.patient_phone} for appointment ${row.id}`);
-        } catch (sendError) {
-          console.error(`[Reminders] Failed to process reminder for appointment ${row.id}:`, sendError);
-        }
-      }
-    } catch (error) {
-      console.error('[Reminders] Error running reminder cron job:', error);
-    }
+  cron.schedule('0 * * * *', () => {
+    void runReminderCycle().catch((error) => {
+      console.error('[Reminders] Cycle failed:', error instanceof Error ? error.message : 'unknown error');
+    });
   });
 };

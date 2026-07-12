@@ -1,6 +1,6 @@
 # Clinic Medical Services, Pricing & Insurance Directory
 
-**Facility Name:** Jeddah Oasis Medical Clinic  
+**Facility Name:** East Jeddah General Hospital  
 **Document Purpose:** Complete clinical services and pricing registry for the AI Receptionist. Use this to provide exact pricing, explain insurance copays/approvals, and cross-reference patient symptoms with departments.
 
 ---

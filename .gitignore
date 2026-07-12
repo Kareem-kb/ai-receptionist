@@ -9,3 +9,6 @@ dist/
 
 # MacOS system files
 .DS_Store
+
+# Package-manager cache
+.pnpm-store/

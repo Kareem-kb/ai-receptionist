@@ -23,7 +23,7 @@ export const searchClinicKnowledgeBase = tool(
   },
   {
     name: "search_clinic_knowledge_base",
-    description: "Search the clinic's knowledge base for policies, services, prices, working hours, and general information.",
+    description: "Search the clinic's knowledge base for policies, services, prices, offers, working hours, location, Google Maps links, and general information. Use this tool BEFORE answering any informational question.",
     schema: z.object({
       query: z.string().describe("The search query to look up in the database. E.g., 'What are the opening hours?'"),
     }),

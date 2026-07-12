@@ -5,5 +5,5 @@ dist
 .gitignore
 README.md
 eslint.config.mjs
-tsconfig.json
 .prettierrc
+.pnpm-store
