@@ -16,8 +16,8 @@ setup('authenticate', async ({ page }) => {
   await page.goto('/login');
 
   // Fill the login form
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.locator('#email').fill(email);
+  await page.locator('#password').fill(password);
 
   // Submit the form
   await page.getByRole('button', { name: /Sign in/i }).click();
