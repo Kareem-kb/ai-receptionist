@@ -25,8 +25,8 @@ setup('authenticate', async ({ page }) => {
   // Wait until the page navigates to dashboard to ensure auth is complete
   await page.waitForURL('/dashboard');
   
-  // Verify successful login (Overview text should be visible on dashboard)
-  await expect(page.getByText('Overview')).toBeVisible();
+  // Verify successful login (the dashboard heading should be visible)
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 
   // Save the authenticated state
   await page.context().storageState({ path: authFile });
