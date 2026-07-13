@@ -9,8 +9,7 @@ setup('authenticate', async ({ page }) => {
   const password = process.env.TEST_USER_PASSWORD;
 
   if (!email || !password) {
-    console.warn('⚠️ TEST_USER_EMAIL or TEST_USER_PASSWORD not found in environment. Tests may fail if they require authentication.');
-    return;
+    throw new Error('TEST_USER_EMAIL and TEST_USER_PASSWORD are required for authenticated E2E tests.');
   }
 
   // Go to the login page

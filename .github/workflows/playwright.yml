@@ -10,14 +10,36 @@ jobs:
   test:
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
 
     steps:
     - uses: actions/checkout@v4
 
+    - name: Validate E2E configuration
+      shell: bash
+      run: |
+        missing=()
+        for name in SUPABASE_URL SUPABASE_ANON_KEY TEST_USER_EMAIL TEST_USER_PASSWORD; do
+          if [ -z "${!name:-}" ]; then
+            missing+=("$name")
+          fi
+        done
+
+        if [ "${#missing[@]}" -ne 0 ]; then
+          printf '::error title=Missing GitHub Actions secrets::Configure: %s\n' "${missing[*]}"
+          exit 1
+        fi
+
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '22'
 
     - name: Setup pnpm
       uses: pnpm/action-setup@v3
@@ -26,15 +48,15 @@ jobs:
 
     - name: Install Backend Dependencies
       working-directory: ./backend
-      run: pnpm install
+      run: pnpm install --frozen-lockfile
 
     - name: Install Frontend Dependencies
       working-directory: ./frontend
-      run: pnpm install
+      run: pnpm install --frozen-lockfile
 
     - name: Install E2E Dependencies
       working-directory: ./e2e
-      run: pnpm install
+      run: pnpm install --frozen-lockfile
 
     - name: Install Playwright Browsers
       working-directory: ./e2e
@@ -43,13 +65,6 @@ jobs:
     - name: Run Playwright tests
       working-directory: ./e2e
       run: pnpm test
-      env:
-        # These will be replaced/provided by GitHub Secrets in a real setup
-        # For now, we ensure Playwright has what it needs from the environment
-        SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-        SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
-        TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
 
     - uses: actions/upload-artifact@v4
       if: ${{ !cancelled() }}
