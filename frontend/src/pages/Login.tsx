@@ -1,104 +1,82 @@
-import { useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, Activity } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ArrowRight, Bot, CalendarCheck, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 export default function Login() {
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [hasError, setHasError] = useState(false);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    document.title = `${t('login.signIn')} | AI Mind`;
+  }, [t]);
+
+  const handleLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
     setLoading(true);
-    setError(null);
+    setHasError(false);
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
-      setError(error.message);
-    } else {
-      navigate('/dashboard');
-    }
+    const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
+    if (loginError) setHasError(true);
+    else navigate('/dashboard');
     setLoading(false);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 dark:bg-slate-900">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <Activity className="mx-auto h-12 w-12 text-primary dark:text-blue-400" />
-        <h2 className="mt-6 text-center text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-          AI Clinic Admin
-        </h2>
-        <p className="mt-2 text-center text-sm text-slate-600 dark:text-slate-400">
-          Sign in to access your dashboard
-        </p>
-      </div>
-
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10 dark:bg-slate-800 dark:border dark:border-slate-700">
-          <form className="space-y-6" onSubmit={handleLogin}>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                Email address
-              </label>
-              <div className="mt-1 relative rounded-md shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Mail className="h-5 w-5 text-slate-400" />
-                </div>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="block w-full pl-10 sm:text-sm border-slate-300 rounded-md focus:ring-primary focus:border-primary py-2 border dark:bg-slate-700 dark:border-slate-600 dark:text-white"
-                  placeholder="admin@clinic.com"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-                Password
-              </label>
-              <div className="mt-1 relative rounded-md shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-5 w-5 text-slate-400" />
-                </div>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 sm:text-sm border-slate-300 rounded-md focus:ring-primary focus:border-primary py-2 border dark:bg-slate-700 dark:border-slate-600 dark:text-white"
-                  placeholder="••••••••"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div className="text-red-500 text-sm bg-red-50 p-3 rounded-md dark:bg-red-900/30 dark:text-red-400">
-                {error}
-              </div>
-            )}
-
-            <div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
-              >
-                {loading ? 'Signing in...' : 'Sign in'}
-              </button>
-            </div>
-          </form>
+    <main className="relative grid min-h-svh bg-muted/30 lg:grid-cols-2">
+      <div className="absolute end-4 top-4 z-10 sm:end-8 sm:top-8"><LanguageSwitcher /></div>
+      <section className="hidden bg-sidebar p-10 lg:flex lg:flex-col lg:justify-between ltr:border-r rtl:border-l">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Sparkles className="size-5" /></div>
+          <div><p className="font-semibold">AI Mind</p><p className="text-xs text-muted-foreground">{t('login.tagline')}</p></div>
         </div>
-      </div>
-    </div>
+
+        <div className="max-w-xl">
+          <Badge variant="outline" className="mb-6">{t('login.badge')}</Badge>
+          <h1 className="text-4xl font-semibold tracking-tight xl:text-5xl">{t('login.title')}</h1>
+          <p className="mt-5 max-w-lg text-lg text-muted-foreground">{t('login.description')}</p>
+          <div className="mt-10 grid gap-4 sm:grid-cols-3">
+            {[['24/7', t('login.customerResponse'), Bot], [t('common.live'), t('login.schedulingData'), CalendarCheck], [t('login.secure'), t('login.staffAccess'), ShieldCheck]].map(([value, label, Icon]) => {
+              const IconComponent = Icon as typeof Bot;
+              return <Card key={label as string} size="sm"><CardHeader><IconComponent className="size-5 text-primary" /><CardTitle className="mt-3 text-xl">{value as string}</CardTitle><CardDescription>{label as string}</CardDescription></CardHeader></Card>;
+            })}
+          </div>
+        </div>
+
+        <p className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="size-4 text-emerald-600" /> {t('login.agentOnline')}</p>
+      </section>
+
+      <section className="flex items-center justify-center p-4 sm:p-8">
+        <Card className="w-full max-w-md shadow-sm">
+          <CardHeader>
+            <div className="mb-4 flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground lg:hidden"><Sparkles className="size-5" /></div>
+            <CardTitle className="text-2xl">{t('login.welcome')}</CardTitle>
+            <CardDescription>{t('login.signInDescription')}</CardDescription>
+          </CardHeader>
+          <form onSubmit={handleLogin}>
+            <CardContent className="space-y-5">
+              <div className="grid gap-2"><Label htmlFor="email">{t('login.email')}</Label><Input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@clinic.com" autoComplete="email" dir="ltr" /></div>
+              <div className="grid gap-2"><div className="flex items-center justify-between"><Label htmlFor="password">{t('login.password')}</Label><Button type="button" variant="link" size="sm">{t('login.forgotPassword')}</Button></div><Input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('login.passwordPlaceholder')} autoComplete="current-password" /></div>
+              {hasError ? <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">{t('login.signInError')}</div> : null}
+              <Button type="submit" size="lg" className="w-full" disabled={loading}>{loading ? t('login.signingIn') : t('login.signIn')}{!loading ? <ArrowRight className="rtl:rotate-180" data-icon="inline-end" /> : null}</Button>
+            </CardContent>
+          </form>
+          <Separator />
+          <CardFooter className="justify-center border-0 bg-transparent text-xs text-muted-foreground">{t('login.authorizedOnly')}</CardFooter>
+        </Card>
+      </section>
+    </main>
   );
 }

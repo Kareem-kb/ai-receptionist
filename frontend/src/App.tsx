@@ -1,11 +1,14 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import ChatWidget from './pages/ChatWidget';
 
 function App() {
+  const { t } = useTranslation();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -25,12 +28,13 @@ function App() {
   }, []);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white">Loading...</div>;
+    return <div className="flex min-h-screen items-center justify-center bg-background text-foreground">{t('common.loading')}</div>;
   }
 
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/chat" element={<ChatWidget />} />
         <Route 
           path="/login" 
           element={!session ? <Login /> : <Navigate to="/dashboard" replace />} 

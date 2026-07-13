@@ -1,47 +1,133 @@
+import { NavLink, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  BarChart3,
+  Bot,
+  CalendarDays,
+  ChevronsUpDown,
+  LayoutDashboard,
+  LogOut,
+  Sparkles,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { LayoutDashboard, Users, Calendar, LogOut } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from '@/components/ui/sidebar';
 
-export default function Sidebar() {
+const navigation = [
+  { titleKey: 'sidebar.overview', to: '/dashboard', icon: LayoutDashboard, end: true },
+  { titleKey: 'sidebar.calendar', to: '/dashboard/calendar', icon: CalendarDays },
+  { titleKey: 'sidebar.insights', to: '/dashboard/insights', icon: BarChart3 },
+];
+
+export default function AppSidebar() {
+  const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const isRtl = i18n.dir() === 'rtl';
+
   const handleLogout = async () => {
     await supabase.auth.signOut();
   };
 
   return (
-    <div className="w-64 bg-slate-900 text-slate-300 min-h-screen flex flex-col fixed left-0 top-0">
-      <div className="p-6">
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-            <span className="text-sm">AI</span>
-          </div>
-          Clinic
-        </h1>
-      </div>
+    <Sidebar collapsible="icon" side={isRtl ? 'right' : 'left'} dir={isRtl ? 'rtl' : 'ltr'}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" tooltip={t('sidebar.title')}>
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <Sparkles className="size-4" />
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <h1 className="truncate font-semibold">{t('sidebar.title')}</h1>
+                <span className="truncate text-xs text-muted-foreground">{t('sidebar.demoWorkspace')}</span>
+              </div>
+              <ChevronsUpDown className="ms-auto size-4" />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-      <nav className="flex-1 px-4 space-y-2 mt-4">
-        <NavLink end to="/dashboard" className={({isActive}) => `flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${isActive ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
-          <LayoutDashboard size={20} />
-          Overview
-        </NavLink>
-        <NavLink to="/dashboard/appointments" className={({isActive}) => `flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${isActive ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
-          <Calendar size={20} />
-          Appointments
-        </NavLink>
-        <NavLink to="/dashboard/doctors" className={({isActive}) => `flex items-center gap-3 px-3 py-2 rounded-md transition-colors ${isActive ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
-          <Users size={20} />
-          Doctors
-        </NavLink>
-      </nav>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{t('sidebar.workspace')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {navigation.map((item) => {
+                const title = t(item.titleKey);
+                const isActive = item.end
+                  ? location.pathname === item.to
+                  : location.pathname.startsWith(item.to);
 
-      <div className="p-4 border-t border-slate-800">
-        <button 
-          onClick={handleLogout}
-          className="flex items-center gap-3 px-3 py-2 w-full text-left hover:bg-slate-800 rounded-md transition-colors text-slate-400 hover:text-white"
-        >
-          <LogOut size={20} />
-          Log out
-        </button>
-      </div>
-    </div>
+                return (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton
+                      render={<NavLink to={item.to} end={item.end} />}
+                      isActive={isActive}
+                      tooltip={title}
+                    >
+                      <item.icon />
+                      <span>{title}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup className="mt-auto">
+          <SidebarGroupLabel>{t('sidebar.activeAgent')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip={t('sidebar.bookingAgent')}>
+                  <Bot />
+                  <span>{t('sidebar.bookingAgent')}</span>
+                  <Badge variant="outline" className="ms-auto border-emerald-200 bg-emerald-50 text-emerald-700">
+                    {t('common.live')}
+                  </Badge>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <div className="flex h-12 items-center gap-2 overflow-hidden rounded-md p-2 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
+              <Avatar className="size-8 shrink-0 rounded-lg">
+                <AvatarFallback className="rounded-lg">AD</AvatarFallback>
+              </Avatar>
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-medium">{t('sidebar.clinicAdmin')}</span>
+                <span className="truncate text-xs text-muted-foreground">admin@clinic.com</span>
+              </div>
+            </div>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={handleLogout} tooltip={t('sidebar.logout')}>
+              <LogOut />
+              <span>{t('sidebar.logout')}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
   );
 }

@@ -1,200 +1,231 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Routes, Route } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
-import { Users, CalendarCheck, TrendingUp } from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip as RechartsTooltip,
-  ResponsiveContainer,
-} from 'recharts';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import AppSidebar from '../components/Sidebar';
+import { PageHeader } from '@/components/dashboard/PageHeader';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { getFormattingLocale } from '@/lib/locale';
+import type { AppointmentStatus, CreateAppointmentInput, DashboardAppointment, DashboardDoctor, DashboardDoctorStat, DashboardInsights, DashboardKpis, InsightChannel } from '@/types/dashboard';
+import OverviewPage from './dashboard/OverviewPage';
+import CalendarPage from './dashboard/CalendarPage';
+import InsightsPage from './dashboard/InsightsPage';
 
 interface DashboardProps {
   session: Session;
 }
 
-interface Appointment {
-  id: string;
-  patient_name: string;
-  patient_phone: string;
-  start_time: string;
-  status: string;
-  visit_reason: string;
-  doctor_name: string;
+interface OverviewResponse {
+  kpis: DashboardKpis;
+  recentAppointments: DashboardAppointment[];
+  doctorStats: DashboardDoctorStat[];
 }
 
-interface DoctorStat {
-  name: string;
-  department: string;
-  appointment_count: number;
+interface CalendarResponse {
+  appointments: DashboardAppointment[];
+  doctors: DashboardDoctor[];
 }
+
+type DashboardSection = 'overview' | 'calendar' | 'insights';
+const refreshIntervalMs = 30_000;
+
+const pageMeta: Record<string, { title: string; description: string }> = {
+  '/dashboard': { title: 'header.overviewTitle', description: 'header.overviewDescription' },
+  '/dashboard/calendar': { title: 'header.calendarTitle', description: 'header.calendarDescription' },
+  '/dashboard/insights': { title: 'header.insightsTitle', description: 'header.insightsDescription' },
+};
 
 export default function Dashboard({ session }: DashboardProps) {
-  const [kpis, setKpis] = useState<Record<string, number> | null>(null);
-  const [recentAppointments, setRecentAppointments] = useState<Appointment[]>([]);
-  const [doctorStats, setDoctorStats] = useState<DoctorStat[]>([]);
+  const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const [kpis, setKpis] = useState<DashboardKpis | null>(null);
+  const [recentAppointments, setRecentAppointments] = useState<DashboardAppointment[]>([]);
+  const [doctorStats, setDoctorStats] = useState<DashboardDoctorStat[]>([]);
+  const [doctors, setDoctors] = useState<DashboardDoctor[]>([]);
+  const [insights, setInsights] = useState<DashboardInsights | null>(null);
+  const [insightDays, setInsightDays] = useState(30);
+  const [insightChannel, setInsightChannel] = useState<InsightChannel>('all');
   const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const section: DashboardSection = location.pathname.endsWith('/calendar')
+    ? 'calendar'
+    : location.pathname.endsWith('/insights')
+      ? 'insights'
+      : 'overview';
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const headers = {
-          Authorization: `Bearer ${session.access_token}`,
-        };
-
-        const [kpiRes, apptsRes, statsRes] = await Promise.all([
-          fetch('/api/dashboard/kpis', { headers }),
-          fetch('/api/dashboard/recent-appointments', { headers }),
-          fetch('/api/dashboard/doctor-stats', { headers }),
-        ]);
-
-        if (kpiRes.ok && apptsRes.ok && statsRes.ok) {
-          setKpis(await kpiRes.json());
-          setRecentAppointments(await apptsRes.json());
-          setDoctorStats(await statsRes.json());
-        } else {
-          console.error('Failed to fetch dashboard data');
-        }
-      } catch (err) {
-        console.error('Error fetching data:', err);
-      } finally {
-        setLoading(false);
+  const fetchPageData = useCallback(async (showLoading = false, bypassCache = false) => {
+    if (showLoading) setLoading(true);
+    setHasError(false);
+    setErrors([]);
+    const headers = { Authorization: `Bearer ${session.access_token}` };
+    const request = async <T,>(url: string): Promise<T> => {
+      const response = await fetch(url, {
+        headers,
+        cache: bypassCache ? 'no-store' : 'default',
+      });
+      if (!response.ok) {
+        throw new Error(`Dashboard request failed with status ${response.status}`);
       }
+      return response.json() as Promise<T>;
     };
 
-    fetchData();
-  }, [session]);
+    try {
+      if (section === 'overview') {
+        const data = await request<OverviewResponse>('/api/dashboard/overview');
+        setKpis(data.kpis);
+        setRecentAppointments(data.recentAppointments);
+        setDoctorStats(data.doctorStats);
+      } else if (section === 'calendar') {
+        const data = await request<CalendarResponse>('/api/dashboard/calendar');
+        setRecentAppointments(data.appointments);
+        setDoctors(data.doctors);
+      } else {
+        const to = new Date();
+        const from = new Date(to);
+        from.setDate(from.getDate() - (insightDays - 1));
+        const query = new URLSearchParams({
+          from: from.toISOString().slice(0, 10),
+          to: to.toISOString().slice(0, 10),
+          channel: insightChannel,
+        });
+        setInsights(await request<DashboardInsights>(`/api/dashboard/insights?${query}`));
+      }
+      setLastUpdated(new Date());
+    } catch {
+      setHasError(true);
+      setErrors([`errors.${section === 'insights' ? 'whatsappInsights' : section}`]);
+    } finally {
+      setLoading(false);
+    }
+  }, [insightChannel, insightDays, section, session.access_token]);
+
+  useEffect(() => {
+    const refreshIfVisible = (showLoading = false) => {
+      if (document.visibilityState === 'visible') void fetchPageData(showLoading);
+    };
+    refreshIfVisible(true);
+    const refreshTimer = window.setInterval(() => refreshIfVisible(false), refreshIntervalMs);
+    const handleVisibilityChange = () => refreshIfVisible(false);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchPageData]);
+
+  const updateAppointmentStatus = useCallback(async (
+    appointmentId: string,
+    status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>,
+  ) => {
+    const response = await fetch(`/api/dashboard/appointments/${appointmentId}/status`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status }),
+    });
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: string } | null;
+      throw new Error(body?.error ?? t('appointmentsTable.updateFailed'));
+    }
+
+    setRecentAppointments((current) => current.map((appointment) => (
+      appointment.id === appointmentId ? { ...appointment, status } : appointment
+    )));
+    await fetchPageData(false, true);
+  }, [fetchPageData, session.access_token, t]);
+
+  const createAppointment = useCallback(async (input: CreateAppointmentInput) => {
+    const response = await fetch('/api/dashboard/appointments', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const body = await response.json().catch(() => null) as (DashboardAppointment & { error?: string }) | null;
+    if (!response.ok || !body) {
+      const error = new Error(body?.error ?? t('calendar.createFailed')) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+
+    setRecentAppointments((current) => [body, ...current]);
+    await fetchPageData(false, true);
+    return body;
+  }, [fetchPageData, session.access_token, t]);
+
+  const rescheduleAppointment = useCallback(async (appointmentId: string, input: CreateAppointmentInput) => {
+    const response = await fetch(`/api/dashboard/appointments/${appointmentId}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const body = await response.json().catch(() => null) as (DashboardAppointment & { error?: string }) | null;
+    if (!response.ok || !body) {
+      const error = new Error(body?.error ?? t('calendar.rescheduleFailed')) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+
+    setRecentAppointments((current) => current.map((appointment) => appointment.id === appointmentId ? body : appointment));
+    await fetchPageData(false, true);
+    return body;
+  }, [fetchPageData, session.access_token, t]);
+
+  const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
+  const dashboardData = {
+    kpis,
+    recentAppointments,
+    doctorStats,
+    loading: loading && section === 'overview',
+    hasError: hasError && section === 'overview',
+    errors,
+  };
+  const lastUpdatedLabel = lastUpdated
+    ? t('header.updated', {
+        time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      })
+    : null;
+
+  useEffect(() => {
+    document.title = `${t(meta.title)} | ${t('sidebar.title')}`;
+  }, [meta.title, t]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
-      <Sidebar />
-      <div className="ml-64 p-8">
-        <Routes>
-          <Route path="/" element={
-            <>
-              <header className="mb-8">
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Overview</h1>
-                <p className="text-slate-500 dark:text-slate-400">Welcome back, Admin</p>
-              </header>
-
-              {loading ? (
-                <div className="text-slate-600 dark:text-slate-400">Loading dashboard...</div>
-              ) : (
-                <div className="space-y-8">
-                  {/* KPI Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-                      <div className="flex items-center justify-between pb-4">
-                        <h3 className="text-slate-500 dark:text-slate-400 font-medium">Appointments Today</h3>
-                        <div className="p-2 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg">
-                          <CalendarCheck size={20} />
-                        </div>
-                      </div>
-                      <p className="text-3xl font-bold text-slate-900 dark:text-white">{kpis?.appointmentsToday}</p>
-                    </div>
-
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-                      <div className="flex items-center justify-between pb-4">
-                        <h3 className="text-slate-500 dark:text-slate-400 font-medium">Conversion Rate</h3>
-                        <div className="p-2 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-lg">
-                          <TrendingUp size={20} />
-                        </div>
-                      </div>
-                      <p className="text-3xl font-bold text-slate-900 dark:text-white">{kpis?.conversionRate}%</p>
-                    </div>
-
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-                      <div className="flex items-center justify-between pb-4">
-                        <h3 className="text-slate-500 dark:text-slate-400 font-medium">Unique Patients</h3>
-                        <div className="p-2 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-lg">
-                          <Users size={20} />
-                        </div>
-                      </div>
-                      <p className="text-3xl font-bold text-slate-900 dark:text-white">{kpis?.uniquePatients}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                    {/* Doctor Stats Chart */}
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-6">Doctor Workload</h3>
-                      <div className="h-[300px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={doctorStats}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" />
-                            <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
-                            <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />
-                            <RechartsTooltip 
-                              cursor={{ fill: 'transparent' }}
-                              contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: '#fff' }}
-                            />
-                            <Bar dataKey="appointment_count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-
-                    {/* Recent Appointments */}
-                    <div className="bg-white dark:bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-                      <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-6">Recent Appointments</h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                          <thead>
-                            <tr className="text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700">
-                              <th className="pb-3 font-medium">Patient</th>
-                              <th className="pb-3 font-medium">Doctor</th>
-                              <th className="pb-3 font-medium">Status</th>
-                              <th className="pb-3 font-medium">Time</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-slate-700 dark:text-slate-300">
-                            {recentAppointments.map((appt) => (
-                              <tr key={appt.id}>
-                                <td className="py-3">{appt.patient_name}</td>
-                                <td className="py-3">{appt.doctor_name}</td>
-                                <td className="py-3">
-                                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                    appt.status === 'confirmed' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                                    appt.status === 'cancelled' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' :
-                                    'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
-                                  }`}>
-                                    {appt.status}
-                                  </span>
-                                </td>
-                                <td className="py-3">{new Date(appt.start_time).toLocaleString()}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
-          } />
-          <Route path="/appointments" element={
-            <div className="bg-white dark:bg-slate-800 p-8 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-4">All Appointments</h2>
-              <p className="text-slate-500 dark:text-slate-400">
-                This page will display a comprehensive list of all past and upcoming appointments, along with filtering and scheduling tools.
-              </p>
-            </div>
-          } />
-          <Route path="/doctors" element={
-            <div className="bg-white dark:bg-slate-800 p-8 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700">
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-4">Doctor Management</h2>
-              <p className="text-slate-500 dark:text-slate-400">
-                This page will allow you to manage doctor profiles, set their available slots, and view detailed workload metrics.
-              </p>
-            </div>
-          } />
-        </Routes>
-      </div>
-    </div>
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset>
+        <PageHeader
+          title={t(meta.title)}
+          description={`${t(meta.description)}${lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ''}`}
+        />
+        <div className="flex flex-1 flex-col p-4 lg:p-6">
+          <Routes>
+            <Route index element={<OverviewPage data={dashboardData} onStatusChange={updateAppointmentStatus} />} />
+            <Route path="calendar" element={<CalendarPage appointments={recentAppointments} doctors={doctors} onCreate={createAppointment} onReschedule={rescheduleAppointment} onStatusChange={updateAppointmentStatus} />} />
+            <Route path="insights" element={(
+              <InsightsPage
+                insights={insights}
+                loading={loading && section === 'insights'}
+                days={insightDays}
+                channel={insightChannel}
+                onDaysChange={setInsightDays}
+                onChannelChange={setInsightChannel}
+              />
+            )} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
