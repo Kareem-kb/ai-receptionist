@@ -87,14 +87,8 @@ export default defineConfig({
     // },
   ],
 
-  /* Run your local dev server before starting the tests */
+  /* These scenarios cover Supabase auth and frontend route protection. */
   webServer: [
-    {
-      command: 'cd ../backend && pnpm dev',
-      url: 'http://localhost:3000',
-      reuseExistingServer: !process.env.CI,
-      timeout: 120 * 1000,
-    },
     {
       command: 'cd ../frontend && pnpm dev',
       url: 'http://localhost:5173',
