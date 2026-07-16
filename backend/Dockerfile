@@ -4,13 +4,14 @@ WORKDIR /app
 
 RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY backend/package.json ./backend/package.json
 
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter @ai-mind/backend
 
-COPY . .
+COPY backend ./backend
 
-RUN pnpm build
+RUN pnpm --filter @ai-mind/backend build
 
 FROM node:22-alpine AS runner
 
@@ -18,12 +19,15 @@ WORKDIR /app
 
 RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY backend/package.json ./backend/package.json
 
-RUN pnpm install --prod --frozen-lockfile
+RUN pnpm install --prod --frozen-lockfile --filter @ai-mind/backend
 
-COPY --chown=node:node --from=builder /app/dist ./dist
-COPY --chown=node:node certs ./certs
+WORKDIR /app/backend
+
+COPY --chown=node:node --from=builder /app/backend/dist ./dist
+COPY --chown=node:node backend/certs ./certs
 
 USER node
 

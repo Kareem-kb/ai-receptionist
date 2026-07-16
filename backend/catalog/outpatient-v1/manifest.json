@@ -1,0 +1,6 @@
+{
+  "version": "outpatient-v1.0.0",
+  "effectiveFrom": "2026-07-14",
+  "currency": "SAR",
+  "notes": "Known knowledge-base prices are approved. Missing standalone fees are quote_required or inactive; benchmarks are never quotable."
+}

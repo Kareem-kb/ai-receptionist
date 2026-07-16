@@ -6,12 +6,18 @@ on:
       - main
     paths:
       - "backend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/deploy-backend.yml"
   push:
     branches:
       - main
     paths:
       - "backend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
 
@@ -25,10 +31,6 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -47,16 +49,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: pnpm build
+        run: pnpm --filter @ai-mind/backend build
 
       - name: Lint
-        run: pnpm lint
+        run: pnpm --filter @ai-mind/backend lint
 
       - name: Test
-        run: pnpm test
+        run: pnpm --filter @ai-mind/backend test
 
       - name: Build production Docker image
-        run: docker build --tag ai-mind-backend:ci .
+        run: docker build --file backend/Dockerfile --tag ai-mind-backend:ci .
 
   deploy:
     needs: verify
@@ -70,8 +72,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Package backend only
-        run: tar -czf "backend-${GITHUB_SHA}.tar.gz" backend
+      - name: Package backend workspace
+        run: tar -czf "backend-${GITHUB_SHA}.tar.gz" package.json pnpm-lock.yaml pnpm-workspace.yaml backend
 
       - name: Configure SSH
         env:
@@ -106,9 +108,9 @@ jobs:
 
           mkdir -p "$RELEASE"
           tar -xzf "$ARCHIVE" -C "$RELEASE"
-          cd "$RELEASE/backend"
+          cd "$RELEASE"
 
-          docker build --pull -t "ai-mind-backend:${SHA}" .
+          docker build --pull -f backend/Dockerfile -t "ai-mind-backend:${SHA}" .
 
           OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-backend 2>/dev/null || true)"
 

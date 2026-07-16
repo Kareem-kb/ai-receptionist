@@ -12,3 +12,9 @@ dist/
 
 # Package-manager cache
 .pnpm-store/
+
+# Generated local logs and test artifacts
+*.log
+playwright-report/
+test-results/
+playwright-.auth/

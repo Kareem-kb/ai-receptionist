@@ -46,25 +46,14 @@ jobs:
       with:
         version: 10
 
-    - name: Install Backend Dependencies
-      working-directory: ./backend
-      run: pnpm install --frozen-lockfile
-
-    - name: Install Frontend Dependencies
-      working-directory: ./frontend
-      run: pnpm install --frozen-lockfile
-
-    - name: Install E2E Dependencies
-      working-directory: ./e2e
+    - name: Install Workspace Dependencies
       run: pnpm install --frozen-lockfile
 
     - name: Install Playwright Browsers
-      working-directory: ./e2e
-      run: pnpm exec playwright install --with-deps
+      run: pnpm --filter @ai-mind/e2e exec playwright install --with-deps
 
     - name: Run Playwright tests
-      working-directory: ./e2e
-      run: pnpm test
+      run: pnpm --filter @ai-mind/e2e test
 
     - uses: actions/upload-artifact@v4
       if: ${{ !cancelled() }}

@@ -1,0 +1,7 @@
+service_code	code	scope_type	doctor_name	department	doctor_rank	adult_applicable	pediatric_applicable	min_age_years	max_age_years	name_en	name_ar	status
+CONSULTATION.OUTPATIENT	CONSULTATION.RANK.GP	rank			General Practitioner	true	true			GP consultation	استشارة طبيب عام	active
+CONSULTATION.OUTPATIENT	CONSULTATION.RANK.SPECIALIST	rank			Specialist	true	true			Specialist consultation	استشارة طبيب أخصائي	active
+CONSULTATION.OUTPATIENT	CONSULTATION.RANK.CONSULTANT	rank			Consultant	true	true			Consultant consultation	استشارة طبيب استشاري	active
+CONSULTATION.OUTPATIENT	CONSULTATION.DEPT.PEDIATRICS	department		Pediatrics		false	true	0	17.99	Pediatric consultation	استشارة طب الأطفال	active
+CONSULTATION.OUTPATIENT	CONSULTATION.DEPT.DERMATOLOGY	department		Dermatology & Aesthetics		true	false	18		Clinical dermatology consultation	استشارة جلدية طبية	active
+CONSULTATION.OUTPATIENT	CONSULTATION.DEPT.ORTHOPEDICS	department		Orthopedics & Physiotherapy		true	true			Orthopedic consultation	استشارة طب العظام	active
