@@ -1,8 +1,33 @@
 import { HumanMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
-import { detectPatientLanguage, enforceGreetingPolicy, sanitizePatientOutput } from './formatting.js';
+import {
+  detectPatientLanguage,
+  enforceGreetingPolicy,
+  extractTextContent,
+  sanitizePatientOutput,
+} from './formatting.js';
 
 describe('patient formatting contract', () => {
+  it('extracts only patient text from Responses API content blocks', () => {
+    const output = extractTextContent([{
+      type: 'text',
+      text: 'Hi, how can I help you today?',
+      annotations: [],
+      phase: 'final_answer',
+    }]);
+
+    expect(output).toBe('Hi, how can I help you today?');
+    expect(output).not.toContain('"type"');
+    expect(output).not.toContain('final_answer');
+  });
+
+  it('does not expose non-text response blocks', () => {
+    expect(extractTextContent([
+      { type: 'reasoning', summary: 'internal reasoning' },
+      { type: 'text', text: 'Your appointment is available.' },
+    ])).toBe('Your appointment is available.');
+  });
+
   it('removes star formatting, internal doctor IDs, raw timestamps, and slot tokens', () => {
     const output = sanitizePatientOutput([
       '**Available**',

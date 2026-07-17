@@ -3,7 +3,7 @@ import { agent } from '@/agent/graph.js';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { clearThreadHistoryIfExpired } from '@/platform/database/checkpointer.js';
 import { getCareGuidance, needsCarePreflight } from '@/features/catalog/catalog.service.js';
-import { detectPatientLanguage, sanitizePatientOutput } from '@/agent/formatting.js';
+import { detectPatientLanguage, extractTextContent, sanitizePatientOutput } from '@/agent/formatting.js';
 
 export const handleChat = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -57,12 +57,10 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
           
           // 🚀 TODO: In Phase 5 (WhatsApp Integration), we will fire an API request here:
           // sendWhatsAppMessage(phone, "Give me a moment, I'm checking the system for you...");
-        } 
+        }
         // If the AI is sending regular text (the final answer)
         else if (aiMessage.content) {
-          finalReply = typeof aiMessage.content === 'string' 
-            ? aiMessage.content 
-            : JSON.stringify(aiMessage.content);
+          finalReply = extractTextContent(aiMessage.content);
         }
       }
     }

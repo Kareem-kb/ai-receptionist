@@ -13,7 +13,12 @@ import { checkpointer } from '@/platform/database/checkpointer.js';
 import { getAgentSystemPrompt } from '@/agent/prompts.js';
 import { CLINIC_TIME_ZONE, formatClinicDateTimeForPrompt } from '@/platform/time/clinic-time.js';
 import { agentTools } from './capabilities.js';
-import { detectPatientLanguage, enforceGreetingPolicy, sanitizePatientOutput } from './formatting.js';
+import {
+  detectPatientLanguage,
+  enforceGreetingPolicy,
+  extractTextContent,
+  sanitizePatientOutput,
+} from './formatting.js';
 
 export const MODEL_NAME = 'gpt-5.4-mini';
 
@@ -86,7 +91,7 @@ function finalizeNode(state: typeof MessagesAnnotation.State) {
   const latestText = typeof latestHuman?.content === 'string' ? latestHuman.content : '';
   const hasPriorReply = messages.slice(0, -1).some((message) =>
     message instanceof AIMessage && !message.tool_calls?.length);
-  const content = typeof draft.content === 'string' ? draft.content : JSON.stringify(draft.content ?? '');
+  const content = extractTextContent(draft.content);
   const response = new AIMessage(sanitizePatientOutput(enforceGreetingPolicy(content, {
     hasPriorAssistant: hasPriorReply,
     latestUserSentIslamicGreeting: /(?:السلام عليكم|سلام عليكم|السّلام عليكم)/u.test(latestText),

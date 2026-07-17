@@ -20,7 +20,7 @@ vi.mock('../channel-processor.js', () => ({
   processChannelMessages: vi.fn(),
 }));
 
-import { sendWhatsAppAppointmentReminder } from './whatsapp.js';
+import { sendWhatsAppAppointmentReminder, sendWhatsAppMessage } from './whatsapp.js';
 
 describe('WhatsApp appointment reminders', () => {
   beforeEach(() => {
@@ -67,6 +67,28 @@ describe('WhatsApp appointment reminders', () => {
             ],
           }],
         },
+      },
+      {
+        headers: {
+          Authorization: 'Bearer access-token',
+          'Content-Type': 'application/json',
+        },
+        timeout: 5000,
+      },
+    );
+  });
+
+  it('sends the receptionist reply as plain WhatsApp text', async () => {
+    await sendWhatsAppMessage('15551234567', 'Hi, how can I help you today?');
+
+    expect(mocks.post).toHaveBeenCalledWith(
+      'https://graph.facebook.com/v25.0/phone-number-id/messages',
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: '15551234567',
+        type: 'text',
+        text: { body: 'Hi, how can I help you today?' },
       },
       {
         headers: {

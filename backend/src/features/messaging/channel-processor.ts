@@ -1,6 +1,6 @@
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
 import { agent } from '@/agent/graph.js';
-import { sanitizePatientOutput } from '@/agent/formatting.js';
+import { extractTextContent, sanitizePatientOutput } from '@/agent/formatting.js';
 import type { Channel, SendTextResult } from '@/features/messaging/channels/types.js';
 import { clearThreadHistoryIfExpired } from '@/platform/database/checkpointer.js';
 import { getOrCreateChannelIdentity, getIdentityPrincipal } from '@/features/identity/identity.service.js';
@@ -266,7 +266,8 @@ export const processChannelMessages = async (
       const lastMessage = chunk.messages[chunk.messages.length - 1];
       if (lastMessage instanceof AIMessage || lastMessage._getType() === 'ai') {
         const aiMessage = lastMessage as AIMessage & Record<string, unknown>;
-        const messageKey = aiMessage.id || `${aiMessage._getType()}:${chunk.messages.length}:${getText(aiMessage.content)}`;
+        const aiText = extractTextContent(aiMessage.content);
+        const messageKey = aiMessage.id || `${aiMessage._getType()}:${chunk.messages.length}:${aiText}`;
         if (!seenAiMessages.has(messageKey)) {
           seenAiMessages.add(messageKey);
           const model = getModelName(aiMessage);
@@ -293,8 +294,8 @@ export const processChannelMessages = async (
                 }),
               );
             }
-          } else if (aiMessage.content) {
-            finalReply = getText(aiMessage.content);
+          } else if (aiText) {
+            finalReply = aiText;
           }
         }
       } else if (lastMessage instanceof ToolMessage || lastMessage._getType() === 'tool') {

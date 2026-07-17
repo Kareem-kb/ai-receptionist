@@ -2,6 +2,19 @@ import { HumanMessage, type BaseMessage } from '@langchain/core/messages';
 
 export type PatientLanguage = 'en' | 'ar' | 'unknown';
 
+export const extractTextContent = (content: unknown): string => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+
+  return content.map((block) => {
+    if (typeof block === 'string') return block;
+    if (!block || typeof block !== 'object') return '';
+    const candidate = block as { type?: unknown; text?: unknown };
+    if (candidate.type !== 'text' && candidate.type !== 'output_text') return '';
+    return typeof candidate.text === 'string' ? candidate.text : '';
+  }).join('');
+};
+
 const scriptCounts = (value: string) => ({
   arabic: (value.match(/\p{Script=Arabic}/gu) ?? []).length,
   latin: (value.match(/[A-Za-z]/g) ?? []).length,
@@ -10,7 +23,7 @@ const scriptCounts = (value: string) => ({
 export const detectPatientLanguage = (messages: readonly BaseMessage[]): PatientLanguage => {
   const humanTexts = messages
     .filter((message) => message instanceof HumanMessage)
-    .map((message) => typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? ''));
+    .map((message) => extractTextContent(message.content));
   for (let index = humanTexts.length - 1; index >= 0; index -= 1) {
     const counts = scriptCounts(humanTexts[index]);
     if (counts.arabic >= 2 && counts.arabic > counts.latin) return 'ar';

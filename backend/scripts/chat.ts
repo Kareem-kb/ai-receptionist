@@ -2,6 +2,7 @@ import * as readline from 'readline';
 import { agent } from '@/agent/graph.js';
 import { initializeCheckpointer } from '@/platform/database/checkpointer.js';
 import { HumanMessage } from '@langchain/core/messages';
+import { extractTextContent } from '@/agent/formatting.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -42,7 +43,7 @@ async function startChat() {
         );
         
         const lastMessage = response.messages[response.messages.length - 1];
-        console.log(`\n🤖 Agent: ${lastMessage.content}\n`);
+        console.log(`\n🤖 Agent: ${extractTextContent(lastMessage.content)}\n`);
       } catch (error) {
         console.error('❌ Error during chat:', error);
       }
