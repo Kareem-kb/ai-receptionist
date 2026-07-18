@@ -5,7 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { dashboardRouter } from './dashboard.routes.js';
 import { widgetRouter } from '@/features/messaging/widget.routes.js';
 import { messagingRouter, type RequestWithRawBody } from '@/features/messaging/messaging.routes.js';
-import { handleChat } from '@/features/knowledge/chat.routes.js';
+import { handleChat } from '@/features/receptionist/receptionist.routes.js';
 import { getCalendarEvent } from '@/features/appointments/calendar.routes.js';
 
 export function createApp() {

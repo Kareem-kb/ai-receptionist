@@ -1,5 +1,5 @@
-import { loadCatalogBundle } from '@/features/catalog/catalog.loader.js';
-import { validateCatalog } from '@/features/catalog/catalog.validation.js';
+import { loadCatalogBundle } from '@/features/catalog/import/catalog.loader.js';
+import { validateCatalog } from '@/features/catalog/import/catalog.validation.js';
 
 const directory = process.argv[2] ?? new URL('../catalog/outpatient-v1', import.meta.url).pathname;
 const catalog = await loadCatalogBundle(directory);

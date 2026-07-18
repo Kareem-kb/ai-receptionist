@@ -9,7 +9,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Channel } from '@/platform/contracts/channel.js';
+import type { Channel } from '@/shared/contracts.js';
 
 const privateSchema = pgSchema('private');
 export const doctors = pgTable('doctors', {

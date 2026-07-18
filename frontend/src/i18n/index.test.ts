@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import i18n from '@/i18n';
+import i18n, { getFormattingLocale } from '@/i18n';
 
 describe('localization', () => {
   afterEach(async () => {
@@ -13,5 +13,9 @@ describe('localization', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(window.localStorage.getItem('ai-mind-language')).toBe('ar');
     expect(i18n.t('login.signIn')).toBe('تسجيل الدخول');
+  });
+
+  it('keeps Western digits in Arabic formatting', () => {
+    expect(new Intl.NumberFormat(getFormattingLocale('ar')).format(1234)).toBe('1,234');
   });
 });

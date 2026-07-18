@@ -12,7 +12,7 @@ const databaseSsl = process.env.NODE_ENV === 'production'
   ? {
       ca: readFileSync(
         process.env.DB_SSL_CA_PATH
-          ?? new URL('../../certs/supabase-prod-ca-2021.crt', import.meta.url),
+          ?? new URL('../../../certs/supabase-prod-ca-2021.crt', import.meta.url),
         'utf8',
       ),
       rejectUnauthorized: true,

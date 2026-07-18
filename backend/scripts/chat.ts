@@ -1,8 +1,8 @@
 import * as readline from 'readline';
-import { agent } from '@/agent/graph.js';
+import { agent } from '@/features/receptionist/agent/graph.js';
 import { initializeCheckpointer } from '@/platform/database/checkpointer.js';
 import { HumanMessage } from '@langchain/core/messages';
-import { extractTextContent } from '@/agent/formatting.js';
+import { extractTextContent } from '@/features/receptionist/agent/formatting.js';
 import dotenv from 'dotenv';
 
 dotenv.config();

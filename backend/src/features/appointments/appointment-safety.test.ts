@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSlotToken, isExplicitConfirmation, verifySlotToken } from './appointments.service.js';
+import { createSlotToken, isExplicitConfirmation, verifySlotToken } from './appointment-safety.js';
 
 describe('appointment mutation safety', () => {
   it('round-trips a signed slot and rejects tampering', () => {

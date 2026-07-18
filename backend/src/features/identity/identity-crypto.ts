@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { Channel } from '@/features/messaging/channels/types.js';
+import type { Channel } from '@/shared/contracts.js';
 
 const getEncryptionKey = (): Buffer | null => {
   const configured = process.env.IDENTITY_ENCRYPTION_KEY;

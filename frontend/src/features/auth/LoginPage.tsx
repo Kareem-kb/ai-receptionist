@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Separator } from '@/shared/ui/separator';
-import { LanguageSwitcher } from '@/shared/components/LanguageSwitcher';
+import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 
 export default function Login() {
   const { t } = useTranslation();

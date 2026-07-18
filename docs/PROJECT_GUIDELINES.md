@@ -38,6 +38,14 @@ To ensure the MVP is shipped within the 3-week timeline, the following are stric
 - **NO Custom Authentication:** Use Supabase Auth or Clerk if an admin/doctor dashboard is introduced.
 - **NO Unofficial WhatsApp Packages:** All interactions must use standard HTTPS requests sent directly to the official Meta WhatsApp Cloud API.
 
+## Code Organization
+
+- Keep the root workspace split into `backend`, `frontend`, and `e2e`; do not introduce another package layer without multiple package-level consumers.
+- Organize product behavior by feature. Backend receptionist orchestration owns LangChain adapters, while domain services remain independent of LangChain configuration.
+- Dependencies flow from `app` to `features` to `platform`/`shared`. Infrastructure and shared contracts must never import feature modules.
+- Keep tests beside their source. Add a subfolder only for a distinct workflow with several related modules; otherwise prefer a shallow feature folder.
+- Promote code to `shared` only after two real features consume it. Do not use shared folders as a holding area for code with unclear ownership.
+
 ## Execution Phases
 1. **Phase 1 (Local AI & RAG Prototype):** Build the vector ingestion pipeline for medical service documents (`pgvector`) and expose a local Express API (`/api/chat`) to test LangChain document retrieval and AI answering in isolation.
 2. **Phase 2 (WhatsApp Webhook Skeleton):** Integrate the Meta WhatsApp Cloud API to handle the webhook handshake and connect incoming WhatsApp messages directly to our Phase 1 AI logic.

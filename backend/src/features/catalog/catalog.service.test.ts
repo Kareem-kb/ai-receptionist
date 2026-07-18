@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const database = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('@/platform/database/pool.js', () => ({ pool: { query: database.query } }));
 
+import { getCareGuidance } from './care-guidance.service.js';
+import { getDoctorRoutingOptions } from './doctor-routing.service.js';
 import {
-  getCareGuidance,
-  getDoctorRoutingOptions,
   getServiceSalesOptions,
   inferConsultationRank,
   inferDepartmentFromText,
@@ -12,7 +12,7 @@ import {
   selectPriceCandidates,
   type OfferRecord,
   type PriceCandidate,
-} from './catalog.service.js';
+} from './service-resolution.service.js';
 
 const price = (
   id: string,

@@ -1,6 +1,6 @@
 import axios from 'axios';
-import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/types.js';
-import { processChannelMessages } from '../channel-processor.js';
+import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/channel.types.js';
+import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 
 const graphVersion = () => process.env.META_GRAPH_API_VERSION || 'v19.0';
 

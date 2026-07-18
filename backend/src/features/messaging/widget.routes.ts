@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { processChannelMessages } from '@/features/messaging/channel-processor.js';
+import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 import { createWebsiteSessionToken, verifyWebsiteSessionToken } from '@/features/identity/identity-crypto.js';
 
 export const widgetRouter = Router();

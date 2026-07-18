@@ -1,8 +1,8 @@
 import axios from 'axios';
-import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/types.js';
+import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/channel.types.js';
 import { pool } from '@/platform/database/pool.js';
-import { updateMessageDelivery } from '@/features/insights/telemetry.js';
-import { processChannelMessages } from '../channel-processor.js';
+import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
+import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -21,6 +21,57 @@ interface MetaSendResponse {
   messages?: Array<{ id?: string }>;
 }
 
+export type WhatsAppTemplateLanguage = 'en' | 'ar';
+
+export const isWhatsAppAuthenticationConfigured = (language: WhatsAppTemplateLanguage = 'en'): boolean => {
+  if (process.env.WHATSAPP_AUTH_ENABLED !== 'true') return false;
+  const languageCode = language === 'ar'
+    ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
+    : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
+  return Boolean(process.env.WHATSAPP_AUTH_TEMPLATE_NAME?.trim() && languageCode?.trim());
+};
+
+const getAuthenticationTemplateConfig = (language: WhatsAppTemplateLanguage) => {
+  if (!isWhatsAppAuthenticationConfigured(language)) {
+    throw new Error('WhatsApp phone verification is not configured yet.');
+  }
+  const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
+  const languageCode = language === 'ar'
+    ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
+    : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
+  // The configuration guard above narrows these values at runtime.
+  if (!templateName || !languageCode) throw new Error('WhatsApp phone verification is not configured yet.');
+  return { templateName, languageCode };
+};
+
+const getReminderTemplateConfig = (language: WhatsAppTemplateLanguage) => {
+  const templateName = process.env.WHATSAPP_REMINDER_TEMPLATE_NAME;
+  const languageCode = language === 'ar'
+    ? process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR
+    : process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE;
+  if (!templateName || !languageCode) {
+    throw new Error(
+      language === 'ar'
+        ? 'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR are required for Arabic reminders.'
+        : 'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE are required for reminders.',
+    );
+  }
+  return { templateName, languageCode };
+};
+
+const getReviewRequestTemplateConfig = (language: WhatsAppTemplateLanguage) => {
+  const templateName = process.env.WHATSAPP_REVIEW_TEMPLATE_NAME;
+  const languageCode = language === 'ar'
+    ? process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR
+    : process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE;
+  if (!templateName || !languageCode) {
+    throw new Error(
+      'WHATSAPP_REVIEW_TEMPLATE_NAME and the matching template language are required for review requests.',
+    );
+  }
+  return { templateName, languageCode };
+};
+
 export const sendWhatsAppMessage = async (to: string, text: string): Promise<SendTextResult> => {
   const response = await axios.post<MetaSendResponse>(
     getMetaApiUrl(),
@@ -36,12 +87,12 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<Sen
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
 
-export const sendWhatsAppVerificationCode = async (to: string, code: string): Promise<SendTextResult> => {
-  const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
-  const languageCode = process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
-  if (!templateName || !languageCode) {
-    throw new Error('WHATSAPP_AUTH_TEMPLATE_NAME and WHATSAPP_AUTH_TEMPLATE_LANGUAGE are required for verification.');
-  }
+export const sendWhatsAppVerificationCode = async (
+  to: string,
+  code: string,
+  language: WhatsAppTemplateLanguage = 'en',
+): Promise<SendTextResult> => {
+  const { templateName, languageCode } = getAuthenticationTemplateConfig(language);
   const response = await axios.post<MetaSendResponse>(
     getMetaApiUrl(),
     {
@@ -52,7 +103,15 @@ export const sendWhatsAppVerificationCode = async (to: string, code: string): Pr
       template: {
         name: templateName,
         language: { code: languageCode },
-        components: [{ type: 'body', parameters: [{ type: 'text', text: code }] }],
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: code }] },
+          {
+            type: 'button',
+            sub_type: 'url',
+            index: '0',
+            parameters: [{ type: 'text', text: code }],
+          },
+        ],
       },
     },
     { headers: getHeaders(), timeout: 5000 },
@@ -64,14 +123,9 @@ export const sendWhatsAppAppointmentReminder = async (
   to: string,
   doctorName: string,
   appointmentTime: string,
+  language: WhatsAppTemplateLanguage = 'en',
 ): Promise<SendTextResult> => {
-  const templateName = process.env.WHATSAPP_REMINDER_TEMPLATE_NAME;
-  const languageCode = process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE;
-  if (!templateName || !languageCode) {
-    throw new Error(
-      'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE are required for reminders.',
-    );
-  }
+  const { templateName, languageCode } = getReminderTemplateConfig(language);
   const response = await axios.post<MetaSendResponse>(
     getMetaApiUrl(),
     {
@@ -88,6 +142,33 @@ export const sendWhatsAppAppointmentReminder = async (
             { type: 'text', text: doctorName },
             { type: 'text', text: appointmentTime },
           ],
+        }],
+      },
+    },
+    { headers: getHeaders(), timeout: 5000 },
+  );
+  return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+export const sendWhatsAppReviewRequest = async (
+  to: string,
+  patientName: string,
+  language: WhatsAppTemplateLanguage = 'en',
+): Promise<SendTextResult> => {
+  const { templateName, languageCode } = getReviewRequestTemplateConfig(language);
+  const response = await axios.post<MetaSendResponse>(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components: [{
+          type: 'body',
+          parameters: [{ type: 'text', text: patientName }],
         }],
       },
     },

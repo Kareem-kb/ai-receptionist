@@ -5,7 +5,7 @@ vi.mock('@/platform/database/pool.js', () => ({
   pool: { query: database.query, connect: vi.fn() },
 }));
 
-import { checkAvailability } from './appointments.service.js';
+import { checkAvailability } from './availability.service.js';
 
 beforeEach(() => database.query.mockReset());
 

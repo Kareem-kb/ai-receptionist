@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/shared/lib/supabase';
 import LoginPage from '@/features/auth/LoginPage';
-import DashboardLayout from './layouts/dashboard/DashboardLayout';
+import DashboardLayout from '@/features/dashboard/DashboardLayout';
 import ChatWidgetPage from '@/features/chat-widget/ChatWidgetPage';
 
 function App() {

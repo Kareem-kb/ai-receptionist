@@ -121,7 +121,7 @@ These commands perform the complete current bootstrap:
 
 The reset script must finish with `Database reset, doctors, and outpatient catalog seeded successfully.` The ingestion script must finish with `Ingestion complete.` If either message is missing, treat setup as failed and inspect the preceding error.
 
-This repository does not yet contain a complete Supabase CLI migration history or `supabase/config.toml`; the older base schema still lives in `backend/database/bootstrap/`. Therefore, `supabase start`, `supabase db reset`, and `supabase db push` are not currently substitutes for the project reset command. For an existing staging or production database, never run the reset command. Back up the database and apply reviewed forward migrations through the deployment process instead.
+This repository does not yet contain a complete Supabase CLI migration history or `supabase/config.toml`; the older base schema still lives in `backend/supabase/bootstrap/`. Therefore, `supabase start`, `supabase db reset`, and `supabase db push` are not currently substitutes for the project reset command. For an existing staging or production database, never run the reset command. Back up the database and apply reviewed forward migrations through the deployment process instead.
 
 ### 5. Create a dashboard user
 
@@ -169,7 +169,19 @@ Configure the HTTPS tunnel URL in Meta with these callbacks:
 - Instagram: `/webhooks/instagram`
 - Legacy WhatsApp compatibility: `/webhook`
 
-Fill the matching Meta tokens, app secrets, page or phone identifiers, and verify tokens in `backend/.env`. Webhook POST requests are rejected unless their Meta signature matches the configured app secret. Configure the approved WhatsApp authentication and reminder templates before testing phone verification or reminders.
+Fill the matching Meta tokens, app secrets, page or phone identifiers, and verify tokens in `backend/.env`. Webhook POST requests are rejected unless their Meta signature matches the configured app secret. Appointment reminders require their approved utility templates. WhatsApp phone verification is optional: leave `WHATSAPP_AUTH_ENABLED=false` until the authentication template is approved. While disabled, the AI returns a safe unavailable message instead of attempting delivery. Set the flag to `true` only after configuring the approved authentication template name and language.
+
+Completed visits can also receive an approved WhatsApp review-request template. In WhatsApp Manager, create English and Arabic versions of one utility template with a single body variable for the patient name. Keep the review link fixed in the approved template body. Suggested bodies are:
+
+```text
+Hello {{1}}, thank you for visiting us. We would appreciate your feedback:
+https://g.page/r/Cf5mZFGUt07oEBM/review
+
+مرحبًا أستاذ/ة {{1}}، سعدنا بخدمتك اليوم، ويسعدنا معرفة رأيك في تجربتك معنا.
+الرابط: https://g.page/r/Cf5mZFGUt07oEBM/review
+```
+
+After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in `Asia/Riyadh`; failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
 
 ### 8. Run quality checks
 
@@ -250,10 +262,10 @@ We use GitHub Actions to enforce code quality and stability on every pull reques
 
 ## 🗂️ Repository Architecture
 
-- `frontend/src/features/` owns user-facing behavior, API access, types, and feature-only UI. `frontend/src/shared/` contains framework primitives used across features.
-- `backend/src/features/` owns product modules; `backend/src/platform/` contains database, authentication, time, and cross-feature contracts; `backend/src/app/` composes the service.
-- Operational entry points live in `backend/scripts/`, legacy clean-database SQL in `backend/database/bootstrap/`, and future forward migrations in `backend/supabase/migrations/`.
-- Platform/shared code must not import product features. Tests stay beside the code they verify.
+- `frontend/src/features/` owns user-facing behavior, API access, types, and feature-only UI. Authenticated screens are grouped under `features/dashboard/`; `frontend/src/shared/` is reserved for primitives used across features.
+- `backend/src/features/` owns product modules, including receptionist orchestration and its tool adapters. `backend/src/platform/` contains infrastructure, `backend/src/shared/` contains stable cross-feature contracts, and `backend/src/app/` composes routes and jobs.
+- Operational entry points live in `backend/scripts/`, legacy clean-database SQL in `backend/supabase/bootstrap/`, and forward migrations in `backend/supabase/migrations/`.
+- Dependencies flow `app → features → platform/shared`; platform and shared code must not import product features. Tests stay beside the code they verify, and code moves to shared only after it has at least two real consumers.
 
 ## 📖 Project Guidelines
 For strict architectural constraints, MVP goals, and the execution roadmap, see [docs/PROJECT_GUIDELINES.md](docs/PROJECT_GUIDELINES.md).

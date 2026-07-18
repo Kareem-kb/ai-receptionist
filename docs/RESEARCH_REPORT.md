@@ -66,7 +66,7 @@ Staff can authenticate through Supabase Auth and view a read-only dashboard with
 | Background work | In-process `node-cron` reminders; PostgreSQL webhook deduplication |
 | Delivery quality | Vitest unit/component tests, Playwright configuration, GitHub Actions, Dockerfile |
 
-Repository evidence: [README.md](../README.md), [PROJECT_GUIDELINES.md](PROJECT_GUIDELINES.md), [backend/src/index.ts](../backend/src/index.ts), [backend agent graph](../backend/src/agent/graph.ts), [frontend dashboard layout](../frontend/src/app/layouts/dashboard/DashboardLayout.tsx).
+Repository evidence: [README.md](../README.md), [PROJECT_GUIDELINES.md](PROJECT_GUIDELINES.md), [backend/src/index.ts](../backend/src/index.ts), [backend receptionist graph](../backend/src/features/receptionist/agent/graph.ts), [frontend dashboard layout](../frontend/src/features/dashboard/DashboardLayout.tsx).
 
 ### 2.3 What is demonstrably implemented versus planned
 

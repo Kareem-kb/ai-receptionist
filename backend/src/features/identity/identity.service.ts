@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '@/platform/database/pool.js';
-import type { Channel } from '@/features/messaging/channels/types.js';
+import type { Channel } from '@/shared/contracts.js';
 import {
   decryptExternalId,
   encryptExternalId,

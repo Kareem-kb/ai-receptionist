@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '@/platform/auth/auth.middleware.js';
 import { appointmentDashboardRouter } from '@/features/appointments/appointments.routes.js';
 import { insightsDashboardRouter } from '@/features/insights/insights.routes.js';
-import { catalogDashboardRouter } from '@/features/catalog/catalog.routes.js';
+import { catalogDashboardRouter } from '@/features/catalog/admin/catalog.routes.js';
 
 export const dashboardRouter = Router();
 
