@@ -1,0 +1,116 @@
+const baseRequiredVariables = [
+  'NODE_ENV',
+  'OPENAI_API_KEY',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_DATABASE_KEY',
+  'CALENDAR_SIGNING_SECRET',
+  'IDENTITY_ENCRYPTION_KEY',
+  'IDENTITY_HMAC_SECRET',
+  'OTP_HMAC_SECRET',
+  'WEBSITE_CHAT_SIGNING_SECRET',
+] as const;
+
+const productionRequiredVariables = [
+  'BASE_URL',
+  'APPOINTMENT_ACTION_SECRET',
+  'WEBSITE_CHAT_ALLOWED_ORIGINS',
+  'WHATSAPP_ACCESS_TOKEN',
+  'WHATSAPP_APP_SECRET',
+  'WHATSAPP_PHONE_NUMBER_ID',
+  'WHATSAPP_VERIFY_TOKEN',
+  'WHATSAPP_REMINDER_TEMPLATE_NAME',
+  'WHATSAPP_REMINDER_TEMPLATE_LANGUAGE',
+  'WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR',
+  'WHATSAPP_REVIEW_TEMPLATE_NAME',
+  'WHATSAPP_REVIEW_TEMPLATE_LANGUAGE',
+  'WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR',
+] as const;
+
+const strongSecretVariables = [
+  'CALENDAR_SIGNING_SECRET',
+  'APPOINTMENT_ACTION_SECRET',
+  'IDENTITY_HMAC_SECRET',
+  'OTP_HMAC_SECRET',
+  'WEBSITE_CHAT_SIGNING_SECRET',
+] as const;
+
+const isConfigured = (value: string | undefined): value is string => Boolean(value?.trim());
+
+const isValidUrl = (value: string): boolean => {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const hasValidEncryptionKey = (value: string): boolean => {
+  if (/^[a-f\d]{64}$/i.test(value)) return true;
+  try {
+    return Buffer.from(value, 'base64').length === 32;
+  } catch {
+    return false;
+  }
+};
+
+export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void => {
+  const issues: string[] = [];
+  const requiredVariables = env.NODE_ENV === 'production'
+    ? [...baseRequiredVariables, ...productionRequiredVariables]
+    : baseRequiredVariables;
+
+  for (const name of requiredVariables) {
+    if (!isConfigured(env[name])) issues.push(`${name} is required.`);
+  }
+
+  if (isConfigured(env.NODE_ENV) && !['development', 'test', 'production'].includes(env.NODE_ENV)) {
+    issues.push('NODE_ENV must be development, test, or production.');
+  }
+  if (isConfigured(env.SUPABASE_URL) && !isValidUrl(env.SUPABASE_URL)) {
+    issues.push('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
+  }
+  if (isConfigured(env.SUPABASE_DATABASE_KEY)
+    && !/^postgres(?:ql)?:\/\//i.test(env.SUPABASE_DATABASE_KEY)) {
+    issues.push('SUPABASE_DATABASE_KEY must be a PostgreSQL connection string.');
+  }
+  if (isConfigured(env.BASE_URL) && !isValidUrl(env.BASE_URL)) {
+    issues.push('BASE_URL must be a valid HTTP or HTTPS URL.');
+  }
+  if (isConfigured(env.WEBSITE_CHAT_ALLOWED_ORIGINS)) {
+    const origins = env.WEBSITE_CHAT_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean);
+    if (!origins.length || origins.some((origin) => !isValidUrl(origin))) {
+      issues.push('WEBSITE_CHAT_ALLOWED_ORIGINS must contain valid comma-separated HTTP or HTTPS URLs.');
+    }
+  }
+  if (isConfigured(env.IDENTITY_ENCRYPTION_KEY) && !hasValidEncryptionKey(env.IDENTITY_ENCRYPTION_KEY)) {
+    issues.push('IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value or 64 hexadecimal characters.');
+  }
+  for (const name of strongSecretVariables) {
+    if (isConfigured(env[name]) && env[name].length < 32) {
+      issues.push(`${name} must contain at least 32 characters.`);
+    }
+  }
+  if (isConfigured(env.DB_POOL_MAX)
+    && (!/^\d+$/.test(env.DB_POOL_MAX) || Number(env.DB_POOL_MAX) < 1)) {
+    issues.push('DB_POOL_MAX must be a positive integer.');
+  }
+  if (isConfigured(env.RECEPTIONIST_V2_ENABLED)
+    && !['true', 'false'].includes(env.RECEPTIONIST_V2_ENABLED)) {
+    issues.push('RECEPTIONIST_V2_ENABLED must be true or false.');
+  }
+  if (isConfigured(env.WHATSAPP_AUTH_ENABLED)
+    && !['true', 'false'].includes(env.WHATSAPP_AUTH_ENABLED)) {
+    issues.push('WHATSAPP_AUTH_ENABLED must be true or false.');
+  }
+  if (env.WHATSAPP_AUTH_ENABLED === 'true') {
+    for (const name of ['WHATSAPP_AUTH_TEMPLATE_NAME', 'WHATSAPP_AUTH_TEMPLATE_LANGUAGE'] as const) {
+      if (!isConfigured(env[name])) issues.push(`${name} is required when WHATSAPP_AUTH_ENABLED is true.`);
+    }
+  }
+
+  if (issues.length) {
+    throw new Error(`Invalid environment configuration:\n- ${issues.join('\n- ')}`);
+  }
+};

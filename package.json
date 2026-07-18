@@ -1,0 +1,13 @@
+{
+  "name": "@ai-mind/workspace",
+  "private": true,
+  "packageManager": "pnpm@10.30.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ai-mind/backend --filter @ai-mind/frontend run dev",
+    "build": "pnpm --filter @ai-mind/backend build && pnpm --filter @ai-mind/frontend build",
+    "lint": "pnpm --filter @ai-mind/backend lint && pnpm --filter @ai-mind/frontend lint",
+    "test": "pnpm --filter @ai-mind/backend test && pnpm --filter @ai-mind/frontend test",
+    "test:e2e": "pnpm --filter @ai-mind/e2e test"
+  }
+}

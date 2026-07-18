@@ -23,34 +23,23 @@ jobs:
       with:
         version: 10
 
-    - name: Install Backend Dependencies
-      working-directory: ./backend
-      run: pnpm install --frozen-lockfile
-
-    - name: Install Frontend Dependencies
-      working-directory: ./frontend
+    - name: Install Workspace Dependencies
       run: pnpm install --frozen-lockfile
 
     - name: Backend Build
-      working-directory: ./backend
-      run: pnpm build
+      run: pnpm --filter @ai-mind/backend build
 
     - name: Backend Lint
-      working-directory: ./backend
-      run: pnpm lint
+      run: pnpm --filter @ai-mind/backend lint
 
     - name: Backend Tests
-      working-directory: ./backend
-      run: pnpm test
+      run: pnpm --filter @ai-mind/backend test
 
     - name: Frontend Build
-      working-directory: ./frontend
-      run: pnpm build
+      run: pnpm --filter @ai-mind/frontend build
 
     - name: Frontend Lint
-      working-directory: ./frontend
-      run: pnpm lint
+      run: pnpm --filter @ai-mind/frontend lint
 
     - name: Frontend Tests
-      working-directory: ./frontend
-      run: pnpm test
+      run: pnpm --filter @ai-mind/frontend test

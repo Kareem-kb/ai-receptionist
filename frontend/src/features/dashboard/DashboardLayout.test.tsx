@@ -1,0 +1,69 @@
+import '@testing-library/jest-dom';
+import { act, render } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import DashboardLayout from './DashboardLayout';
+
+vi.mock('./DashboardSidebar', () => ({ default: () => null }));
+vi.mock('@/shared/ui/sidebar', () => ({
+  SidebarProvider: ({ children }: { children: ReactNode }) => children,
+  SidebarInset: ({ children }: { children: ReactNode }) => children,
+  SidebarTrigger: () => null,
+}));
+vi.mock('@/shared/ui/separator', () => ({ Separator: () => null }));
+vi.mock('@/i18n/LanguageSwitcher', () => ({ LanguageSwitcher: () => null }));
+vi.mock('@/features/dashboard/overview/OverviewView', () => ({ default: () => <div>Overview</div> }));
+vi.mock('@/features/dashboard/appointments/CalendarView', () => ({ default: () => <div>Calendar</div> }));
+vi.mock('@/features/dashboard/insights/InsightsView', () => ({ default: () => <div>Insights</div> }));
+vi.mock('@/features/dashboard/catalog/CatalogView', () => ({ default: () => <div>Catalog</div> }));
+
+const session = { access_token: 'test-access-token' } as Session;
+const responseFor = (url: string) => {
+  if (url.includes('/overview')) return { kpis: {}, recentAppointments: [], doctorStats: [] };
+  if (url.includes('/calendar')) return { appointments: [], doctors: [] };
+  if (url.includes('/catalog')) return { access: {}, summary: {}, services: [], offers: [], doctorProfiles: [], careGuidance: [], recentChanges: [] };
+  return { range: {}, ai: {}, funnel: {}, cost: {}, appointments: {}, daily_activity: [], channel_breakdown: [], intent_breakdown: [], tool_breakdown: [], department_activity: [], health: {} };
+};
+
+describe('Dashboard request scheduling', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => ({
+      ok: true,
+      json: async () => responseFor(String(input)),
+    })));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['/dashboard', '/api/dashboard/overview'],
+    ['/dashboard/calendar', '/api/dashboard/calendar'],
+    ['/dashboard/insights', '/api/dashboard/insights?'],
+    ['/dashboard/catalog', '/api/dashboard/catalog'],
+  ])('fetches only %s and refreshes after 30 seconds', async (path, endpoint) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/dashboard/*" element={<DashboardLayout session={session} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining(endpoint), expect.any(Object));
+
+    await act(async () => vi.advanceTimersByTime(29_999));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

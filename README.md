@@ -6,7 +6,8 @@ This project serves as a digital front desk, bypassing rigid forms and long phon
 
 ## ✨ Features
 - **Conversational Booking:** Patients interact via natural language to find doctors and book slots.
-- **RAG-Powered Q&A:** Retrieves clinic and medical service information from a PostgreSQL vector database (pgvector) to answer patient questions.
+- **RAG-Powered Q&A:** Retrieves explanatory clinic policies and location information from PostgreSQL/pgvector. Structured Supabase catalog tables—not RAG—are authoritative for prices and offers.
+- **Structured Sales & Care:** Quotes approved outpatient prices exactly, separates inclusions and add-ons, applies eligible offers, routes symptoms to structured doctor expertise, and gates medical comfort guidance behind clinician approval.
 - **Automated Availability:** Uses LangChain tool-calling to read/write real-time doctor availability in Supabase.
 - **Webhook Integration:** Securely receives and processes incoming messages via Meta's WhatsApp Cloud API.
 - **Multi-channel Identity:** Links Instagram and website users to a verified WhatsApp identity before protected appointment actions.
@@ -17,65 +18,225 @@ This project serves as a digital front desk, bypassing rigid forms and long phon
 - **Language:** TypeScript
 - **Runtime:** Node.js (Express.js)
 - **AI Orchestration:** LangChain (`@langchain/core`, `@langchain/openai`)
-- **LLM:** OpenAI `gpt-4o-mini`
+- **LLM:** OpenAI `gpt-5.4-mini` for tool selection and patient responses
 - **Database:** Supabase (PostgreSQL + `pgvector`)
 - **Package Manager:** `pnpm`
+
+## Current System State
+
+The receptionist now uses one AI provider and one model. OpenAI `gpt-5.4-mini`, configured with low reasoning and low verbosity, selects tools and writes the patient response. The former Gemini responder, second model call, internal response-plan draft, and Google AI credential have been removed.
+
+The active graph is intentionally small: agent → tools when needed → agent → deterministic sanitizer → patient. Structured server tools still enforce emergency screening, service and doctor resolution, identity verification, slot validation, appointment ownership, explicit confirmation, and booking mutations. These safeguards remain outside the prompt so the model cannot bypass them.
+
+Patient responses use the dominant conversation language, including formal Hijazi Arabic and English. The prompt and final sanitizer prevent repeated greetings, star characters, Markdown formatting, internal IDs, authorization tokens, and raw timestamps. Availability is shown for a requested date; the system searches for the earliest slot only when the patient explicitly asks for the earliest or soonest appointment.
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-1. **Node.js** (v20+ recommended)
+
+1. **Node.js** (v22+)
 2. **pnpm** (`corepack enable`)
-3. **Docker** (if running via container)
-4. A **Meta Developer Account** with a WhatsApp Cloud API App setup.
-5. A **Supabase** project and an **OpenAI** API key.
+3. A hosted **Supabase** project.
+4. An **OpenAI API key** with access to `gpt-5.4-mini` and `text-embedding-3-large`.
+5. **Docker** only when building the backend container or, in the future, running a local Supabase stack.
+6. A **Meta Developer Account** only when enabling WhatsApp or Instagram.
 
-### Installation
+### 1. Install the workspace
 
-1. **Navigate to the project folder**:
-   ```bash
-   cd whatsapp-ai-clinic-scheduler
-   ```
+From the repository checkout:
 
-2. **Install dependencies**:
-   ```bash
-   pnpm install
-   ```
-
-3. **Configure Environment Variables**:
-   Copy the example environment file and fill in your actual API keys.
-   ```bash
-   cp .env.example .env
-   ```
-
-### Running Locally
-
-To run the server in development mode (with hot-reloading):
 ```bash
-pnpm run dev
+cd ai-mind
+corepack enable
+pnpm install --frozen-lockfile
 ```
 
-*Note: To test WhatsApp webhooks locally, you will need to expose your local server to the internet using Ngrok. You can run Ngrok with your static domain so the webhook URL remains the same:*
+### 2. Create and connect Supabase
+
+Create a project in the [Supabase Dashboard](https://supabase.com/dashboard). In the project, use **Connect** to copy a direct Postgres connection string or a session-pooler connection string. Session mode is the appropriate fallback when the development machine cannot reach the direct IPv6 endpoint. Do not use the transaction-pooler connection for this long-running Node.js backend.
+
+Also copy the project URL and publishable key. The existing environment-variable names retain `ANON_KEY` for compatibility; they can contain the project's publishable key or its legacy anon key. Never put a secret key or `service_role` key in the frontend environment.
+
+### 3. Configure the environment
+
+Create local environment files:
+
 ```bash
-ngrok http --url=phillis-sanded-patsy.ngrok-free.dev 3000
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
-*Your WhatsApp callback URL is `/webhooks/whatsapp` (the legacy `/webhook` path remains supported), Instagram uses `/webhooks/instagram`, and the public widget is available at `/chat`.*
+
+For local development, set at least these values in `backend/.env`:
+
+```bash
+NODE_ENV=development
+PORT=3000
+BASE_URL=http://localhost:3000
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY
+SUPABASE_DATABASE_KEY=YOUR_FULL_POSTGRES_CONNECTION_STRING
+OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+WEBSITE_CHAT_ALLOWED_ORIGINS=http://localhost:5173
+RECEPTIONIST_V2_ENABLED=false
+CATALOG_IMPORTED_BY=local-setup
+```
+
+Generate separate secrets locally. Do not reuse one output for multiple settings:
+
+```bash
+printf 'IDENTITY_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)"
+printf 'IDENTITY_HMAC_SECRET=%s\n' "$(openssl rand -hex 32)"
+printf 'OTP_HMAC_SECRET=%s\n' "$(openssl rand -hex 32)"
+printf 'WEBSITE_CHAT_SIGNING_SECRET=%s\n' "$(openssl rand -hex 32)"
+printf 'CALENDAR_SIGNING_SECRET=%s\n' "$(openssl rand -hex 32)"
+printf 'APPOINTMENT_ACTION_SECRET=%s\n' "$(openssl rand -hex 32)"
+```
+
+Copy each generated assignment into `backend/.env`. Then set the public frontend values in `frontend/.env`:
+
+```bash
+VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY
+```
+
+`backend/.env.example` remains the complete reference for optional LangSmith, WhatsApp, Instagram, reminder-template, pricing, and production settings.
+
+### 4. Build a new database and load starter data
+
+Warning: the reset command drops or truncates application data. Run it only against a brand-new Supabase project or a disposable local/test database. Confirm that `SUPABASE_DATABASE_KEY` does not point to an existing staging or production database.
+
+From the repository root:
+
+```bash
+pnpm --filter @ai-mind/backend catalog:validate
+pnpm --filter @ai-mind/backend reset
+pnpm --filter @ai-mind/backend ingest
+```
+
+These commands perform the complete current bootstrap:
+
+- `catalog:validate` checks the temporary TSV catalog before any database write.
+- `reset` creates the base schema, applies the appointment, security, analytics, and catalog SQL, seeds doctors, and imports the outpatient catalog.
+- `ingest` embeds the explanatory Markdown knowledge into `clinic_documents` using `text-embedding-3-large`.
+
+The reset script must finish with `Database reset, doctors, and outpatient catalog seeded successfully.` The ingestion script must finish with `Ingestion complete.` If either message is missing, treat setup as failed and inspect the preceding error.
+
+This repository does not yet contain a complete Supabase CLI migration history or `supabase/config.toml`; the older base schema still lives in `backend/supabase/bootstrap/`. Therefore, `supabase start`, `supabase db reset`, and `supabase db push` are not currently substitutes for the project reset command. For an existing staging or production database, never run the reset command. Back up the database and apply reviewed forward migrations through the deployment process instead.
+
+### 5. Create a dashboard user
+
+Create the user under **Supabase Dashboard → Authentication → Users**. Then run the following in the Supabase SQL Editor, replacing the email address:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+  || '{"role":"admin"}'::jsonb
+where email = 'admin@example.com';
+```
+
+Supported dashboard roles are `admin`, `staff`, and `clinician`. Authorization belongs in `app_metadata`/`raw_app_meta_data`, not user-editable `user_metadata`. To allow an admin to perform delegated clinical approvals, add `"clinical_approver": true` to that user's app metadata only after the clinic grants that responsibility.
+
+### 6. Run and verify the project
+
+Start the backend and frontend together:
+
+```bash
+pnpm dev
+```
+
+The frontend is available at `http://localhost:5173`, the backend at `http://localhost:3000`, the dashboard at `http://localhost:5173/dashboard`, and the website chat at `http://localhost:5173/chat`.
+
+In a second terminal, verify the backend and test the receptionist directly:
+
+```bash
+curl http://localhost:3000/
+pnpm --filter @ai-mind/backend chat
+```
+
+The health request should return a JSON response with `"status":"ok"`. Exit the terminal receptionist with `exit` or `quit`.
+
+### 7. Enable external messaging channels when needed
+
+WhatsApp and Instagram are optional for local dashboard and terminal testing. To receive Meta webhooks locally, expose port 3000 with a trusted tunnel such as ngrok:
+
+```bash
+ngrok http 3000
+```
+
+Configure the HTTPS tunnel URL in Meta with these callbacks:
+
+- WhatsApp: `/webhooks/whatsapp`
+- Instagram: `/webhooks/instagram`
+- Legacy WhatsApp compatibility: `/webhook`
+
+Fill the matching Meta tokens, app secrets, page or phone identifiers, and verify tokens in `backend/.env`. Webhook POST requests are rejected unless their Meta signature matches the configured app secret. Appointment reminders require their approved utility templates. WhatsApp phone verification is optional: leave `WHATSAPP_AUTH_ENABLED=false` until the authentication template is approved. While disabled, the AI returns a safe unavailable message instead of attempting delivery. Set the flag to `true` only after configuring the approved authentication template name and language.
+
+Completed visits can also receive an approved WhatsApp review-request template. In WhatsApp Manager, create English and Arabic versions of one utility template with a single body variable for the patient name. Keep the review link fixed in the approved template body. Suggested bodies are:
+
+```text
+Hello {{1}}, thank you for visiting us. We would appreciate your feedback:
+https://g.page/r/Cf5mZFGUt07oEBM/review
+
+مرحبًا أستاذ/ة {{1}}، سعدنا بخدمتك اليوم، ويسعدنا معرفة رأيك في تجربتك معنا.
+الرابط: https://g.page/r/Cf5mZFGUt07oEBM/review
+```
+
+After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in `Asia/Riyadh`; failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
+
+### 8. Run quality checks
+
+```bash
+pnpm build
+pnpm lint
+pnpm test
+pnpm --filter @ai-mind/e2e exec playwright install
+pnpm test:e2e
+```
+
+The E2E suite requires working backend and frontend environment files plus a valid Supabase test user. Use a disposable test database; do not point destructive or E2E workflows at production.
 
 ### Multi-channel configuration
 
 Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. The website widget also requires a signing secret and an explicit comma-separated origin allowlist. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
 
-Database changes are forward-only in `backend/src/db/009_multichannel_analytics.sql` and `010_multichannel_fk_indexes.sql`. After setting identity secrets, run `pnpm backfill:customers` to link legacy appointments. Run `pnpm ingest` to populate the knowledge base. Detailed telemetry is kept for 90 days, daily rollups for 13 months, and LangGraph checkpoints for 24 hours.
+Database changes are forward-only and live under `backend/supabase/migrations/`. Supabase is the operational source of truth for services, prices, offers, packages, doctor profiles, care guidance, schedules, customers, and appointments. After setting identity secrets, run `pnpm --filter @ai-mind/backend backfill:customers` to link legacy appointments. Run `pnpm --filter @ai-mind/backend ingest` to populate explanatory knowledge, but do not use RAG for prices, provider eligibility, live availability, or clinic operations.
+
+### Database authority and temporary seed data
+
+Seed data is starter data used to create a usable database in a new, local, or test environment. It is not a second production database and it is not read by the receptionist during normal conversations.
+
+The TSV files and review workbook under `backend/catalog/` are currently temporary bootstrap assets. They are still used for:
+
+- validating the original catalog snapshot;
+- importing that snapshot into a new or empty database;
+- rebuilding local and test databases; and
+- providing a reproducible fixture while the reset and catalog tests are being migrated.
+
+Supabase is authoritative after the initial import. Routine production changes must be made through the authorized catalog dashboard and stored in Supabase. Do not edit the TSV files as a parallel catalog, and do not rerun an old snapshot against production: the importer treats a bundle as a complete snapshot and may retire records that are absent from it.
+
+The TSV files will no longer be needed after all of the following are complete:
+
+- local and test resets use isolated database fixtures or a sanitized SQL seed;
+- catalog validation tests create their own fixtures;
+- new environments can bootstrap from the maintained database migration and seed process; and
+- Supabase backups or approved exports cover disaster recovery.
+
+At that point, remove the TSV/XLSX bundle, its loader and importer, the `catalog:validate` and `catalog:import` scripts, and their dedicated tests. Until those replacements exist, deleting the files would break database reset, initial catalog import, and catalog validation tests.
+
+Keep `RECEPTIONIST_V2_ENABLED=false` until clinic administration approves prices and offers, a clinician approves any care-guidance cards, and bilingual evaluations pass. Only clinician-approved guidance may augment the conservative built-in emergency screen. After bootstrap, manage catalog records in the dashboard rather than maintaining the TSV snapshot.
+
+Authorized users can maintain the imported data at `/dashboard/catalog`. Admins manage services, immutable price versions, offers, package components, and doctor-routing profiles. Clinicians can review the same catalog and approve or retire care-guidance cards; an admin receives that clinical action only when `app_metadata.clinical_approver` is explicitly `true`. Every dashboard mutation is validated transactionally and recorded in append-only audit history.
 
 ### Building for Production (Docker)
 
-To build and run the application inside a Docker container:
+The current Dockerfile packages the backend only. Build and run it from the repository root:
+
 ```bash
 # Build the image
-docker build -t whatsapp-clinic-bot .
+docker build -f backend/Dockerfile -t ai-mind-backend .
 
 # Run the container
-docker run -p 3000:3000 --env-file .env whatsapp-clinic-bot
+docker run -p 3000:3000 --env-file backend/.env ai-mind-backend
 ```
 
 ## 🧪 Testing Architecture
@@ -84,20 +245,27 @@ We follow the **Testing Pyramid** industry standard to ensure high-quality, main
 
 ### 1. Unit & Integration Testing (Vitest)
 We use `vitest` for extremely fast, isolated testing of our code logic.
-- **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment to safely mock database connections and test complex backend logic (like session expiration rules). Run with `cd backend && pnpm test`.
-- **Frontend:** Integrated directly into `frontend/vite.config.ts`. We use the `jsdom` environment alongside `@testing-library/react` to render and test UI components (like the Sidebar layout) without needing a real browser. Run with `cd frontend && pnpm test`.
+- **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment. Run with `pnpm --filter @ai-mind/backend test`.
+- **Frontend:** Integrated through `frontend/vite.config.ts` with jsdom and Testing Library. Run with `pnpm --filter @ai-mind/frontend test`.
 
 ### 2. End-to-End (E2E) Testing (Playwright)
 We use Playwright to simulate real user behavior inside actual browser engines (Chromium, Firefox, WebKit).
 - **Location:** The `e2e/` folder contains our overarching tests.
 - **Authentication:** We use a global setup fixture (`auth.setup.ts`) to securely log into Supabase before the tests run, storing the session in `playwright-.auth/user.json`.
 - **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites. 
-- **Execution:** Run `cd e2e && pnpm test` for headless CI execution, or `pnpm run test:ui` for the visual trace viewer.
+- **Execution:** Run `pnpm test:e2e` for headless execution, or `pnpm --filter @ai-mind/e2e test:ui` for the trace viewer.
 
 ### 3. Continuous Integration (CI)
 We use GitHub Actions to enforce code quality and stability on every pull request and push to the main branch.
 - **Core CI:** The `.github/workflows/ci.yml` pipeline runs the backend and frontend builds, lints the codebase (ignoring generated artifacts), and executes all Vitest unit suites.
 - **Playwright CI:** The `.github/workflows/playwright.yml` pipeline sets up the environment, installs browser binaries, and executes the full E2E dashboard suite against the local servers.
 
+## 🗂️ Repository Architecture
+
+- `frontend/src/features/` owns user-facing behavior, API access, types, and feature-only UI. Authenticated screens are grouped under `features/dashboard/`; `frontend/src/shared/` is reserved for primitives used across features.
+- `backend/src/features/` owns product modules, including receptionist orchestration and its tool adapters. `backend/src/platform/` contains infrastructure, `backend/src/shared/` contains stable cross-feature contracts, and `backend/src/app/` composes routes and jobs.
+- Operational entry points live in `backend/scripts/`, legacy clean-database SQL in `backend/supabase/bootstrap/`, and forward migrations in `backend/supabase/migrations/`.
+- Dependencies flow `app → features → platform/shared`; platform and shared code must not import product features. Tests stay beside the code they verify, and code moves to shared only after it has at least two real consumers.
+
 ## 📖 Project Guidelines
-For strict architectural constraints, MVP goals, and our execution phase roadmap, please refer to the [PROJECT_GUIDELINES.md](PROJECT_GUIDELINES.md) file.
+For strict architectural constraints, MVP goals, and the execution roadmap, see [docs/PROJECT_GUIDELINES.md](docs/PROJECT_GUIDELINES.md).

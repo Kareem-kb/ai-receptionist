@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { validateEnvironment } from './environment.js';
+
+const secret = 'a'.repeat(32);
+const baseEnvironment = (): NodeJS.ProcessEnv => ({
+  NODE_ENV: 'development',
+  OPENAI_API_KEY: 'openai-test-key',
+  SUPABASE_URL: 'https://example.supabase.co',
+  SUPABASE_ANON_KEY: 'supabase-anon-key',
+  SUPABASE_DATABASE_KEY: 'postgresql://postgres:password@example.supabase.co:5432/postgres',
+  CALENDAR_SIGNING_SECRET: secret,
+  IDENTITY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  IDENTITY_HMAC_SECRET: secret,
+  OTP_HMAC_SECRET: secret,
+  WEBSITE_CHAT_SIGNING_SECRET: secret,
+});
+
+const productionEnvironment = (): NodeJS.ProcessEnv => ({
+  ...baseEnvironment(),
+  NODE_ENV: 'production',
+  BASE_URL: 'https://example.com',
+  APPOINTMENT_ACTION_SECRET: secret,
+  WEBSITE_CHAT_ALLOWED_ORIGINS: 'https://example.com',
+  WHATSAPP_ACCESS_TOKEN: 'whatsapp-access-token',
+  WHATSAPP_APP_SECRET: secret,
+  WHATSAPP_PHONE_NUMBER_ID: 'phone-number-id',
+  WHATSAPP_VERIFY_TOKEN: 'verify-token',
+  WHATSAPP_AUTH_ENABLED: 'false',
+  WHATSAPP_REMINDER_TEMPLATE_NAME: 'appointment_reminder',
+  WHATSAPP_REMINDER_TEMPLATE_LANGUAGE: 'en_US',
+  WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR: 'ar',
+  WHATSAPP_REVIEW_TEMPLATE_NAME: 'appointment_review_request',
+  WHATSAPP_REVIEW_TEMPLATE_LANGUAGE: 'en_US',
+  WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR: 'ar',
+});
+
+describe('startup environment validation', () => {
+  it('accepts a complete development environment', () => {
+    expect(() => validateEnvironment(baseEnvironment())).not.toThrow();
+  });
+
+  it('reports missing core variables without exposing configured values', () => {
+    const env = baseEnvironment();
+    delete env.OPENAI_API_KEY;
+    delete env.SUPABASE_DATABASE_KEY;
+
+    expect(() => validateEnvironment(env)).toThrow(
+      'OPENAI_API_KEY is required.\n- SUPABASE_DATABASE_KEY is required.',
+    );
+  });
+
+  it('requires channel and action configuration in production', () => {
+    const env = { ...baseEnvironment(), NODE_ENV: 'production' };
+
+    expect(() => validateEnvironment(env)).toThrow('APPOINTMENT_ACTION_SECRET is required.');
+    expect(() => validateEnvironment(env)).toThrow('WHATSAPP_APP_SECRET is required.');
+  });
+
+  it('allows production to run with WhatsApp authentication disabled', () => {
+    expect(() => validateEnvironment(productionEnvironment())).not.toThrow();
+  });
+
+  it('requires the authentication template only when the feature is enabled', () => {
+    const env = { ...productionEnvironment(), WHATSAPP_AUTH_ENABLED: 'true' };
+
+    expect(() => validateEnvironment(env)).toThrow(
+      'WHATSAPP_AUTH_TEMPLATE_NAME is required when WHATSAPP_AUTH_ENABLED is true.',
+    );
+    expect(() => validateEnvironment(env)).toThrow(
+      'WHATSAPP_AUTH_TEMPLATE_LANGUAGE is required when WHATSAPP_AUTH_ENABLED is true.',
+    );
+  });
+
+  it('rejects malformed encryption keys, URLs, and pool sizes', () => {
+    const env = {
+      ...baseEnvironment(),
+      SUPABASE_URL: 'not-a-url',
+      IDENTITY_ENCRYPTION_KEY: 'too-short',
+      DB_POOL_MAX: '0',
+    };
+
+    expect(() => validateEnvironment(env)).toThrow('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
+    expect(() => validateEnvironment(env)).toThrow('IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value');
+    expect(() => validateEnvironment(env)).toThrow('DB_POOL_MAX must be a positive integer.');
+  });
+});

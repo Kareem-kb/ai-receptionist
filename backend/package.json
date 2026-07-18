@@ -12,9 +12,12 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "backfill:customers": "tsx src/db/backfill-customers.ts",
-    "ingest": "tsx src/db/ingest-knowledge-base.ts",
-    "reset": "tsx src/db/reset-and-seed.ts"
+    "backfill:customers": "tsx scripts/backfill-customers.ts",
+    "catalog:validate": "tsx scripts/validate-catalog.ts",
+    "catalog:import": "tsx scripts/import-catalog.ts",
+    "ingest": "tsx scripts/ingest-knowledge.ts",
+    "reset": "tsx scripts/reset-database.ts",
+    "chat": "tsx scripts/chat.ts"
   },
   "keywords": [],
   "author": "",
@@ -24,9 +27,7 @@
   },
   "packageManager": "pnpm@10.30.0",
   "dependencies": {
-    "@langchain/anthropic": "^1.5.1",
     "@langchain/core": "^1.2.1",
-    "@langchain/google-genai": "^2.2.0",
     "@langchain/langgraph": "^1.4.5",
     "@langchain/langgraph-checkpoint-postgres": "^1.0.3",
     "@langchain/openai": "^1.5.3",
