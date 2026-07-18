@@ -16,7 +16,7 @@ For local frontend development against a deployed backend, set `BACKEND_PROXY_TA
 
 ## Authentication
 
-The dashboard intentionally has no registration flow. Administrators create staff accounts in Supabase Auth and assign authorization through `app_metadata`. The UI supports sign-in and password recovery only. In Supabase Auth General Configuration, disable both new-user sign-ups and anonymous sign-ins so direct Auth API calls cannot create accounts. Add the deployed `/reset-password` URL to the allowed redirect URLs and configure production SMTP for reset delivery.
+The dashboard intentionally has no public registration flow. Existing administrators can create additional administrators from **Admin users** in the dashboard. Supabase generates the user ID, stores the new account without a password, and assigns `app_metadata.role = "admin"`; the privileged `SUPABASE_SECRET_KEY` must remain server-only. The new user sets their password through **Forgot password?** on the login page. Add the deployed `/reset-password` URL to Supabase Auth's allowed redirect URLs and configure production SMTP for password-reset delivery. Keep both new-user sign-ups and anonymous sign-ins disabled in Supabase Auth General Configuration.
 
 ## Production image
 

@@ -1,9 +1,9 @@
-import { Bot, CalendarCheck, CircleDollarSign, MessageCircleMore, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { DashboardInsights, InsightChannel } from './insights.types';
 import { InfoTooltip } from './InfoTooltip';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/shared/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { Progress } from '@/shared/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select';
 import { Skeleton } from '@/shared/ui/skeleton';
@@ -56,11 +56,19 @@ export default function InsightsPage({
     return <Card><CardHeader><CardTitle>{t('insights.unavailable')}</CardTitle><CardDescription>{t('insights.unavailableDescription')}</CardDescription></CardHeader></Card>;
   }
 
-  const cards = [
-    { label: t('insights.conversations'), explanation: t('insights.tooltips.conversations'), value: formatNumber(insights.ai.conversations), detail: t('insights.inboundMessagesDetail', { count: formatNumber(insights.ai.inbound_messages) }), icon: MessageCircleMore },
-    { label: t('insights.resolutionRate'), explanation: t('insights.tooltips.resolutionRate'), value: formatPercent(insights.ai.resolved_rate), detail: t('insights.failedRunsDetail', { count: formatNumber(insights.ai.failed_runs) }), icon: Bot },
-    { label: t('insights.bookingConversion'), explanation: t('insights.tooltips.bookingConversion'), value: formatPercent(insights.funnel.booking_conversion_rate), detail: t('insights.bookingsDetail', { count: formatNumber(insights.funnel.booked_conversations) }), icon: CalendarCheck },
-    { label: t('insights.billableCost'), explanation: t('insights.tooltips.billableCost'), value: formatMoney(insights.ai.billable_cost_microusd), detail: t('insights.actualCostDetail', { cost: formatMoney(insights.ai.actual_cost_microusd) }), icon: CircleDollarSign },
+  const cards: Array<{ label: string; explanation: string; value: string; valueDirection?: 'ltr' | 'rtl' }> = [
+    { label: t('insights.conversations'), explanation: t('insights.tooltips.conversations'), value: formatNumber(insights.ai.conversations) },
+    { label: t('insights.resolutionRate'), explanation: t('insights.tooltips.resolutionRate'), value: formatPercent(insights.ai.resolved_rate) },
+    {
+      label: t('insights.aiBookings'),
+      explanation: t('insights.tooltips.aiBookings'),
+      value: t('insights.aiBookingsValue', {
+        ai: formatNumber(insights.funnel.booked_conversations),
+        total: formatNumber(insights.appointments.total),
+      }),
+      valueDirection: 'ltr',
+    },
+    { label: t('insights.billableCost'), explanation: t('insights.tooltips.billableCost'), value: formatMoney(insights.ai.billable_cost_microusd) },
   ];
   const performanceMetrics = [
     { label: t('insights.resolutionRate'), explanation: t('insights.tooltips.resolutionRate'), value: insights.ai.resolved_rate },
@@ -119,8 +127,7 @@ export default function InsightsPage({
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <Card key={card.label} className="bg-linear-to-t from-primary/5 to-card shadow-xs">
-            <CardHeader><CardDescription>{explainedLabel(card.label, card.explanation)}</CardDescription><CardTitle className="text-3xl tabular-nums">{card.value}</CardTitle></CardHeader>
-            <CardFooter className="justify-between text-xs text-muted-foreground"><span>{card.detail}</span><card.icon className="size-4" /></CardFooter>
+            <CardHeader><CardDescription>{explainedLabel(card.label, card.explanation)}</CardDescription><CardTitle dir={card.valueDirection} className={`text-3xl tabular-nums ${i18n.dir() === 'rtl' ? 'text-right' : 'text-left'}`}>{card.value}</CardTitle></CardHeader>
           </Card>
         ))}
       </div>

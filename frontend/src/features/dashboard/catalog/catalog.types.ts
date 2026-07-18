@@ -145,10 +145,13 @@ export interface CatalogGuidanceCard {
 export interface CatalogChangeEvent {
   id: string;
   entityType: string;
+  entityId: string | null;
   entityCode: string;
   action: string;
   actorRole: string;
   actorEmail: string | null;
+  beforeData: Record<string, unknown> | null;
+  afterData: Record<string, unknown> | null;
   notes: string | null;
   createdAt: string;
 }

@@ -36,7 +36,7 @@ const data = (role: 'admin' | 'clinician'): CatalogDashboardData => ({
 describe('CatalogPage permissions', () => {
   it('shows catalog editing controls to admins', () => {
     render(<CatalogPage data={data('admin')} loading={false} error={false} accessToken="token" onReload={vi.fn()} />);
-    expect(screen.getAllByText('Laboratory test')).toHaveLength(2);
+    expect(screen.getByText('Laboratory test')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New price/i })).toBeInTheDocument();
   });

@@ -33,13 +33,14 @@ describe('Sidebar Component', () => {
       </BrowserRouter>
     );
 
-    // Check if the logo is present
-    expect(screen.getByRole('heading', { name: /AI Clinic/i })).toBeInTheDocument();
+    // Check if the simplified logo is present
+    expect(screen.getByRole('img', { name: /AI Clinic/i })).toBeInTheDocument();
 
     // Check if main navigation links are present
     expect(screen.getByText('Overview')).toBeInTheDocument();
     expect(screen.getByText('Calendar')).toBeInTheDocument();
     expect(screen.getByText('Catalog')).toBeInTheDocument();
+    expect(screen.getByText('Admin users')).toBeInTheDocument();
     
     // Check if the staff profile control is present
     expect(screen.getByText('Clinic Admin')).toBeInTheDocument();

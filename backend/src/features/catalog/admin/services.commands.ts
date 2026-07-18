@@ -101,6 +101,40 @@ servicesCommandsRouter.patch('/catalog/services/:id', requireAdmin, async (req, 
     client.release();
   }
 });
+
+servicesCommandsRouter.delete('/catalog/services/:id', requireAdmin, async (req, res) => {
+  const id = String(req.params.id);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const before = await client.query('SELECT * FROM private.catalog_services WHERE id = $1 FOR UPDATE', [id]);
+    if (!before.rowCount) {
+      await client.query('ROLLBACK');
+      return void res.status(404).json({ error: 'Catalog service not found.' });
+    }
+    await auditChange(client, req, {
+      entityType: 'service', entityId: id, entityCode: before.rows[0].code,
+      action: 'service_deleted', before: before.rows[0],
+      notes: 'Deleted from catalog management.',
+    });
+    await client.query('DELETE FROM private.catalog_services WHERE id = $1', [id]);
+    const issues = await databaseValidation(client);
+    if (issues.length) return void await rollbackValidation(client, res, issues);
+    await client.query('COMMIT');
+    res.json({ status: 'deleted' });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    const databaseError = error as { code?: string };
+    if (databaseError.code === '23503') {
+      return void res.status(409).json({ error: 'This service is used inside a package. Remove it from the package before deleting it.' });
+    }
+    console.error('Failed to delete catalog service:', error);
+    res.status(500).json({ error: 'Failed to delete catalog service.' });
+  } finally {
+    client.release();
+  }
+});
+
 servicesCommandsRouter.put('/catalog/packages/:id/components', requireAdmin, async (req, res) => {
   const parsed = packageComponentsSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: firstIssue(parsed.error) });
