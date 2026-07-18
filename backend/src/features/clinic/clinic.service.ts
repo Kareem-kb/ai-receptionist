@@ -1,5 +1,6 @@
 import { pool } from '@/platform/database/pool.js';
 import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { DEFAULT_CLINIC_NAME } from './clinic.constants.js';
 
 export type ClinicOperationsTopic = 'all' | 'hours' | 'location' | 'parking' | 'booking_policy';
 
@@ -20,7 +21,7 @@ interface ClinicSettingsRow {
 }
 
 const fallbackSettings: ClinicSettingsRow = {
-  clinic_name: 'East Jeddah General Hospital',
+  clinic_name: DEFAULT_CLINIC_NAME,
   timezone: CLINIC_TIME_ZONE,
   booking_horizon_days: 120,
   slot_interval_minutes: 30,
@@ -100,4 +101,3 @@ export const getClinicOperations = async (input: { topic: ClinicOperationsTopic;
     ...(input.topic === 'all' || input.topic === 'booking_policy' ? bookingPolicy : {}),
   };
 };
-

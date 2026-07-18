@@ -1,14 +1,20 @@
 import { Request, Response, NextFunction, type RequestHandler } from 'express';
-import { createClient, type User } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
-const supabaseUrl = process.env.SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_ANON_KEY || '';
+let supabase: SupabaseClient | undefined;
 
-// Create a Supabase client to verify JWTs
-const supabase = createClient(supabaseUrl, supabaseKey);
+const getSupabaseClient = (): SupabaseClient => {
+  if (!supabase) {
+    supabase = createClient(
+      process.env.SUPABASE_URL || '',
+      process.env.SUPABASE_ANON_KEY || '',
+    );
+  }
+  return supabase;
+};
 
 export type DashboardRole = 'admin' | 'staff' | 'clinician';
 export type AuthenticatedRequest = Request & { user?: User };
@@ -39,7 +45,7 @@ export const requireAuth = async (
     const {
       data: { user },
       error,
-    } = await supabase.auth.getUser(token);
+    } = await getSupabaseClient().auth.getUser(token);
 
     if (error || !user) {
       res.status(401).json({ error: 'Invalid or expired token' });

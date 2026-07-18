@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { loadCatalogBundle } from './catalog.loader.js';
 import { offerRowSchema, type CatalogBundle } from './catalog.import-schema.js';
 import { validateCatalog } from './catalog.validation.js';
+import { DOCTOR_DEFINITIONS } from '@/features/appointments/clinic-directory.js';
+import { DEFAULT_CLINIC_NAME } from '@/features/clinic/clinic.constants.js';
 
 const directory = new URL('../../../../catalog/outpatient-v1', import.meta.url).pathname;
 let catalog: CatalogBundle;
@@ -37,6 +39,19 @@ describe('outpatient catalog validation', () => {
           && (!price.effective_to || price.effective_to >= '2026-07-14'))
       , service.code).toBe(true);
     }
+  });
+
+  it('keeps mock-clinic facility and doctor names aligned across structured sources', () => {
+    const scheduledDoctorNames = DOCTOR_DEFINITIONS.map((doctor) => doctor.name).sort();
+    const catalogDoctorNames = catalog.doctorProfiles.map((doctor) => doctor.doctor_name).sort();
+    expect(catalogDoctorNames).toEqual(scheduledDoctorNames);
+
+    for (const variant of catalog.variants.filter((row) => row.doctor_name)) {
+      expect(scheduledDoctorNames, variant.code).toContain(variant.doctor_name);
+    }
+
+    const services = knowledgeBaseFiles.find((file) => file.filename === 'services.md')!.content;
+    expect(services).toContain(`**Facility:** ${DEFAULT_CLINIC_NAME}`);
   });
 
   it('rejects an active service with no approved current clinic price', () => {
