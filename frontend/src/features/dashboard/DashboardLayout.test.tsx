@@ -19,7 +19,10 @@ vi.mock('@/features/dashboard/appointments/CalendarView', () => ({ default: () =
 vi.mock('@/features/dashboard/insights/InsightsView', () => ({ default: () => <div>Insights</div> }));
 vi.mock('@/features/dashboard/catalog/CatalogView', () => ({ default: () => <div>Catalog</div> }));
 
-const session = { access_token: 'test-access-token' } as Session;
+const session = {
+  access_token: 'test-access-token',
+  user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } },
+} as unknown as Session;
 const responseFor = (url: string) => {
   if (url.includes('/overview')) return { kpis: {}, recentAppointments: [], doctorStats: [] };
   if (url.includes('/calendar')) return { appointments: [], doctors: [] };
@@ -56,7 +59,7 @@ describe('Dashboard request scheduling', () => {
       </MemoryRouter>,
     );
 
-    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await vi.dynamicImportSettled(); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining(endpoint), expect.any(Object));
 

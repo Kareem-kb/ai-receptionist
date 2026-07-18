@@ -23,6 +23,7 @@ test.describe('Dashboard (Authenticated)', () => {
     
     // The login form should be visible
     await expect(page.getByRole('button', { name: /Sign in/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /sign up|register|create account/i })).toHaveCount(0);
   });
 });
 

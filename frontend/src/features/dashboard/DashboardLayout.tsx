@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import OverviewPage from '@/features/dashboard/overview/OverviewPage';
-import CalendarPage from '@/features/dashboard/appointments/CalendarPage';
-import InsightsPage from '@/features/dashboard/insights/InsightsPage';
-import CatalogPage from '@/features/dashboard/catalog/CatalogPage';
+import { DashboardContentSkeleton } from '@/app/PageSkeleton';
 import { Separator } from '@/shared/ui/separator';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/shared/ui/sidebar';
 import { getFormattingLocale } from '@/i18n';
 import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 import DashboardSidebar from './DashboardSidebar';
+
+const OverviewPage = lazy(() => import('@/features/dashboard/overview/OverviewPage'));
+const CalendarPage = lazy(() => import('@/features/dashboard/appointments/CalendarPage'));
+const InsightsPage = lazy(() => import('@/features/dashboard/insights/InsightsPage'));
+const CatalogPage = lazy(() => import('@/features/dashboard/catalog/CatalogPage'));
 
 interface DashboardLayoutProps { session: Session }
 
@@ -41,6 +43,8 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const onUpdated = useCallback((date: Date) => setLastUpdated(date), []);
   const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
+  const role = String(session.user.app_metadata?.role ?? 'staff');
+  const canAccessCatalog = role === 'admin' || role === 'clinician';
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', { time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })
     : null;
@@ -54,13 +58,15 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
       <SidebarInset>
         <PageHeader title={t(meta.title)} description={`${t(meta.description)}${lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ''}`} />
         <div className="flex flex-1 flex-col p-4 lg:p-6">
-          <Routes>
-            <Route index element={<OverviewPage session={session} onUpdated={onUpdated} />} />
-            <Route path="calendar" element={<CalendarPage session={session} onUpdated={onUpdated} />} />
-            <Route path="insights" element={<InsightsPage session={session} onUpdated={onUpdated} />} />
-            <Route path="catalog" element={<CatalogPage session={session} onUpdated={onUpdated} />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+          <Suspense fallback={<DashboardContentSkeleton />}>
+            <Routes>
+              <Route index element={<OverviewPage session={session} onUpdated={onUpdated} />} />
+              <Route path="calendar" element={<CalendarPage session={session} onUpdated={onUpdated} />} />
+              <Route path="insights" element={<InsightsPage session={session} onUpdated={onUpdated} />} />
+              <Route path="catalog" element={canAccessCatalog ? <CatalogPage session={session} onUpdated={onUpdated} /> : <Navigate to="/dashboard" replace />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
         </div>
       </SidebarInset>
     </SidebarProvider>

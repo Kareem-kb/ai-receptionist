@@ -1,6 +1,6 @@
 # AI Mind
 
-An AI-powered clinic coordinator that serves WhatsApp, Instagram Direct Messages, and an embeddable website chat while sharing one secure booking and knowledge core.
+An AI-powered clinic coordinator that serves WhatsApp and Instagram Direct Messages, with a shared secure booking and knowledge core that can support a future standalone website chat integration.
 
 This project serves as a digital front desk, bypassing rigid forms and long phone queues to deliver instant, automated scheduling via the official Meta WhatsApp Cloud API.
 
@@ -125,6 +125,8 @@ This repository does not yet contain a complete Supabase CLI migration history o
 
 ### 5. Create a dashboard user
 
+This is an invite/admin-created application. In Supabase **Authentication → General Configuration**, turn off **Allow new users to sign up** and **Allow anonymous sign-ins**. Disabling the first setting ensures that only existing users can sign in even if someone calls the public Auth API directly; hiding a registration page is not a security boundary. See Supabase's [general Auth configuration](https://supabase.com/docs/guides/auth/general-configuration).
+
 Create the user under **Supabase Dashboard → Authentication → Users**. Then run the following in the Supabase SQL Editor, replacing the email address:
 
 ```sql
@@ -136,6 +138,8 @@ where email = 'admin@example.com';
 
 Supported dashboard roles are `admin`, `staff`, and `clinician`. Authorization belongs in `app_metadata`/`raw_app_meta_data`, not user-editable `user_metadata`. To allow an admin to perform delegated clinical approvals, add `"clinical_approver": true` to that user's app metadata only after the clinic grants that responsibility.
 
+Password recovery requires email delivery. Configure a production SMTP provider and test the reset email before launch; Supabase describes its built-in sender as best-effort and recommends custom SMTP for production in the [password Auth guide](https://supabase.com/docs/guides/auth/passwords#email-sending).
+
 ### 6. Run and verify the project
 
 Start the backend and frontend together:
@@ -144,7 +148,7 @@ Start the backend and frontend together:
 pnpm dev
 ```
 
-The frontend is available at `http://localhost:5173`, the backend at `http://localhost:3000`, the dashboard at `http://localhost:5173/dashboard`, and the website chat at `http://localhost:5173/chat`.
+The frontend is available at `http://localhost:5173`, the backend at `http://localhost:3000`, and the dashboard at `http://localhost:5173/dashboard`. The administration frontend intentionally does not expose a website chat page; the backend widget API remains available for a future standalone client integration.
 
 In a second terminal, verify the backend and test the receptionist directly:
 
@@ -197,7 +201,7 @@ The E2E suite requires working backend and frontend environment files plus a val
 
 ### Multi-channel configuration
 
-Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. The website widget also requires a signing secret and an explicit comma-separated origin allowlist. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
+Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. A future website widget integration requires a signing secret and an explicit comma-separated origin allowlist; no widget UI is shipped in the administration frontend. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
 
 Database changes are forward-only and live under `backend/supabase/migrations/`. Supabase is the operational source of truth for services, prices, offers, packages, doctor profiles, care guidance, schedules, customers, and appointments. After setting identity secrets, run `pnpm --filter @ai-mind/backend backfill:customers` to link legacy appointments. Run `pnpm --filter @ai-mind/backend ingest` to populate explanatory knowledge, but do not use RAG for prices, provider eligibility, live availability, or clinic operations.
 
@@ -229,15 +233,48 @@ Authorized users can maintain the imported data at `/dashboard/catalog`. Admins 
 
 ### Building for Production (Docker)
 
-The current Dockerfile packages the backend only. Build and run it from the repository root:
+The backend and frontend have separate production images. The frontend image serves the React SPA with Nginx, applies immutable asset caching and security headers, supports SPA route fallback, and proxies `/api` to the backend container.
 
 ```bash
-# Build the image
 docker build -f backend/Dockerfile -t ai-mind-backend .
+docker build -f frontend/Dockerfile \
+  --build-arg VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
+  --build-arg VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY \
+  -t ai-mind-frontend .
 
-# Run the container
-docker run -p 3000:3000 --env-file backend/.env ai-mind-backend
+docker network create ai-mind
+
+docker run -d \
+  --name ai-mind-backend \
+  --network ai-mind \
+  --restart unless-stopped \
+  --init \
+  --env-file backend/.env \
+  ai-mind-backend
+
+docker run -d \
+  --name ai-mind-frontend \
+  --network ai-mind \
+  --restart unless-stopped \
+  --publish 127.0.0.1:8080:8080 \
+  ai-mind-frontend
 ```
+
+Put the VPS host reverse proxy in front of `127.0.0.1:8080` and terminate HTTPS there. Do not expose the backend container separately unless Meta webhooks or another integration explicitly require a dedicated API hostname. The frontend image defaults to `BACKEND_UPSTREAM=http://ai-mind-backend:3000`; override that environment variable if the backend uses another container or address.
+
+`VITE_*` values are compiled into the frontend bundle, so changing the Supabase project requires rebuilding the image. The Docker build fails when either required value is missing. Only a Supabase publishable/legacy anon key belongs in the frontend—never a secret or `service_role` key.
+
+In Supabase Auth URL Configuration, set the production site URL and allow `https://YOUR_FRONTEND_HOST/reset-password` as a redirect URL. Disable new-user and anonymous sign-ups in General Configuration. Dashboard accounts are administrator-created; the application intentionally provides login and password recovery but no public registration page.
+
+After deployment, verify:
+
+```bash
+curl -fsS http://127.0.0.1:8080/healthz
+curl -I https://YOUR_FRONTEND_HOST/login
+curl -fsS https://YOUR_FRONTEND_HOST/api/health
+```
+
+See [docs/FRONTEND_PRODUCTION_REVIEW.md](docs/FRONTEND_PRODUCTION_REVIEW.md) for the frontend audit, remaining risks, and release checklist.
 
 ## 🧪 Testing Architecture
 
@@ -251,7 +288,7 @@ We use `vitest` for extremely fast, isolated testing of our code logic.
 ### 2. End-to-End (E2E) Testing (Playwright)
 We use Playwright to simulate real user behavior inside actual browser engines (Chromium, Firefox, WebKit).
 - **Location:** The `e2e/` folder contains our overarching tests.
-- **Authentication:** We use a global setup fixture (`auth.setup.ts`) to securely log into Supabase before the tests run, storing the session in `playwright-.auth/user.json`.
+- **Authentication:** Browser-specific setup fixtures log into Supabase and store isolated sessions under `playwright-.auth/`, preventing a logout test in one browser from invalidating the other browser projects.
 - **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites. 
 - **Execution:** Run `pnpm test:e2e` for headless execution, or `pnpm --filter @ai-mind/e2e test:ui` for the trace viewer.
 

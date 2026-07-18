@@ -43,3 +43,12 @@ jobs:
 
     - name: Frontend Tests
       run: pnpm --filter @ai-mind/frontend test
+
+    - name: Frontend Production Image
+      run: |
+        docker build \
+          --file frontend/Dockerfile \
+          --build-arg VITE_SUPABASE_URL=https://example.supabase.co \
+          --build-arg VITE_SUPABASE_ANON_KEY=ci-publishable-key \
+          --tag ai-mind-frontend:ci \
+          .
