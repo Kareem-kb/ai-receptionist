@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const refreshIntervalMs = 30_000;
 
@@ -6,17 +6,23 @@ export function usePollingResource<T>(load: (bypassCache: boolean) => Promise<T>
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const requestId = useRef(0);
 
   const reload = useCallback(async (showLoading = false, bypassCache = false) => {
+    const currentRequestId = ++requestId.current;
     if (showLoading) setLoading(true);
-    setError(false);
+    if (showLoading) setError(false);
     try {
-      setData(await load(bypassCache));
+      const nextData = await load(bypassCache);
+      if (currentRequestId !== requestId.current) return;
+      setData(nextData);
+      setError(false);
       onUpdated(new Date());
     } catch {
+      if (currentRequestId !== requestId.current) return;
       setError(true);
     } finally {
-      setLoading(false);
+      if (currentRequestId === requestId.current) setLoading(false);
     }
   }, [load, onUpdated]);
 
@@ -29,6 +35,7 @@ export function usePollingResource<T>(load: (bypassCache: boolean) => Promise<T>
     const handleVisibilityChange = () => refreshIfVisible(false);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      requestId.current += 1;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };

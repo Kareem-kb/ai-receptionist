@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -35,16 +36,24 @@ const navigation = [
   { titleKey: 'sidebar.catalog', to: '/dashboard/catalog', icon: Database, catalogRole: true },
 ];
 
-export default function AppSidebar({ session }: { session?: Session }) {
+export default function AppSidebar({ session }: { session: Session }) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const isRtl = i18n.dir() === 'rtl';
-  const role = String(session?.user.app_metadata?.role ?? 'admin');
-  const email = session?.user.email ?? 'admin@clinic.com';
+  const role = String(session.user.app_metadata?.role ?? 'staff');
+  const email = session.user.email ?? t('sidebar.unknownUser');
   const canAccessCatalog = role === 'admin' || role === 'clinician';
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    setLoggingOut(true);
+    setLogoutError(false);
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      setLogoutError(true);
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -120,16 +129,17 @@ export default function AppSidebar({ session }: { session?: Session }) {
                 <AvatarFallback className="rounded-lg">{email.slice(0, 2).toUpperCase()}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-medium">{t(`sidebar.roles.${role}`, { defaultValue: t('sidebar.clinicAdmin') })}</span>
+                <span className="truncate font-medium">{t(`sidebar.roles.${role}`, { defaultValue: t('sidebar.roles.staff') })}</span>
                 <span className="truncate text-xs text-muted-foreground">{email}</span>
               </div>
             </div>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton onClick={handleLogout} tooltip={t('sidebar.logout')}>
+            <SidebarMenuButton onClick={handleLogout} tooltip={t('sidebar.logout')} disabled={loggingOut} aria-busy={loggingOut}>
               <LogOut />
-              <span>{t('sidebar.logout')}</span>
+              <span>{loggingOut ? t('sidebar.loggingOut') : t('sidebar.logout')}</span>
             </SidebarMenuButton>
+            {logoutError ? <p role="alert" className="px-2 pt-1 text-xs text-destructive group-data-[collapsible=icon]:hidden">{t('sidebar.logoutError')}</p> : null}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

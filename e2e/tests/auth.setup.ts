@@ -1,9 +1,9 @@
 import { test as setup, expect } from '@playwright/test';
 import * as path from 'path';
 
-const authFile = path.join(__dirname, '../playwright-.auth/user.json');
-
-setup('authenticate', async ({ page }) => {
+setup('authenticate', async ({ page }, testInfo) => {
+  const browserName = testInfo.project.name.replace('setup-', '');
+  const authFile = path.join(__dirname, `../playwright-.auth/${browserName}.json`);
   // Use environment variables for the test credentials
   const email = process.env.TEST_USER_EMAIL;
   const password = process.env.TEST_USER_PASSWORD;

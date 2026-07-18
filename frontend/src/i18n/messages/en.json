@@ -7,7 +7,12 @@
     "arabic": "العربية",
     "jeddahTime": "Jeddah time",
     "close": "Close",
-    "moreInformation": "More information about {{label}}"
+    "moreInformation": "More information about {{label}}",
+    "tryAgain": "Try again",
+    "configurationError": "Dashboard configuration is incomplete",
+    "configurationErrorDescription": "Required connection settings are missing or invalid. Contact the system administrator before using the dashboard.",
+    "authUnavailable": "Sign-in service unavailable",
+    "authUnavailableDescription": "We could not check your sign-in session. Check your connection and try again."
   },
   "login": {
     "tagline": "Intelligent business operations",
@@ -28,7 +33,29 @@
     "signingIn": "Signing in...",
     "signIn": "Sign in",
     "authorizedOnly": "Authorized clinic staff only",
-    "signInError": "We could not sign you in. Check your email and password, then try again."
+    "signInError": "We could not sign you in. Check your email and password, then try again.",
+    "resetTitle": "Reset your password",
+    "resetDescription": "Enter your staff email and we’ll send a secure password-reset link.",
+    "validEmailRequired": "Enter a valid email address.",
+    "sendReset": "Send reset link",
+    "sendingReset": "Sending link…",
+    "resetSent": "If an account exists for this email, a password-reset link is on its way.",
+    "resetError": "We could not send a reset link. Check your connection and try again.",
+    "backToSignIn": "Back to sign in",
+    "passwordUpdated": "Your password was updated. Sign in with your new password."
+  },
+  "resetPassword": {
+    "title": "Choose a new password",
+    "description": "Use at least eight characters and avoid reusing a password from another service.",
+    "invalidLink": "This reset link is invalid or has expired. Request a new link from the sign-in page.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "minimumLength": "Use at least eight characters.",
+    "mismatch": "The passwords do not match.",
+    "updateFailed": "We could not update your password. Request a new reset link and try again.",
+    "saving": "Updating password…",
+    "save": "Update password",
+    "requestNewLink": "Request a new link"
   },
   "sidebar": {
     "title": "AI Clinic",
@@ -43,6 +70,9 @@
     "clinicAdmin": "Clinic Admin",
     "clinicName": "East Jeddah Clinic",
     "logout": "Log out",
+    "loggingOut": "Logging out…",
+    "logoutError": "Could not log out. Try again.",
+    "unknownUser": "Clinic user",
     "accessibleTitle": "Sidebar",
     "accessibleDescription": "Displays the main navigation.",
     "toggle": "Toggle sidebar",
@@ -65,6 +95,8 @@
   },
   "overview": {
     "partialError": "Some sources could not refresh: {{sources}}. Data from the other successful sources is still shown.",
+    "unavailable": "Overview unavailable",
+    "unavailableDescription": "Clinic operations data could not be loaded. Check your connection and try again.",
     "appointmentsToday": "Appointments today",
     "liveScheduling": "Scheduling data",
     "uniquePatients": "Unique patients",
@@ -124,18 +156,26 @@
     "saving": "Saving…",
     "fillAllFields": "Complete all appointment fields.",
     "invalidPhone": "Enter a valid patient phone number.",
-    "invalidTime": "Appointments must start on the hour or half hour.",
+    "invalidDate": "Choose a date from today through the next four months.",
+    "doctorUnavailable": "Choose an available doctor.",
+    "invalidTime": "Choose an available hour or half-hour appointment time.",
     "slotUnavailable": "This doctor already has an appointment at that time.",
     "createFailed": "Could not create the appointment.",
     "rescheduleFailed": "Could not reschedule the appointment.",
     "cancelAppointment": "Cancel appointment",
     "cancelling": "Cancelling…",
-    "updateFailed": "Could not update the appointment status."
+    "updateFailed": "Could not update the appointment status.",
+    "unavailable": "Calendar unavailable",
+    "unavailableDescription": "Appointments and doctors could not be loaded. Check your connection and try again.",
+    "refreshFailed": "The latest calendar refresh failed. Previously loaded appointments are still shown."
   },
   "insights": {
     "unavailable": "Insights unavailable",
     "unavailableDescription": "The Supabase insights endpoint could not be loaded.",
+    "refreshFailed": "The latest insights refresh failed. Previously loaded reporting data is still shown.",
     "filters": "Report filters",
+    "periodFilter": "Reporting period",
+    "channelFilter": "Conversation channel",
     "lastDays": "Last {{count}} days",
     "conversations": "Conversations",
     "inboundMessagesDetail": "{{count}} inbound messages",
@@ -224,6 +264,7 @@
     "healthFailedMessages": "{{count}} outbound message failed during the last 24 hours."
   },
   "catalog": {
+    "refreshFailed": "The latest catalog refresh failed. Previously loaded catalog data is still shown.",
     "services": "Services",
     "activeServices": "Active services",
     "currentPrices": "Current approved prices",
@@ -345,16 +386,6 @@
     "whatsapp": "WhatsApp",
     "instagram": "Instagram",
     "website": "Website"
-  },
-  "widget": {
-    "title": "Clinic assistant",
-    "description": "Secure website chat",
-    "welcome": "Hello. I can answer clinic questions, check availability, and help with appointments.",
-    "placeholder": "Type your message…",
-    "send": "Send message",
-    "thinking": "Checking…",
-    "unavailable": "Website chat is currently unavailable.",
-    "sendFailed": "Your message could not be sent. Please try again."
   },
   "errors": {
     "patientKpis": "patient and appointment KPIs",

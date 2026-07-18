@@ -13,6 +13,7 @@ import { getFormattingLocale } from '@/i18n';
 interface InsightsPageProps {
   insights: DashboardInsights | null;
   loading: boolean;
+  refreshError?: boolean;
   days: number;
   channel: InsightChannel;
   onDaysChange: (days: number) => void;
@@ -22,6 +23,7 @@ interface InsightsPageProps {
 export default function InsightsPage({
   insights,
   loading,
+  refreshError = false,
   days,
   channel,
   onDaysChange,
@@ -79,6 +81,7 @@ export default function InsightsPage({
 
   return (
     <div className="space-y-6">
+      {refreshError ? <Card role="alert" className="border-amber-200 bg-amber-50/50"><CardContent className="text-sm text-amber-900">{t('insights.refreshFailed')}</CardContent></Card> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium">{t('insights.filters')}</p>
@@ -86,7 +89,7 @@ export default function InsightsPage({
         </div>
         <div className="flex gap-2">
           <Select value={String(days)} onValueChange={(value) => onDaysChange(Number(value))}>
-            <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-32" aria-label={t('insights.periodFilter')}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="7">{t('insights.lastDays', { count: 7 })}</SelectItem>
               <SelectItem value="30">{t('insights.lastDays', { count: 30 })}</SelectItem>
@@ -96,7 +99,7 @@ export default function InsightsPage({
             </SelectContent>
           </Select>
           <Select value={channel} onValueChange={(value) => onChannelChange(value as InsightChannel)}>
-            <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-36" aria-label={t('insights.channelFilter')}><SelectValue /></SelectTrigger>
             <SelectContent>
               {(['all', 'whatsapp', 'instagram', 'website'] as InsightChannel[]).map((value) => (
                 <SelectItem key={value} value={value}>{t(`channels.${value}`)}</SelectItem>

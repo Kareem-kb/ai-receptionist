@@ -14,8 +14,8 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './tests',
-  /* Run tests in files in parallel */
-  fullyParallel: true,
+  /* Authenticated tests share one storage state per browser project. */
+  fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
@@ -36,45 +36,54 @@ export default defineConfig({
   /* Configure projects for major browsers */
   projects: [
     {
-      name: 'setup',
+      name: 'setup-chromium',
       testMatch: /.*\.setup\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'setup-firefox',
+      testMatch: /.*\.setup\.ts/,
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'setup-webkit',
+      testMatch: /.*\.setup\.ts/,
+      use: { ...devices['Desktop Safari'] },
     },
     {
       name: 'chromium',
       use: { 
         ...devices['Desktop Chrome'],
-        storageState: 'playwright-.auth/user.json',
+        storageState: 'playwright-.auth/chromium.json',
       },
-      dependencies: ['setup'],
+      testMatch: /dashboard\.spec\.ts/,
+      dependencies: ['setup-chromium'],
     },
 
     {
       name: 'firefox',
       use: { 
         ...devices['Desktop Firefox'],
-        storageState: 'playwright-.auth/user.json',
+        storageState: 'playwright-.auth/firefox.json',
       },
-      dependencies: ['setup'],
+      testMatch: /dashboard\.spec\.ts/,
+      dependencies: ['setup-firefox'],
     },
 
     {
       name: 'webkit',
       use: { 
         ...devices['Desktop Safari'],
-        storageState: 'playwright-.auth/user.json',
+        storageState: 'playwright-.auth/webkit.json',
       },
-      dependencies: ['setup'],
+      testMatch: /dashboard\.spec\.ts/,
+      dependencies: ['setup-webkit'],
     },
-
-    /* Test against mobile viewports. */
-    // {
-    //   name: 'Mobile Chrome',
-    //   use: { ...devices['Pixel 5'] },
-    // },
-    // {
-    //   name: 'Mobile Safari',
-    //   use: { ...devices['iPhone 12'] },
-    // },
+    {
+      name: 'mobile-login',
+      testMatch: /login-responsive\.spec\.ts/,
+      use: { ...devices['Pixel 5'], storageState: { cookies: [], origins: [] } },
+    },
 
     /* Test against branded browsers. */
     // {

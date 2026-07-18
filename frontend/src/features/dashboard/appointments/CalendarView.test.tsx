@@ -140,9 +140,10 @@ describe('CalendarPage', () => {
   });
 
   it('opens appointment details and reschedules from the popup', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-07-18T07:00:00.000Z'));
     const appointmentTime = new Date();
+    const initialDate = new Date(appointmentTime);
+    appointmentTime.setDate(appointmentTime.getDate() + 1);
+    if (appointmentTime.getDay() === 5) appointmentTime.setDate(appointmentTime.getDate() + 1);
     appointmentTime.setHours(10, 0, 0, 0);
     const rescheduledTime = new Date(appointmentTime);
     rescheduledTime.setHours(10, 30, 0, 0);
@@ -167,8 +168,12 @@ describe('CalendarPage', () => {
         onStatusChange={vi.fn()}
       />,
     );
-    vi.useRealTimers();
     const user = userEvent.setup();
+
+    const daysAhead = Math.round((appointmentTime.getTime() - initialDate.getTime()) / 86_400_000);
+    for (let day = 0; day < daysAhead; day += 1) {
+      await user.click(screen.getByRole('button', { name: 'Next day' }));
+    }
 
     await user.click(screen.getByRole('button', { name: /Reschedule Patient/ }));
     expect(screen.getByText('Follow-up visit')).toBeInTheDocument();

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { describe, it, expect } from 'vitest';
+import type { Session } from '@supabase/supabase-js';
 import Sidebar from './DashboardSidebar';
 import { SidebarProvider } from '@/shared/ui/sidebar';
 import { TooltipProvider } from '@/shared/ui/tooltip';
@@ -26,7 +27,7 @@ describe('Sidebar Component', () => {
       <BrowserRouter>
         <TooltipProvider>
           <SidebarProvider>
-            <Sidebar />
+            <Sidebar session={{ user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } } } as unknown as Session} />
           </SidebarProvider>
         </TooltipProvider>
       </BrowserRouter>

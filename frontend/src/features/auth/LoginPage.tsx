@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Bot, CalendarCheck, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, CalendarCheck, CheckCircle2, MailCheck, ShieldCheck, Sparkles } from 'lucide-react';
 import { supabase } from '@/shared/lib/supabase';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -15,23 +15,55 @@ export default function Login() {
   const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [hasError, setHasError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resetMode, setResetMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     document.title = `${t('login.signIn')} | AI Mind`;
   }, [t]);
 
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('passwordUpdated') === '1') {
+      setNotice(t('login.passwordUpdated'));
+    }
+  }, [location.search, t]);
+
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoading(true);
-    setHasError(false);
+    setError(null);
+    setNotice(null);
 
     const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
-    if (loginError) setHasError(true);
+    if (loginError) setError(t('login.signInError'));
     else navigate('/dashboard');
     setLoading(false);
+  };
+
+  const handlePasswordReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    const normalizedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError(t('login.validEmailRequired'));
+      return;
+    }
+
+    setLoading(true);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setLoading(false);
+    if (resetError) {
+      setError(t('login.resetError'));
+      return;
+    }
+    setNotice(t('login.resetSent'));
   };
 
   return (
@@ -62,15 +94,17 @@ export default function Login() {
         <Card className="w-full max-w-md shadow-sm">
           <CardHeader>
             <div className="mb-4 flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground lg:hidden"><Sparkles className="size-5" /></div>
-            <CardTitle className="text-2xl">{t('login.welcome')}</CardTitle>
-            <CardDescription>{t('login.signInDescription')}</CardDescription>
+            <CardTitle className="text-2xl">{resetMode ? t('login.resetTitle') : t('login.welcome')}</CardTitle>
+            <CardDescription>{resetMode ? t('login.resetDescription') : t('login.signInDescription')}</CardDescription>
           </CardHeader>
-          <form onSubmit={handleLogin}>
+          <form onSubmit={resetMode ? handlePasswordReset : handleLogin} noValidate>
             <CardContent className="space-y-5">
               <div className="grid gap-2"><Label htmlFor="email">{t('login.email')}</Label><Input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@clinic.com" autoComplete="email" dir="ltr" /></div>
-              <div className="grid gap-2"><div className="flex items-center justify-between"><Label htmlFor="password">{t('login.password')}</Label><Button type="button" variant="link" size="sm">{t('login.forgotPassword')}</Button></div><Input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('login.passwordPlaceholder')} autoComplete="current-password" /></div>
-              {hasError ? <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">{t('login.signInError')}</div> : null}
-              <Button type="submit" size="lg" className="w-full" disabled={loading}>{loading ? t('login.signingIn') : t('login.signIn')}{!loading ? <ArrowRight className="rtl:rotate-180" data-icon="inline-end" /> : null}</Button>
+              {!resetMode ? <div className="grid gap-2"><div className="flex items-center justify-between"><Label htmlFor="password">{t('login.password')}</Label><Button type="button" variant="link" size="sm" onClick={() => { setResetMode(true); setError(null); setNotice(null); }}>{t('login.forgotPassword')}</Button></div><Input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('login.passwordPlaceholder')} autoComplete="current-password" /></div> : null}
+              {error ? <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+              {notice ? <div role="status" className="flex gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><MailCheck className="mt-0.5 size-4 shrink-0" />{notice}</div> : null}
+              <Button type="submit" size="lg" className="w-full" disabled={loading}>{loading ? (resetMode ? t('login.sendingReset') : t('login.signingIn')) : (resetMode ? t('login.sendReset') : t('login.signIn'))}{!loading && !resetMode ? <ArrowRight className="rtl:rotate-180" data-icon="inline-end" /> : null}</Button>
+              {resetMode ? <Button type="button" variant="ghost" className="w-full" onClick={() => { setResetMode(false); setError(null); setNotice(null); }}><ArrowLeft className="rtl:rotate-180" data-icon="inline-start" />{t('login.backToSignIn')}</Button> : null}
             </CardContent>
           </form>
           <Separator />

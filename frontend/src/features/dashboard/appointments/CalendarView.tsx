@@ -48,6 +48,10 @@ const startOfClinicWeek = (date: Date) => {
 };
 
 const getClinicHour = (date: Date) => Number(new Intl.DateTimeFormat('en-US', { timeZone: CLINIC_TIME_ZONE, hour: '2-digit', hour12: false }).format(date));
+const getClinicMinutes = (date: Date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: CLINIC_TIME_ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(date);
+  return Number(parts.find((part) => part.type === 'hour')?.value ?? 0) * 60 + Number(parts.find((part) => part.type === 'minute')?.value ?? 0);
+};
 const getClinicTimeValue = (value: string) => {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: CLINIC_TIME_ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(value));
   return `${parts.find((part) => part.type === 'hour')?.value}:${parts.find((part) => part.type === 'minute')?.value}`;
@@ -64,7 +68,9 @@ const getClinicTimeSlots = (date: string) => {
   const slots: string[] = [];
   for (let minutes = startMinutes; minutes <= endMinutes; minutes += 30) {
     if (minutes === 12 * 60 || minutes === 12 * 60 + 30) continue;
-    slots.push(`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`);
+    if (date !== getClinicDayKey(new Date()) || minutes > getClinicMinutes(new Date())) {
+      slots.push(`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`);
+    }
   }
   return slots;
 };
@@ -164,22 +170,31 @@ export default function CalendarPage({ appointments, doctors, onCreate, onResche
   const submitAppointment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
-    if (Object.values(appointmentForm).some((value) => !value.trim())) {
+    const normalizedForm = Object.fromEntries(Object.entries(appointmentForm).map(([key, value]) => [key, value.trim()])) as unknown as CreateAppointmentInput;
+    if (Object.values(normalizedForm).some((value) => !value)) {
       setFormError(t('calendar.fillAllFields'));
       return;
     }
-    if (!/^\+?[1-9]\d{7,14}$/.test(appointmentForm.patientPhone.replace(/[\s()-]/g, ''))) {
+    if (!doctors.some((doctor) => doctor.id === normalizedForm.doctorId)) {
+      setFormError(t('calendar.doctorUnavailable'));
+      return;
+    }
+    if (!/^\+?[1-9]\d{7,14}$/.test(normalizedForm.patientPhone.replace(/[\s()-]/g, ''))) {
       setFormError(t('calendar.invalidPhone'));
       return;
     }
-    if (!/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(appointmentForm.time)) {
+    if (normalizedForm.date < getClinicDayKey(new Date()) || normalizedForm.date > maxBookingDayKey) {
+      setFormError(t('calendar.invalidDate'));
+      return;
+    }
+    if (!availableTimeSlots.includes(normalizedForm.time)) {
       setFormError(t('calendar.invalidTime'));
       return;
     }
 
     setSaving(true);
     try {
-      const saved = editingId ? await onReschedule(editingId, appointmentForm) : await onCreate(appointmentForm);
+      const saved = editingId ? await onReschedule(editingId, normalizedForm) : await onCreate(normalizedForm);
       setFormOpen(false);
       setAppointmentForm(emptyAppointmentForm);
       setEditingId(null);
@@ -306,8 +321,8 @@ export default function CalendarPage({ appointments, doctors, onCreate, onResche
                 {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name} · {doctor.department}</option>)}
               </select>
             </div>
-            <div className="space-y-2"><Label htmlFor="patient-name">{t('calendar.patientName')}</Label><Input id="patient-name" value={appointmentForm.patientName} onChange={(event) => updateForm('patientName', event.target.value)} autoComplete="name" /></div>
-            <div className="space-y-2"><Label htmlFor="patient-phone">{t('calendar.patientPhone')}</Label><Input id="patient-phone" type="tel" value={appointmentForm.patientPhone} onChange={(event) => updateForm('patientPhone', event.target.value)} placeholder="+966…" autoComplete="tel" /></div>
+            <div className="space-y-2"><Label htmlFor="patient-name">{t('calendar.patientName')}</Label><Input id="patient-name" value={appointmentForm.patientName} onChange={(event) => updateForm('patientName', event.target.value)} autoComplete="name" maxLength={100} /></div>
+            <div className="space-y-2"><Label htmlFor="patient-phone">{t('calendar.patientPhone')}</Label><Input id="patient-phone" type="tel" value={appointmentForm.patientPhone} onChange={(event) => updateForm('patientPhone', event.target.value)} placeholder="+966…" autoComplete="tel" maxLength={32} dir="ltr" /></div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2"><Label htmlFor="appointment-date">{t('calendar.date')}</Label><Input id="appointment-date" type="date" min={getClinicDayKey(new Date())} max={maxBookingDayKey} value={appointmentForm.date} onChange={(event) => updateAppointmentDate(event.target.value)} /></div>
               <div className="space-y-2">
@@ -318,7 +333,7 @@ export default function CalendarPage({ appointments, doctors, onCreate, onResche
                 </Select>
               </div>
             </div>
-            <div className="space-y-2"><Label htmlFor="visit-reason">{t('calendar.reason')}</Label><Input id="visit-reason" value={appointmentForm.visitReason} onChange={(event) => updateForm('visitReason', event.target.value)} /></div>
+            <div className="space-y-2"><Label htmlFor="visit-reason">{t('calendar.reason')}</Label><Input id="visit-reason" value={appointmentForm.visitReason} onChange={(event) => updateForm('visitReason', event.target.value)} maxLength={500} /></div>
             {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
             <DialogFooter><Button type="submit" disabled={saving || doctors.length === 0}>{saving ? t('calendar.saving') : editingId ? t('calendar.saveChanges') : t('calendar.saveAppointment')}</Button></DialogFooter>
           </form>
