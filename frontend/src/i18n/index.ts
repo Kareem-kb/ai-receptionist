@@ -7,7 +7,7 @@ export const supportedLanguages = ['en', 'ar'] as const;
 export type SupportedLanguage = (typeof supportedLanguages)[number];
 
 export const getFormattingLocale = (language: string) =>
-  language.startsWith('ar') ? 'ar-SA-u-nu-latn' : 'en-US';
+  language.startsWith('ar') ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US';
 
 const getInitialLanguage = (): SupportedLanguage => {
   try {

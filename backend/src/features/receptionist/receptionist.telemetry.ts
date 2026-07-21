@@ -1,6 +1,5 @@
-export const getText = (content: unknown): string => typeof content === 'string'
-  ? content
-  : JSON.stringify(content ?? '');
+export const getText = (content: unknown): string =>
+  typeof content === 'string' ? content : JSON.stringify(content ?? '');
 
 export const getModelName = (message: Record<string, unknown>): string => {
   const metadata = message.response_metadata as Record<string, unknown> | undefined;
@@ -9,7 +8,9 @@ export const getModelName = (message: Record<string, unknown>): string => {
   return 'gpt-5.4-mini';
 };
 
-export const getUsage = (message: Record<string, unknown>): { inputTokens: number; outputTokens: number } => {
+export const getUsage = (
+  message: Record<string, unknown>
+): { inputTokens: number; outputTokens: number } => {
   const usage = message.usage_metadata as Record<string, unknown> | undefined;
   return {
     inputTokens: Number(usage?.input_tokens ?? usage?.inputTokens ?? 0) || 0,
@@ -24,7 +25,7 @@ export const parseStructuredToolResult = (value: string): Record<string, unknown
   try {
     const parsed = JSON.parse(value);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
+      ? (parsed as Record<string, unknown>)
       : undefined;
   } catch {
     return undefined;
@@ -47,7 +48,7 @@ export const appointmentMutationTools = new Set([
 
 export const extractSafeCatalogMetadata = (
   toolName: string | undefined,
-  value: string,
+  value: string
 ): Record<string, unknown> | undefined => {
   if (!toolName) return undefined;
   const parsed = parseStructuredToolResult(value);
@@ -73,15 +74,17 @@ export const extractSafeCatalogMetadata = (
     return { ...common, confirmation_state: parsed.ok === true ? 'consumed' : 'rejected' };
   }
   if (!catalogToolNames.has(toolName)) return common;
-  const tracking = parsed.tracking && typeof parsed.tracking === 'object'
-    ? parsed.tracking as Record<string, unknown>
-    : {};
+  const tracking =
+    parsed.tracking && typeof parsed.tracking === 'object'
+      ? (parsed.tracking as Record<string, unknown>)
+      : {};
   return {
     ...common,
     service_id: tracking.serviceId,
     price_version_id: tracking.priceVersionId,
     price_version_ids: tracking.priceVersionIds,
     offer_id: tracking.offerId,
+    offer_ids: tracking.offerIds,
     approval_status: tracking.approvalStatus,
     benchmark_used: tracking.benchmarkUsed,
     safety_level: tracking.safetyLevel ?? parsed.safetyLevel,
@@ -94,26 +97,26 @@ export const extractSafeCatalogMetadata = (
 export const extractAppointmentId = (
   toolName: string | undefined,
   value: string,
-  failed: boolean,
+  failed: boolean
 ): string | undefined => {
   if (failed || !toolName || !appointmentMutationTools.has(toolName)) return undefined;
   const parsed = parseStructuredToolResult(value);
   if (typeof parsed?.appointmentId === 'string') return parsed.appointmentId;
   return value.match(
-    /\b(?:appointment|booking) id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\b/i,
+    /\b(?:appointment|booking) id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\b/i
   )?.[1];
 };
 
 export const runNoncriticalAnalytics = async <T>(
   operation: string,
-  callback: () => Promise<T>,
+  callback: () => Promise<T>
 ): Promise<T | undefined> => {
   try {
     return await callback();
   } catch (error) {
     console.error(
       `[Analytics] ${operation} failed; customer processing will continue:`,
-      error instanceof Error ? error.name : 'unknown error',
+      error instanceof Error ? error.name : 'unknown error'
     );
     return undefined;
   }

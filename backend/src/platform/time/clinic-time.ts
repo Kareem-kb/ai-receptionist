@@ -1,31 +1,12 @@
+import { toAsciiDigits } from '@/platform/validation/ascii-digits.js';
+
 export const CLINIC_CITY = 'Jeddah';
-export const CLINIC_TIME_ZONE = 'Asia/Riyadh';
+// IANA does not define Asia/Jeddah; Saudi Arabia's canonical zone is Asia/Riyadh.
+export const JEDDAH_IANA_TIME_ZONE = 'Asia/Riyadh';
+export const CLINIC_TIME_ZONE = JEDDAH_IANA_TIME_ZONE;
 export const CLINIC_UTC_OFFSET = '+03:00';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening';
-
-const arabicDigitMap: Record<string, string> = {
-  '٠': '0',
-  '١': '1',
-  '٢': '2',
-  '٣': '3',
-  '٤': '4',
-  '٥': '5',
-  '٦': '6',
-  '٧': '7',
-  '٨': '8',
-  '٩': '9',
-  '۰': '0',
-  '۱': '1',
-  '۲': '2',
-  '۳': '3',
-  '۴': '4',
-  '۵': '5',
-  '۶': '6',
-  '۷': '7',
-  '۸': '8',
-  '۹': '9',
-};
 
 const weekdayToDow: Record<string, number> = {
   Sunday: 0,
@@ -59,7 +40,7 @@ export interface ClinicDateParts {
 }
 
 export const normalizeArabicDigits = (value: string): string =>
-  value.replace(/[٠-٩۰-۹]/g, (digit) => arabicDigitMap[digit] ?? digit);
+  toAsciiDigits(value);
 
 export const normalizeArabicText = (value: string): string =>
   normalizeArabicDigits(value)
@@ -253,5 +234,5 @@ export const formatClinicDateTimeForPrompt = (date: Date = new Date()): string =
   const ymd = formatYmd(parts.year, parts.month, parts.day);
   const time = formatClinicTime(date);
 
-  return `${parts.weekday}, ${ymd}, ${time} ${CLINIC_CITY} time (${CLINIC_TIME_ZONE})`;
+  return `${parts.weekday}, ${ymd}, ${time} ${CLINIC_CITY} time (UTC${CLINIC_UTC_OFFSET})`;
 };

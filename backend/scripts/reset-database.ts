@@ -29,11 +29,26 @@ async function resetAndSeed() {
       DROP TABLE IF EXISTS private.service_price_versions CASCADE;
       DROP TABLE IF EXISTS private.service_variants CASCADE;
       DROP TABLE IF EXISTS private.offers CASCADE;
+      DROP TABLE IF EXISTS private.catalog_doctor_import_keys CASCADE;
       DROP TABLE IF EXISTS private.doctor_profiles CASCADE;
       DROP TABLE IF EXISTS private.care_guidance_cards CASCADE;
       DROP TABLE IF EXISTS private.catalog_change_events CASCADE;
+      DROP TABLE IF EXISTS private.catalog_departments CASCADE;
+      DROP TABLE IF EXISTS private.catalog_import_tombstones CASCADE;
       DROP TABLE IF EXISTS private.catalog_services CASCADE;
       DROP TABLE IF EXISTS private.catalog_imports CASCADE;
+      DROP TABLE IF EXISTS private.usage_cost_events CASCADE;
+      DROP TABLE IF EXISTS private.appointment_events CASCADE;
+      DROP TABLE IF EXISTS private.channel_messages CASCADE;
+      DROP TABLE IF EXISTS private.ai_tool_calls CASCADE;
+      DROP TABLE IF EXISTS private.pending_appointment_actions CASCADE;
+      DROP TABLE IF EXISTS private.ai_runs CASCADE;
+      DROP TABLE IF EXISTS private.receptionist_workflows CASCADE;
+      DROP TABLE IF EXISTS private.conversations CASCADE;
+      DROP TABLE IF EXISTS private.identity_verification_challenges CASCADE;
+      DROP TABLE IF EXISTS private.channel_identities CASCADE;
+      DROP TABLE IF EXISTS private.customers CASCADE;
+      DROP TABLE IF EXISTS private.daily_usage_rollups CASCADE;
       DROP FUNCTION IF EXISTS private.validate_outpatient_catalog(DATE);
       DROP FUNCTION IF EXISTS private.enforce_price_version_immutability();
       DROP FUNCTION IF EXISTS private.touch_catalog_updated_at();
@@ -65,7 +80,7 @@ async function resetAndSeed() {
     const sqlContent = await fs.readFile(sqlPath, 'utf8');
 
     // 3. Execute the schema file
-    // This will create tables if they don't exist (they do) 
+    // This will create tables if they don't exist (they do)
     // AND run the INSERT statement for the doctors.
     console.log('🌱 Seeding doctors...');
     await pool.query(sqlContent);
@@ -102,46 +117,52 @@ async function resetAndSeed() {
 
     // 9. Apply the four-calendar-month booking window
     console.log('📅 Applying four-month booking window (008)...');
-    const sql008Path = path.join(process.cwd(), 'supabase/bootstrap/008_four_month_booking_window.sql');
+    const sql008Path = path.join(
+      process.cwd(),
+      'supabase/bootstrap/008_four_month_booking_window.sql'
+    );
     const sql008Content = await fs.readFile(sql008Path, 'utf8');
     await pool.query(sql008Content);
 
     // 10. Apply multichannel identity, analytics, and hardening
     console.log('📊 Applying multichannel analytics and security schema (009)...');
-    const sql009Path = path.join(process.cwd(), 'supabase/bootstrap/009_multichannel_analytics.sql');
+    const sql009Path = path.join(
+      process.cwd(),
+      'supabase/bootstrap/009_multichannel_analytics.sql'
+    );
     const sql009Content = await fs.readFile(sql009Path, 'utf8');
     await pool.query(sql009Content);
 
     // 11. Apply advisor-driven multichannel indexes
     console.log('⚡ Applying multichannel performance indexes (010)...');
-    const sql010Path = path.join(process.cwd(), 'supabase/bootstrap/010_multichannel_fk_indexes.sql');
+    const sql010Path = path.join(
+      process.cwd(),
+      'supabase/bootstrap/010_multichannel_fk_indexes.sql'
+    );
     const sql010Content = await fs.readFile(sql010Path, 'utf8');
     await pool.query(sql010Content);
 
-    // 12. Apply the CLI-generated structured outpatient catalog migration
-    console.log('💳 Applying structured outpatient catalog schema (011)...');
-    const sql011Path = path.join(
-      process.cwd(),
-      'supabase/migrations/20260714190240_outpatient_catalog_v2.sql',
-    );
-    const sql011Content = await fs.readFile(sql011Path, 'utf8');
-    await pool.query(sql011Content);
+    // 12. Apply every versioned Supabase migration in timestamp order. Keeping
+    // this dynamic prevents local resets from silently omitting newer schema
+    // changes that production receives through the normal migration workflow.
+    const migrationsDirectory = path.join(process.cwd(), 'supabase/migrations');
+    const migrationFiles = (await fs.readdir(migrationsDirectory))
+      .filter((file) => file.endsWith('.sql'))
+      .sort();
+    for (const migrationFile of migrationFiles) {
+      console.log(`🔄 Applying migration ${migrationFile}...`);
+      const migration = await fs.readFile(path.join(migrationsDirectory, migrationFile), 'utf8');
+      await pool.query(migration);
+    }
 
-    // 13. Add review-request delivery tracking
-    console.log('⭐ Applying review-request delivery schema (012)...');
-    const sql012Path = path.join(
-      process.cwd(),
-      'supabase/migrations/20260718051627_add_review_request_delivery.sql',
-    );
-    const sql012Content = await fs.readFile(sql012Path, 'utf8');
-    await pool.query(sql012Content);
-
-    // 14. Idempotently import the reviewed catalog source files
+    // 13. Idempotently import the reviewed catalog source files
     console.log('📥 Importing approved outpatient catalog data...');
     await importOutpatientCatalog(path.join(process.cwd(), 'catalog/outpatient-v1'));
 
     console.log('✅ Database reset, doctors, and outpatient catalog seeded successfully.');
-    console.log('⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.');
+    console.log(
+      '⚠️  Next step: Run the knowledge base ingestion script to re-populate clinic_documents.'
+    );
   } catch (error) {
     console.error('❌ Error during reset and seed:', error);
     process.exitCode = 1;

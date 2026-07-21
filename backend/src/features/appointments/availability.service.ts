@@ -1,9 +1,17 @@
-import { pool } from "@/platform/database/pool.js";
-import { CLINIC_TIME_ZONE, CLINIC_UTC_OFFSET, formatClinicTime, getClinicYmd, parseClinicExactTimeToMinutes, resolveClinicDateInput, getClinicDateParts } from "@/platform/time/clinic-time.js";
-import { buildDoctorScheduleFilterSql } from "./clinic-directory.js";
-import { findDoctorRowsForName, resolveDepartmentName } from "./appointment-doctors.js";
-import { createSlotToken } from "./appointment-safety.js";
-import { getClinicSettings } from "@/features/clinic/clinic.service.js";
+import { pool } from '@/platform/database/pool.js';
+import {
+  CLINIC_TIME_ZONE,
+  CLINIC_UTC_OFFSET,
+  formatClinicTime,
+  getClinicYmd,
+  parseClinicExactTimeToMinutes,
+  resolveClinicDateInput,
+  getClinicDateParts,
+} from '@/platform/time/clinic-time.js';
+import { buildDoctorScheduleFilterSql } from './clinic-directory.js';
+import { findDoctorRowsForName, resolveDepartmentName } from './appointment-doctors.js';
+import { createSlotToken } from './appointment-safety.js';
+import { getClinicSettings } from '@/features/clinic/clinic.service.js';
 
 export interface CheckAvailabilityInput {
   mode: 'date_summary' | 'exact_time' | 'earliest';
@@ -28,13 +36,19 @@ let scheduleTablesAvailable: boolean | undefined;
 let serviceSchedulingAvailable: boolean | undefined;
 
 const tableExists = async (qualifiedName: string): Promise<boolean> => {
-  const result = await pool.query<{ table_name: string | null }>('SELECT to_regclass($1)::text AS table_name', [qualifiedName]);
+  const result = await pool.query<{ table_name: string | null }>(
+    'SELECT to_regclass($1)::text AS table_name',
+    [qualifiedName]
+  );
   return Boolean(result.rows[0]?.table_name);
 };
 
-const getDuration = async (serviceId?: string): Promise<{ minutes: number; appointmentType: 'procedure' | 'assessment' }> => {
+const getDuration = async (
+  serviceId?: string
+): Promise<{ minutes: number; appointmentType: 'procedure' | 'assessment' }> => {
   const { settings } = await getClinicSettings();
-  if (!serviceId) return { minutes: settings.default_assessment_minutes, appointmentType: 'assessment' };
+  if (!serviceId)
+    return { minutes: settings.default_assessment_minutes, appointmentType: 'assessment' };
   serviceSchedulingAvailable ??= await tableExists('private.service_scheduling');
   if (!serviceSchedulingAvailable) {
     return { minutes: settings.default_assessment_minutes, appointmentType: 'assessment' };
@@ -47,12 +61,14 @@ const getDuration = async (serviceId?: string): Promise<{ minutes: number; appoi
   }>(
     `SELECT duration_minutes, buffer_before_minutes, buffer_after_minutes, booking_mode
      FROM private.service_scheduling WHERE service_id = $1`,
-    [serviceId],
+    [serviceId]
   );
   const row = result.rows[0];
-  if (!row?.duration_minutes) return { minutes: settings.default_assessment_minutes, appointmentType: 'assessment' };
+  if (!row?.duration_minutes)
+    return { minutes: settings.default_assessment_minutes, appointmentType: 'assessment' };
   return {
-    minutes: row.duration_minutes + (row.buffer_before_minutes ?? 0) + (row.buffer_after_minutes ?? 0),
+    minutes:
+      row.duration_minutes + (row.buffer_before_minutes ?? 0) + (row.buffer_after_minutes ?? 0),
     appointmentType: row.booking_mode,
   };
 };
@@ -112,15 +128,23 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
     const horizonDate = addDays(today, settings.booking_horizon_days);
     const targetDate = resolvedDate ?? today;
     if (targetDate > horizonDate) {
-      return { ok: false, status: 'outside_booking_horizon', bookingHorizonDays: settings.booking_horizon_days };
+      return {
+        ok: false,
+        status: 'outside_booking_horizon',
+        bookingHorizonDays: settings.booking_horizon_days,
+      };
     }
     const searchStart = `${targetDate}T00:00:00.000${CLINIC_UTC_OFFSET}`;
-    const searchEnd = input.mode === 'earliest' && !resolvedDate
-      ? `${horizonDate}T23:59:59.999${CLINIC_UTC_OFFSET}`
-      : `${targetDate}T23:59:59.999${CLINIC_UTC_OFFSET}`;
+    const searchEnd =
+      input.mode === 'earliest' && !resolvedDate
+        ? `${horizonDate}T23:59:59.999${CLINIC_UTC_OFFSET}`
+        : `${targetDate}T23:59:59.999${CLINIC_UTC_OFFSET}`;
 
     const duration = await getDuration(input.serviceId);
-    const operatingHours = settings.working_hours as Record<string, { open?: unknown; close?: unknown } | null>;
+    const operatingHours = settings.working_hours as Record<
+      string,
+      { open?: unknown; close?: unknown } | null
+    >;
     const weekdayHours = operatingHours.sunday_thursday;
     const saturdayHours = operatingHours.saturday;
     const breaks = settings.break_rules as { daily?: Array<{ start?: unknown; end?: unknown }> };
@@ -131,12 +155,19 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
     const saturdayClose = safeLocalTime(saturdayHours?.close, '18:00');
     const breakStart = safeLocalTime(dailyBreak?.start, '12:00');
     const breakEnd = safeLocalTime(dailyBreak?.end, '13:00');
-    const namedDoctors = input.doctorName ? await findDoctorRowsForName(input.doctorName) : undefined;
-    if (namedDoctors?.error) return { ok: false, status: 'ambiguous_doctor', message: namedDoctors.error };
-    if (input.doctorName && !namedDoctors?.rows.length) return { ok: false, status: 'doctor_not_found' };
+    const namedDoctors = input.doctorName
+      ? await findDoctorRowsForName(input.doctorName)
+      : undefined;
+    if (namedDoctors?.error)
+      return { ok: false, status: 'ambiguous_doctor', message: namedDoctors.error };
+    if (input.doctorName && !namedDoctors?.rows.length)
+      return { ok: false, status: 'doctor_not_found' };
     const eligibleIds = new Set(input.eligibleDoctorIds ?? []);
     let doctorIds = namedDoctors?.rows.map((doctor) => doctor.id) ?? [];
-    if (eligibleIds.size) doctorIds = doctorIds.length ? doctorIds.filter((id) => eligibleIds.has(id)) : [...eligibleIds];
+    if (eligibleIds.size)
+      doctorIds = doctorIds.length
+        ? doctorIds.filter((id) => eligibleIds.has(id))
+        : [...eligibleIds];
 
     scheduleTablesAvailable ??= await tableExists('private.doctor_schedule_rules');
     const schedulePredicate = scheduleTablesAvailable
@@ -153,7 +184,12 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         )`
       : `(${buildDoctorScheduleFilterSql('d.name', 'v.slot_time')})`;
 
-    const values: unknown[] = [searchStart, searchEnd, duration.minutes, settings.booking_horizon_days];
+    const values: unknown[] = [
+      searchStart,
+      searchEnd,
+      duration.minutes,
+      settings.booking_horizon_days,
+    ];
     let next = 5;
     let filters = '';
     if (doctorIds.length) {
@@ -167,9 +203,12 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       values.push(mappedDepartment);
       next += 1;
     }
-    if (input.timeOfDay === 'morning') filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') < 12`;
-    if (input.timeOfDay === 'afternoon') filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') BETWEEN 12 AND 16`;
-    if (input.timeOfDay === 'evening') filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 17`;
+    if (input.timeOfDay === 'morning')
+      filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') < 12`;
+    if (input.timeOfDay === 'afternoon')
+      filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') BETWEEN 12 AND 16`;
+    if (input.timeOfDay === 'evening')
+      filters += ` AND EXTRACT(HOUR FROM v.slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') >= 17`;
 
     const result = await pool.query<AvailabilityRow>(
       `WITH generated_slots AS (
@@ -179,6 +218,8 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
          SELECT slot_time FROM generated_slots
          WHERE slot_time > NOW()
            AND slot_time <= NOW() + ($4::int * INTERVAL '1 day')
+           AND (slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}')::date =
+               ((slot_time + ($3 * INTERVAL '1 minute')) AT TIME ZONE '${CLINIC_TIME_ZONE}')::date
            AND EXTRACT(DOW FROM slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}') <> 5
            AND NOT (
              (slot_time AT TIME ZONE '${CLINIC_TIME_ZONE}')::time >= TIME '${breakStart}'
@@ -206,7 +247,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
                  tstzrange(v.slot_time, v.slot_time + ($3 * INTERVAL '1 minute'), '[)')
          )${filters}
        ORDER BY v.slot_time ASC, d.name ASC`,
-      values,
+      values
     );
 
     const base = {
@@ -218,22 +259,43 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       appointmentType: duration.appointmentType,
       scope: { date: resolvedDate ?? null, timeOfDay: input.timeOfDay ?? null },
     };
-    if (!result.rows.length) return { ...base, ok: false, status: 'no_available_slots', choices: [] };
+    if (!result.rows.length)
+      return { ...base, ok: false, status: 'no_available_slots', choices: [] };
 
     if (input.mode === 'earliest') {
-      return { ...base, status: 'available', choices: result.rows.slice(0, 3).map((row) => publicSlot(row, duration.minutes, input.serviceId)) };
+      return {
+        ...base,
+        status: 'available',
+        choices: result.rows
+          .slice(0, 3)
+          .map((row) => publicSlot(row, duration.minutes, input.serviceId)),
+      };
     }
     if (input.mode === 'exact_time') {
       const exact = result.rows.filter((row) => minuteOfDay(row.start_time) === exactMinutes);
-      const choices = (exact.length
-        ? exact
-        : [...result.rows].sort((a, b) => Math.abs(minuteOfDay(a.start_time) - (exactMinutes ?? 0)) - Math.abs(minuteOfDay(b.start_time) - (exactMinutes ?? 0))))
+      const choices = (
+        exact.length
+          ? exact
+          : [...result.rows].sort(
+              (a, b) =>
+                Math.abs(minuteOfDay(a.start_time) - (exactMinutes ?? 0)) -
+                Math.abs(minuteOfDay(b.start_time) - (exactMinutes ?? 0))
+            )
+      )
         .slice(0, 3)
         .map((row) => publicSlot(row, duration.minutes, input.serviceId));
-      return { ...base, ok: exact.length > 0, status: exact.length ? 'available' : 'requested_time_unavailable', choices };
+      return {
+        ...base,
+        ok: exact.length > 0,
+        status: exact.length ? 'available' : 'requested_time_unavailable',
+        choices,
+      };
     }
 
-    const byDoctor = new Map<string, { doctorName: string; doctorRank: string; department: string; rows: AvailabilityRow[] }>();
+    const byDoctor = new Map<
+      string,
+      { doctorName: string; doctorRank: string; department: string; rows: AvailabilityRow[] }
+    >();
     for (const row of result.rows) {
       const existing = byDoctor.get(row.doctor_id) ?? {
         doctorName: row.doctor_name,

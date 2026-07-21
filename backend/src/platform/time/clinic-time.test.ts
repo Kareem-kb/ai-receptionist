@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseClinicExactTimeToMinutes, resolveClinicDateInput } from './clinic-time.js';
+import {
+  formatClinicDateTimeForPrompt,
+  parseClinicExactTimeToMinutes,
+  resolveClinicDateInput,
+} from './clinic-time.js';
 
 describe('clinic time helpers', () => {
   const tuesdayInJeddah = new Date('2026-07-07T09:00:00+03:00');
@@ -16,5 +20,11 @@ describe('clinic time helpers', () => {
   it('parses Arabic exact times and Arabic numerals', () => {
     expect(parseClinicExactTimeToMinutes('الساعة ٤:٣٠ م')).toBe(16 * 60 + 30);
     expect(parseClinicExactTimeToMinutes('٤ ونص', 'afternoon')).toBe(16 * 60 + 30);
+  });
+
+  it('describes the system clock as Jeddah time without exposing Riyadh as the clinic city', () => {
+    const context = formatClinicDateTimeForPrompt(tuesdayInJeddah);
+    expect(context).toContain('Jeddah time (UTC+03:00)');
+    expect(context).not.toContain('Riyadh');
   });
 });

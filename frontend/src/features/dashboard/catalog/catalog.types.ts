@@ -2,14 +2,28 @@ export type CatalogRole = 'admin' | 'staff' | 'clinician';
 export type ServiceStatus = 'draft' | 'active' | 'inactive' | 'retired';
 export type PriceType = 'fixed' | 'range' | 'starting_at' | 'included' | 'quote_required';
 export type PriceApprovalStatus = 'draft' | 'approved' | 'retired';
+export type CatalogOfferStatus = 'draft' | 'active' | 'inactive' | 'expired';
+export type CatalogOfferDisplayStatus =
+  | Exclude<CatalogOfferStatus, 'active'>
+  | 'effective'
+  | 'scheduled'
+  | 'ineffective';
 
 export interface CatalogVariant {
   id: string;
+  serviceId: string;
   code: string;
   scopeType: 'service' | 'doctor' | 'department' | 'rank' | 'age';
+  doctorId: string | null;
+  department: string | null;
+  doctorRank: string | null;
+  adultApplicable: boolean | null;
+  pediatricApplicable: boolean | null;
+  minAgeYears: number | null;
+  maxAgeYears: number | null;
   nameEn: string | null;
   nameAr: string | null;
-  status: string;
+  status: 'active' | 'inactive' | 'retired';
 }
 
 export interface CatalogPriceVersion {
@@ -75,6 +89,8 @@ export interface CatalogService {
   safetyLevel: string;
   safetyNotesEn: string;
   safetyNotesAr: string;
+  searchAliasesEn: string[];
+  searchAliasesAr: string[];
   status: ServiceStatus;
   source: string;
   approver: string | null;
@@ -101,7 +117,9 @@ export interface CatalogOffer {
   startsAt: string;
   endsAt: string | null;
   priority: number;
-  status: 'draft' | 'active' | 'inactive' | 'expired';
+  status: CatalogOfferStatus;
+  effectiveState?: CatalogOfferDisplayStatus;
+  isEffective: boolean;
   approver: string | null;
   reviewDate: string | null;
 }
@@ -112,6 +130,9 @@ export interface CatalogDoctorProfile {
   nameAr: string;
   department: string;
   rank: string;
+  languages: string[];
+  clinicalFocus: string;
+  scheduleSummary: string;
   biographyEn: string;
   biographyAr: string;
   expertiseEn: string[];
@@ -129,6 +150,8 @@ export interface CatalogGuidanceCard {
   code: string;
   topicEn: string;
   topicAr: string;
+  symptomKeywordsEn: string[];
+  symptomKeywordsAr: string[];
   redFlagsEn: string[];
   redFlagsAr: string[];
   comfortGuidanceEn: string[];
@@ -140,6 +163,14 @@ export interface CatalogGuidanceCard {
   status: 'draft' | 'approved' | 'retired';
   clinicalApprover: string | null;
   reviewDate: string | null;
+}
+
+export interface CatalogDepartment {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CatalogChangeEvent {
@@ -176,5 +207,6 @@ export interface CatalogDashboardData {
   offers: CatalogOffer[];
   doctorProfiles: CatalogDoctorProfile[];
   careGuidance: CatalogGuidanceCard[];
+  departments?: CatalogDepartment[];
   recentChanges: CatalogChangeEvent[];
 }

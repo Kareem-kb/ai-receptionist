@@ -46,6 +46,14 @@ const toolConfig = {
   },
 };
 
+const whatsappToolConfig = {
+  configurable: {
+    channelIdentityId: 'whatsapp-identity-id',
+    thread_id: 'whatsapp-conversation-id',
+    channel: 'whatsapp',
+  },
+};
+
 describe('optional WhatsApp phone verification tools', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -54,11 +62,25 @@ describe('optional WhatsApp phone verification tools', () => {
     mocks.poolQuery.mockResolvedValue({ rows: [{ detected_language: 'en' }] });
   });
 
+  it('does not request a second verification for a WhatsApp conversation', async () => {
+    const result = JSON.parse(
+      await startPhoneVerificationTool.invoke({ phone: '+15551234567' }, whatsappToolConfig)
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      status: 'already_verified',
+      resumeOriginalAction: true,
+    });
+    expect(mocks.getIdentityPrincipal).not.toHaveBeenCalled();
+    expect(mocks.startPhoneVerification).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppVerificationCode).not.toHaveBeenCalled();
+  });
+
   it('returns a safe unavailable response instead of starting verification', async () => {
-    const result = JSON.parse(await startPhoneVerificationTool.invoke(
-      { phone: '+15551234567' },
-      toolConfig,
-    ));
+    const result = JSON.parse(
+      await startPhoneVerificationTool.invoke({ phone: '+15551234567' }, toolConfig)
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -74,22 +96,52 @@ describe('optional WhatsApp phone verification tools', () => {
   it('returns the unavailable response in Arabic for an Arabic conversation', async () => {
     mocks.poolQuery.mockResolvedValue({ rows: [{ detected_language: 'ar' }] });
 
-    const result = JSON.parse(await startPhoneVerificationTool.invoke(
-      { phone: '+15551234567' },
-      toolConfig,
-    ));
+    const result = JSON.parse(
+      await startPhoneVerificationTool.invoke({ phone: '+15551234567' }, toolConfig)
+    );
 
     expect(result.status).toBe('verification_not_configured');
-    expect(result.message).toBe('عذراً، التحقق من رقم الهاتف غير مُعدّ حالياً. يرجى المحاولة لاحقاً.');
+    expect(result.message).toBe(
+      'عذراً، التحقق من رقم الهاتف غير مُعدّ حالياً. يرجى المحاولة لاحقاً.'
+    );
   });
 
   it('does not attempt to confirm a code while verification is disabled', async () => {
-    const result = JSON.parse(await confirmPhoneVerificationTool.invoke(
-      { code: '123456' },
-      toolConfig,
-    ));
+    const result = JSON.parse(
+      await confirmPhoneVerificationTool.invoke({ code: '123456' }, toolConfig)
+    );
 
     expect(result.status).toBe('verification_not_configured');
     expect(mocks.confirmPhoneVerification).not.toHaveBeenCalled();
+  });
+
+  it('resumes with the current persisted state, including explicit stale-state clears', async () => {
+    mocks.isWhatsAppAuthenticationConfigured.mockReturnValue(true);
+    mocks.confirmPhoneVerification.mockResolvedValue(undefined);
+    mocks.getWorkflowState.mockResolvedValue({
+      selectedServiceId: 'service-1',
+      eligibleDoctorIds: [],
+      selectedSlot: null,
+      pendingActionId: null,
+    });
+
+    const result = JSON.parse(
+      await confirmPhoneVerificationTool.invoke({ code: '123456' }, toolConfig)
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      status: 'verified',
+      resumeOriginalAction: true,
+      resumeState: {
+        selectedServiceId: 'service-1',
+        eligibleDoctorIds: [],
+        selectedSlot: null,
+        pendingActionId: null,
+      },
+    });
+    expect(mocks.getWorkflowState).toHaveBeenCalledWith(
+      expect.objectContaining({ configurable: toolConfig.configurable })
+    );
   });
 });

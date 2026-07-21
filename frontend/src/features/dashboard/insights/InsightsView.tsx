@@ -31,9 +31,13 @@ export default function InsightsPage({
 }: InsightsPageProps) {
   const { t, i18n } = useTranslation();
   const locale = getFormattingLocale(i18n.language);
-  const formatNumber = (value: number) => new Intl.NumberFormat(locale).format(value);
-  const formatPercent = (value: number) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value / 100);
-  const formatMoney = (microusd: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(microusd / 1_000_000);
+  const finiteNumber = (value: unknown) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  const formatNumber = (value: unknown) => new Intl.NumberFormat(locale).format(finiteNumber(value));
+  const formatPercent = (value: unknown) => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(finiteNumber(value) / 100);
+  const formatMoney = (microusd: unknown) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(finiteNumber(microusd) / 1_000_000);
   const formatTechnicalLabel = (group: 'intentLabels' | 'toolLabels', value: string) => {
     const fallback = value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
     return t(`insights.${group}.${value}`, { defaultValue: fallback });

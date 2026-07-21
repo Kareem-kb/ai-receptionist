@@ -1,11 +1,16 @@
 import { z } from 'zod';
+import { canonicalDoctorRank } from '../doctor-ranks.js';
+import { offerEligibilitySchema } from '../offer-eligibility.js';
 
-const emptyToUndefined = (value: unknown) => value === '' ? undefined : value;
+const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().optional());
 const requiredText = z.string().trim().min(1);
 const optionalNumber = z.preprocess(emptyToUndefined, z.coerce.number().nonnegative().optional());
 const optionalDate = z.preprocess(emptyToUndefined, z.iso.date().optional());
-const optionalDateTime = z.preprocess(emptyToUndefined, z.iso.datetime({ offset: true }).optional());
+const optionalDateTime = z.preprocess(
+  emptyToUndefined,
+  z.iso.datetime({ offset: true }).optional()
+);
 const jsonObjectText = z.string().superRefine((value, context) => {
   try {
     const parsed = JSON.parse(value);
@@ -16,6 +21,19 @@ const jsonObjectText = z.string().superRefine((value, context) => {
     context.addIssue({ code: 'custom', message: 'Expected valid JSON.' });
   }
 });
+const offerEligibilityJson = jsonObjectText.superRefine((value, context) => {
+  try {
+    const parsed = offerEligibilitySchema.safeParse(JSON.parse(value));
+    if (!parsed.success) {
+      context.addIssue({
+        code: 'custom',
+        message: parsed.error.issues[0]?.message ?? 'Invalid offer eligibility rules.',
+      });
+    }
+  } catch {
+    // jsonObjectText reports malformed JSON.
+  }
+});
 const tsvBoolean = z.preprocess((value) => {
   if (value === true || value === 'true' || value === 'TRUE' || value === '1') return true;
   if (value === false || value === 'false' || value === 'FALSE' || value === '0') return false;
@@ -23,7 +41,10 @@ const tsvBoolean = z.preprocess((value) => {
 }, z.boolean());
 
 export const splitList = (value: string | undefined): string[] =>
-  value?.split(';').map((item) => item.trim()).filter(Boolean) ?? [];
+  value
+    ?.split(';')
+    .map((item) => item.trim())
+    .filter(Boolean) ?? [];
 
 export const serviceRowSchema = z.object({
   code: requiredText.regex(/^[A-Z0-9][A-Z0-9._-]+$/),
@@ -34,9 +55,19 @@ export const serviceRowSchema = z.object({
   description_en: z.string(),
   description_ar: z.string(),
   category: z.enum([
-    'consultation', 'laboratory', 'imaging', 'diagnostic', 'nursing', 'procedure',
-    'physiotherapy', 'dental', 'aesthetic', 'device', 'medication_administration',
-    'package', 'administrative',
+    'consultation',
+    'laboratory',
+    'imaging',
+    'diagnostic',
+    'nursing',
+    'procedure',
+    'physiotherapy',
+    'dental',
+    'aesthetic',
+    'device',
+    'medication_administration',
+    'package',
+    'administrative',
   ]),
   department: optionalText,
   unit: requiredText,
@@ -58,21 +89,104 @@ export const serviceRowSchema = z.object({
   aliases_ar: z.string(),
 });
 
-export const variantRowSchema = z.object({
-  service_code: requiredText,
-  code: requiredText,
-  scope_type: z.enum(['service', 'doctor', 'department', 'rank', 'age']),
-  doctor_name: optionalText,
-  department: optionalText,
-  doctor_rank: optionalText,
-  adult_applicable: z.preprocess(emptyToUndefined, tsvBoolean.optional()),
-  pediatric_applicable: z.preprocess(emptyToUndefined, tsvBoolean.optional()),
-  min_age_years: optionalNumber,
-  max_age_years: optionalNumber,
-  name_en: optionalText,
-  name_ar: optionalText,
-  status: z.enum(['active', 'inactive', 'retired']),
-});
+export const variantRowSchema = z
+  .object({
+    service_code: requiredText,
+    code: requiredText.regex(/^[A-Z0-9][A-Z0-9._-]+$/),
+    scope_type: z.enum(['service', 'doctor', 'department', 'rank', 'age']),
+    doctor_name: optionalText,
+    department: optionalText,
+    doctor_rank: optionalText.transform((rank) =>
+      rank === undefined ? undefined : (canonicalDoctorRank(rank) ?? rank)
+    ),
+    adult_applicable: z.preprocess(emptyToUndefined, tsvBoolean.optional()),
+    pediatric_applicable: z.preprocess(emptyToUndefined, tsvBoolean.optional()),
+    min_age_years: optionalNumber,
+    max_age_years: optionalNumber,
+    name_en: optionalText,
+    name_ar: optionalText,
+    status: z.enum(['active', 'inactive', 'retired']),
+  })
+  .superRefine((value, context) => {
+    if (value.scope_type === 'service') {
+      context.addIssue({
+        code: 'custom',
+        path: ['scope_type'],
+        message: 'Use the base service price instead of a service-scoped variant.',
+      });
+    }
+    const selectors = {
+      doctor: value.doctor_name,
+      department: value.department,
+      rank: value.doctor_rank,
+    } as const;
+    const required = selectors[value.scope_type as keyof typeof selectors];
+    if (required === undefined && value.scope_type in selectors) {
+      context.addIssue({
+        code: 'custom',
+        path: [
+          value.scope_type === 'doctor'
+            ? 'doctor_name'
+            : value.scope_type === 'department'
+              ? 'department'
+              : 'doctor_rank',
+        ],
+        message: `The ${value.scope_type} scope requires its matching selector.`,
+      });
+    }
+    if (value.scope_type !== 'doctor' && value.doctor_name !== undefined) {
+      context.addIssue({ code: 'custom', path: ['doctor_name'], message: 'Unexpected doctor.' });
+    }
+    if (value.scope_type !== 'department' && value.department !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['department'],
+        message: 'Unexpected department.',
+      });
+    }
+    if (value.scope_type !== 'rank' && value.doctor_rank !== undefined) {
+      context.addIssue({ code: 'custom', path: ['doctor_rank'], message: 'Unexpected rank.' });
+    }
+    if (
+      value.scope_type === 'rank' &&
+      value.doctor_rank !== undefined &&
+      canonicalDoctorRank(value.doctor_rank) === undefined
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['doctor_rank'],
+        message: 'Use General Practitioner, Specialist, or Consultant for a rank route.',
+      });
+    }
+    if (
+      value.scope_type === 'age' &&
+      value.adult_applicable !== true &&
+      value.pediatric_applicable !== true
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['adult_applicable'],
+        message: 'An age variant must apply to adults or children.',
+      });
+    }
+    const hasOptionalAgeRule =
+      value.adult_applicable !== undefined ||
+      value.pediatric_applicable !== undefined ||
+      value.min_age_years !== undefined ||
+      value.max_age_years !== undefined;
+    if (
+      value.scope_type !== 'age' &&
+      hasOptionalAgeRule &&
+      value.adult_applicable !== true &&
+      value.pediatric_applicable !== true
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['adult_applicable'],
+        message: 'Age-restricted routing must apply to adults or children.',
+      });
+    }
+  });
 
 export const priceRowSchema = z.object({
   service_code: requiredText,
@@ -120,7 +234,7 @@ export const offerRowSchema = z.object({
   department: optionalText,
   discount_type: z.enum(['percentage', 'fixed_amount', 'fixed_price', 'informational']),
   discount_value: optionalNumber,
-  eligibility_json: jsonObjectText,
+  eligibility_json: offerEligibilityJson,
   starts_at: z.iso.datetime({ offset: true }),
   ends_at: optionalDateTime,
   priority: z.coerce.number().int(),

@@ -1,5 +1,9 @@
 import { pool } from '@/platform/database/pool.js';
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import {
+  CLINIC_CITY,
+  CLINIC_TIME_ZONE,
+  CLINIC_UTC_OFFSET,
+} from '@/platform/time/clinic-time.js';
 import { DEFAULT_CLINIC_NAME } from './clinic.constants.js';
 
 export type ClinicOperationsTopic = 'all' | 'hours' | 'location' | 'parking' | 'booking_policy';
@@ -72,7 +76,7 @@ export const getClinicOperations = async (input: { topic: ClinicOperationsTopic;
     ok: true,
     topic: input.topic,
     clinicName: settings.clinic_name,
-    timezone: settings.timezone,
+    timezone: `${CLINIC_CITY} time (UTC${CLINIC_UTC_OFFSET})`,
     source,
     authoritativeFor: ['hours', 'location', 'parking', 'booking_policy'],
   };

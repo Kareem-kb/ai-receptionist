@@ -1,8 +1,12 @@
 import axios from 'axios';
-import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/channel.types.js';
+import type {
+  ChannelAdapter,
+  SendTextResult,
+} from '@/features/messaging/channels/channel.types.js';
 import { pool } from '@/platform/database/pool.js';
 import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
 import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
+import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -23,11 +27,14 @@ interface MetaSendResponse {
 
 export type WhatsAppTemplateLanguage = 'en' | 'ar';
 
-export const isWhatsAppAuthenticationConfigured = (language: WhatsAppTemplateLanguage = 'en'): boolean => {
+export const isWhatsAppAuthenticationConfigured = (
+  language: WhatsAppTemplateLanguage = 'en'
+): boolean => {
   if (process.env.WHATSAPP_AUTH_ENABLED !== 'true') return false;
-  const languageCode = language === 'ar'
-    ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
-    : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
+  const languageCode =
+    language === 'ar'
+      ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
+      : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
   return Boolean(process.env.WHATSAPP_AUTH_TEMPLATE_NAME?.trim() && languageCode?.trim());
 };
 
@@ -36,24 +43,27 @@ const getAuthenticationTemplateConfig = (language: WhatsAppTemplateLanguage) => 
     throw new Error('WhatsApp phone verification is not configured yet.');
   }
   const templateName = process.env.WHATSAPP_AUTH_TEMPLATE_NAME;
-  const languageCode = language === 'ar'
-    ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
-    : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
+  const languageCode =
+    language === 'ar'
+      ? process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE_AR
+      : process.env.WHATSAPP_AUTH_TEMPLATE_LANGUAGE;
   // The configuration guard above narrows these values at runtime.
-  if (!templateName || !languageCode) throw new Error('WhatsApp phone verification is not configured yet.');
+  if (!templateName || !languageCode)
+    throw new Error('WhatsApp phone verification is not configured yet.');
   return { templateName, languageCode };
 };
 
 const getReminderTemplateConfig = (language: WhatsAppTemplateLanguage) => {
   const templateName = process.env.WHATSAPP_REMINDER_TEMPLATE_NAME;
-  const languageCode = language === 'ar'
-    ? process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR
-    : process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE;
+  const languageCode =
+    language === 'ar'
+      ? process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR
+      : process.env.WHATSAPP_REMINDER_TEMPLATE_LANGUAGE;
   if (!templateName || !languageCode) {
     throw new Error(
       language === 'ar'
         ? 'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE_AR are required for Arabic reminders.'
-        : 'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE are required for reminders.',
+        : 'WHATSAPP_REMINDER_TEMPLATE_NAME and WHATSAPP_REMINDER_TEMPLATE_LANGUAGE are required for reminders.'
     );
   }
   return { templateName, languageCode };
@@ -61,12 +71,13 @@ const getReminderTemplateConfig = (language: WhatsAppTemplateLanguage) => {
 
 const getReviewRequestTemplateConfig = (language: WhatsAppTemplateLanguage) => {
   const templateName = process.env.WHATSAPP_REVIEW_TEMPLATE_NAME;
-  const languageCode = language === 'ar'
-    ? process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR
-    : process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE;
+  const languageCode =
+    language === 'ar'
+      ? process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR
+      : process.env.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE;
   if (!templateName || !languageCode) {
     throw new Error(
-      'WHATSAPP_REVIEW_TEMPLATE_NAME and the matching template language are required for review requests.',
+      'WHATSAPP_REVIEW_TEMPLATE_NAME and the matching template language are required for review requests.'
     );
   }
   return { templateName, languageCode };
@@ -82,7 +93,7 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<Sen
       type: 'text',
       text: { body: text },
     },
-    { headers: getHeaders(), timeout: 5000 },
+    { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
@@ -90,7 +101,7 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<Sen
 export const sendWhatsAppVerificationCode = async (
   to: string,
   code: string,
-  language: WhatsAppTemplateLanguage = 'en',
+  language: WhatsAppTemplateLanguage = 'en'
 ): Promise<SendTextResult> => {
   const { templateName, languageCode } = getAuthenticationTemplateConfig(language);
   const response = await axios.post<MetaSendResponse>(
@@ -114,7 +125,7 @@ export const sendWhatsAppVerificationCode = async (
         ],
       },
     },
-    { headers: getHeaders(), timeout: 5000 },
+    { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
@@ -123,7 +134,7 @@ export const sendWhatsAppAppointmentReminder = async (
   to: string,
   doctorName: string,
   appointmentTime: string,
-  language: WhatsAppTemplateLanguage = 'en',
+  language: WhatsAppTemplateLanguage = 'en'
 ): Promise<SendTextResult> => {
   const { templateName, languageCode } = getReminderTemplateConfig(language);
   const response = await axios.post<MetaSendResponse>(
@@ -136,16 +147,18 @@ export const sendWhatsAppAppointmentReminder = async (
       template: {
         name: templateName,
         language: { code: languageCode },
-        components: [{
-          type: 'body',
-          parameters: [
-            { type: 'text', text: doctorName },
-            { type: 'text', text: appointmentTime },
-          ],
-        }],
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: stripDoctorHonorific(doctorName) },
+              { type: 'text', text: appointmentTime },
+            ],
+          },
+        ],
       },
     },
-    { headers: getHeaders(), timeout: 5000 },
+    { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
@@ -153,7 +166,7 @@ export const sendWhatsAppAppointmentReminder = async (
 export const sendWhatsAppReviewRequest = async (
   to: string,
   patientName: string,
-  language: WhatsAppTemplateLanguage = 'en',
+  language: WhatsAppTemplateLanguage = 'en'
 ): Promise<SendTextResult> => {
   const { templateName, languageCode } = getReviewRequestTemplateConfig(language);
   const response = await axios.post<MetaSendResponse>(
@@ -166,13 +179,15 @@ export const sendWhatsAppReviewRequest = async (
       template: {
         name: templateName,
         language: { code: languageCode },
-        components: [{
-          type: 'body',
-          parameters: [{ type: 'text', text: patientName }],
-        }],
+        components: [
+          {
+            type: 'body',
+            parameters: [{ type: 'text', text: patientName }],
+          },
+        ],
       },
     },
-    { headers: getHeaders(), timeout: 5000 },
+    { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
@@ -215,11 +230,15 @@ const updateLegacyWebhookStatus = async (messageIds: string[], status: 'processe
   if (!messageIds.length) return;
   await pool.query(
     `UPDATE public.processed_webhooks SET status = $1, updated_at = now() WHERE message_id = ANY($2::text[])`,
-    [status, messageIds],
+    [status, messageIds]
   );
 };
 
-const processBufferedMessages = async (senderPhone: string, texts: string[], messageIds: string[]) => {
+const processBufferedMessages = async (
+  senderPhone: string,
+  texts: string[],
+  messageIds: string[]
+) => {
   try {
     const result = await processChannelMessages({
       channel: 'whatsapp',
@@ -232,13 +251,19 @@ const processBufferedMessages = async (senderPhone: string, texts: string[], mes
     });
     await updateLegacyWebhookStatus(messageIds, result.duplicate ? 'processed' : 'processed');
   } catch (error) {
-    console.error('[WhatsApp] Failed to process a buffered message batch:', error instanceof Error ? error.message : 'unknown error');
+    console.error(
+      '[WhatsApp] Failed to process a buffered message batch:',
+      error instanceof Error ? error.message : 'unknown error'
+    );
     await updateLegacyWebhookStatus(messageIds, 'failed').catch(() => undefined);
     const arabic = texts.join(' ').match(/\p{Script=Arabic}/gu)?.length ?? 0;
     const latin = texts.join(' ').match(/[A-Za-z]/g)?.length ?? 0;
-    await sendWhatsAppMessage(senderPhone, arabic > latin
-      ? 'عذراً، حصل خلل تقني مؤقت. حاول مرة ثانية بعد قليل.'
-      : 'Sorry, there is a temporary technical issue. Please try again shortly.').catch(() => undefined);
+    await sendWhatsAppMessage(
+      senderPhone,
+      arabic > latin
+        ? 'عذرًا، حدث خلل تقني مؤقت. يُرجى المحاولة مرة أخرى بعد قليل.'
+        : 'Sorry, there is a temporary technical issue. Please try again shortly.'
+    ).catch(() => undefined);
   }
 };
 
@@ -280,7 +305,12 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
           providerMessageId: status.id,
           status: status.status,
           failureCode: status.errors?.[0]?.code ? String(status.errors[0].code) : undefined,
-        }).catch((error) => console.error('[WhatsApp] Delivery update failed:', error instanceof Error ? error.message : 'unknown error'));
+        }).catch((error) =>
+          console.error(
+            '[WhatsApp] Delivery update failed:',
+            error instanceof Error ? error.message : 'unknown error'
+          )
+        );
       }
 
       for (const message of value?.messages ?? []) {
@@ -291,12 +321,15 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
              SET status = 'pending', updated_at = now()
              WHERE public.processed_webhooks.status = 'failed'
            RETURNING message_id`,
-          [message.id],
+          [message.id]
         );
         if (!dedup.rowCount) continue;
 
         if (message.type !== 'text' || !message.text?.body) {
-          await sendWhatsAppMessage(message.from, 'حالياً أقدر أتعامل مع الرسائل النصية فقط.\nI can currently process text messages only.');
+          await sendWhatsAppMessage(
+            message.from,
+            'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
+          );
           await updateLegacyWebhookStatus([message.id], 'processed');
           continue;
         }

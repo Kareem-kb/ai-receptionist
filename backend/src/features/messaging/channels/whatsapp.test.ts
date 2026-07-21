@@ -65,8 +65,8 @@ describe('WhatsApp appointment reminders', () => {
   it('uses the configured Graph API version and approved utility template', async () => {
     const result = await sendWhatsAppAppointmentReminder(
       '15551234567',
-      'Dr. Smith',
-      'Monday, July 13 at 10:00 AM',
+      'Dr. Dr. Yasmin Tariq',
+      'Monday, July 13 at 10:00 AM'
     );
 
     expect(result).toEqual({ providerMessageId: 'wamid.123' });
@@ -80,13 +80,15 @@ describe('WhatsApp appointment reminders', () => {
         template: {
           name: 'appointment_reminder',
           language: { code: 'en_US' },
-          components: [{
-            type: 'body',
-            parameters: [
-              { type: 'text', text: 'Dr. Smith' },
-              { type: 'text', text: 'Monday, July 13 at 10:00 AM' },
-            ],
-          }],
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'Yasmin Tariq' },
+                { type: 'text', text: 'Monday, July 13 at 10:00 AM' },
+              ],
+            },
+          ],
         },
       },
       {
@@ -95,7 +97,7 @@ describe('WhatsApp appointment reminders', () => {
           'Content-Type': 'application/json',
         },
         timeout: 5000,
-      },
+      }
     );
   });
 
@@ -130,7 +132,7 @@ describe('WhatsApp appointment reminders', () => {
           'Content-Type': 'application/json',
         },
         timeout: 5000,
-      },
+      }
     );
   });
 
@@ -138,7 +140,7 @@ describe('WhatsApp appointment reminders', () => {
     process.env.WHATSAPP_AUTH_ENABLED = 'false';
 
     await expect(sendWhatsAppVerificationCode('15551234567', '123456')).rejects.toThrow(
-      'WhatsApp phone verification is not configured yet.',
+      'WhatsApp phone verification is not configured yet.'
     );
     expect(mocks.post).not.toHaveBeenCalled();
   });
@@ -147,8 +149,8 @@ describe('WhatsApp appointment reminders', () => {
     await sendWhatsAppAppointmentReminder(
       '15551234567',
       'د. أحمد',
-      '٢٠ يوليو، الساعة ١٠:٠٠ صباحًا',
-      'ar',
+      '20 يوليو، الساعة 10:00 صباحًا',
+      'ar'
     );
 
     expect(mocks.post).toHaveBeenCalledWith(
@@ -157,9 +159,18 @@ describe('WhatsApp appointment reminders', () => {
         template: expect.objectContaining({
           name: 'appointment_reminder',
           language: { code: 'ar' },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'أحمد' },
+                { type: 'text', text: '20 يوليو، الساعة 10:00 صباحًا' },
+              ],
+            },
+          ],
         }),
       }),
-      expect.any(Object),
+      expect.any(Object)
     );
   });
 
@@ -177,13 +188,17 @@ describe('WhatsApp appointment reminders', () => {
         template: {
           name: 'appointment_review_request',
           language: { code: 'ar' },
-          components: [{
-            type: 'body',
-            parameters: [{
-              type: 'text',
-              text: 'محمد',
-            }],
-          }],
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                {
+                  type: 'text',
+                  text: 'محمد',
+                },
+              ],
+            },
+          ],
         },
       },
       {
@@ -192,7 +207,7 @@ describe('WhatsApp appointment reminders', () => {
           'Content-Type': 'application/json',
         },
         timeout: 5000,
-      },
+      }
     );
   });
 
@@ -207,7 +222,7 @@ describe('WhatsApp appointment reminders', () => {
           language: { code: 'ar' },
         }),
       }),
-      expect.any(Object),
+      expect.any(Object)
     );
   });
 
@@ -229,7 +244,7 @@ describe('WhatsApp appointment reminders', () => {
           'Content-Type': 'application/json',
         },
         timeout: 5000,
-      },
+      }
     );
   });
 
@@ -237,7 +252,7 @@ describe('WhatsApp appointment reminders', () => {
     delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 
     await expect(
-      sendWhatsAppAppointmentReminder('15551234567', 'Dr. Smith', 'Tomorrow at 10:00 AM'),
+      sendWhatsAppAppointmentReminder('15551234567', 'Dr. Smith', 'Tomorrow at 10:00 AM')
     ).rejects.toThrow('WHATSAPP_PHONE_NUMBER_ID is required.');
     expect(mocks.post).not.toHaveBeenCalled();
   });

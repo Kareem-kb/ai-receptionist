@@ -13,8 +13,8 @@ describe('lean receptionist graph', () => {
     const names = agentTools.map((tool) => tool.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([
-      'get_care_guidance',
       'resolve_service',
+      'list_services',
       'find_qualified_doctors',
       'get_clinic_operations',
       'search_clinic_knowledge_base',
@@ -37,11 +37,35 @@ describe('lean receptionist graph', () => {
     }
   });
 
+  it('defines grounded patient-facing response and fallback rules', () => {
+    const prompt = getAgentSystemPrompt();
+    expect(prompt).toContain('Present choices as numbered lines');
+    expect(prompt).toContain('If resolve_service finds no match');
+    expect(prompt).toContain(
+      'Never answer a service, procedure, package, offer, insurance, or price question from memory'
+    );
+    expect(prompt).toContain(
+      'Never claim that an action succeeded unless the corresponding tool explicitly returned success'
+    );
+    expect(prompt).toContain('A symptom such as pain is not a named service or procedure');
+    expect(prompt).toContain('Do not mention or propose an X-ray');
+    expect(prompt).toContain('When a patient gives only a vague symptom');
+    expect(prompt).toContain('For nonspecific dental or mouth pain');
+    expect(prompt).toContain('generate visitReason yourself');
+    expect(prompt).toContain('never ask the patient what to write as the reason');
+    expect(prompt).toContain('Never infer a diagnosis');
+    expect(prompt).not.toContain('Three options may use one flat hyphen list');
+  });
+
   it('uses one GPT-5.4-mini model and no responder model', () => {
     const graph = readFileSync(new URL('./graph.ts', import.meta.url), 'utf8');
     expect(graph).toContain("MODEL_NAME = 'gpt-5.4-mini'");
     expect(graph).toContain('useResponsesApi: true');
     expect(graph).toContain('model.bindTools(agentTools)');
+    expect(graph).toContain("tool_choice: 'list_services'");
+    expect(graph).toContain('shouldForceServiceDiscovery(state.messages)');
+    expect(graph).toContain("tool_choice: 'none'");
+    expect(graph).toContain('hasServiceDiscoveryResult(state.messages)');
     expect(graph).toContain('new ToolNode(agentTools)');
     expect(graph).not.toMatch(/ChatGoogleGenerativeAI|responderModel|responderNode/);
     expect(graph.match(/initChatModel\(/g)).toHaveLength(1);

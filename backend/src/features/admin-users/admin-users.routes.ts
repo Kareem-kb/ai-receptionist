@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAdmin } from '@/platform/auth/auth.middleware.js';
@@ -7,6 +7,27 @@ export const adminUsersRouter = Router();
 
 const adminUserSchema = z.object({
   email: z.string().trim().email().max(254),
+});
+
+const dashboardRoles = ['admin', 'staff', 'clinician'] as const;
+type DashboardRole = (typeof dashboardRoles)[number];
+
+const dashboardRole = (user: User): DashboardRole | null => {
+  const role = user.app_metadata?.role;
+  return dashboardRoles.find((candidate) => candidate === role) ?? null;
+};
+
+const dashboardUserResponse = (user: User, role: DashboardRole) => ({
+  id: user.id,
+  email: user.email ?? null,
+  role,
+  createdAt: user.created_at,
+  lastSignInAt: user.last_sign_in_at ?? null,
+  status: user.banned_until && Date.parse(user.banned_until) > Date.now()
+    ? 'blocked' as const
+    : user.last_sign_in_at
+      ? 'active' as const
+      : 'never_signed_in' as const,
 });
 
 let adminClient: SupabaseClient | undefined;
@@ -22,6 +43,39 @@ const getAdminClient = (): SupabaseClient | null => {
   });
   return adminClient;
 };
+
+adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
+  const supabaseAdmin = getAdminClient();
+  if (!supabaseAdmin) {
+    res.status(503).json({ error: 'Admin user listing is not configured' });
+    return;
+  }
+
+  const perPage = 1000;
+  const authUsers: User[] = [];
+
+  for (let page = 1; page <= 1000; page += 1) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+    if (error) {
+      console.error('Failed to list dashboard users:', error);
+      res.status(502).json({ error: 'Failed to list dashboard users' });
+      return;
+    }
+
+    authUsers.push(...data.users);
+    if (data.users.length < perPage || (data.total > 0 && authUsers.length >= data.total)) break;
+  }
+
+  const users = authUsers
+    .map((user) => {
+      const role = dashboardRole(user);
+      return role ? dashboardUserResponse(user, role) : null;
+    })
+    .filter((user): user is NonNullable<typeof user> => user !== null)
+    .sort((left, right) => left.email?.localeCompare(right.email ?? '') ?? 1);
+
+  res.json({ users });
+});
 
 adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
   const parsed = adminUserSchema.safeParse(req.body);

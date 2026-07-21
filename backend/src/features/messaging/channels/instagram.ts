@@ -1,10 +1,16 @@
 import axios from 'axios';
-import type { ChannelAdapter, SendTextResult } from '@/features/messaging/channels/channel.types.js';
+import type {
+  ChannelAdapter,
+  SendTextResult,
+} from '@/features/messaging/channels/channel.types.js';
 import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 
 const graphVersion = () => process.env.META_GRAPH_API_VERSION || 'v19.0';
 
-export const sendInstagramMessage = async (recipientId: string, text: string): Promise<SendTextResult> => {
+export const sendInstagramMessage = async (
+  recipientId: string,
+  text: string
+): Promise<SendTextResult> => {
   const token = process.env.INSTAGRAM_ACCESS_TOKEN;
   const pageId = process.env.INSTAGRAM_PAGE_ID;
   if (!token || !pageId) throw new Error('Instagram messaging is not configured.');
@@ -18,7 +24,7 @@ export const sendInstagramMessage = async (recipientId: string, text: string): P
     {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       timeout: 5000,
-    },
+    }
   );
   return { providerMessageId: response.data.message_id };
 };
@@ -44,7 +50,9 @@ interface InstagramWebhookPayload {
   }>;
 }
 
-export const processIncomingInstagramMessage = async (body: InstagramWebhookPayload): Promise<void> => {
+export const processIncomingInstagramMessage = async (
+  body: InstagramWebhookPayload
+): Promise<void> => {
   for (const entry of body.entry ?? []) {
     for (const event of entry.messaging ?? []) {
       const senderId = event.sender?.id;
@@ -52,7 +60,10 @@ export const processIncomingInstagramMessage = async (body: InstagramWebhookPayl
       const messageId = message?.mid;
       if (!senderId || !messageId || !message || message.is_echo) continue;
       if (!message.text) {
-        await sendInstagramMessage(senderId, 'حالياً أقدر أتعامل مع الرسائل النصية فقط.\nI can currently process text messages only.');
+        await sendInstagramMessage(
+          senderId,
+          'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
+        );
         continue;
       }
       await processChannelMessages({

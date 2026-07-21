@@ -1,26 +1,110 @@
+import { AIMessage } from '@langchain/core/messages';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   stream: vi.fn(),
   care: vi.fn(),
+  clearHistory: vi.fn(),
+  getOrCreateIdentity: vi.fn(),
+  getPrincipal: vi.fn(),
+  recordInbound: vi.fn(),
+  getOrCreateConversation: vi.fn(),
+  createAiRun: vi.fn(),
+  completeAiRun: vi.fn(),
+  markInbound: vi.fn(),
+  recordOutbound: vi.fn(),
+  recordModelUsage: vi.fn(),
+  recordToolStarted: vi.fn(),
+  recordToolCompleted: vi.fn(),
 }));
 
 vi.mock('./agent/graph.js', () => ({ agent: { stream: mocks.stream } }));
 vi.mock('@/features/catalog/care-guidance.service.js', () => ({
-  needsCarePreflight: () => true,
   getCareGuidance: mocks.care,
 }));
+vi.mock('@/platform/database/checkpointer.js', () => ({
+  clearThreadHistoryIfExpired: mocks.clearHistory,
+}));
+vi.mock('@/features/identity/identity.service.js', () => ({
+  getOrCreateChannelIdentity: mocks.getOrCreateIdentity,
+  getIdentityPrincipal: mocks.getPrincipal,
+}));
+vi.mock('@/features/catalog/catalog-runtime.js', () => ({
+  getActiveCatalogVersion: () => 'catalog-test',
+}));
+vi.mock('@/platform/observability/telemetry.js', () => ({
+  AGENT_VERSION: 'agent-test',
+  PROMPT_VERSION: 'prompt-test',
+  completeAiRun: mocks.completeAiRun,
+  createAiRun: mocks.createAiRun,
+  detectLanguage: () => 'en',
+  emptyModelUsage: () => ({
+    inputTokens: 0,
+    outputTokens: 0,
+    calls: 0,
+    estimatedCostMicrousd: 0,
+  }),
+  getOrCreateConversation: mocks.getOrCreateConversation,
+  inferIntentFromTools: () => 'information',
+  markInboundMessagesProcessed: mocks.markInbound,
+  recordInboundMessage: mocks.recordInbound,
+  recordModelUsage: mocks.recordModelUsage,
+  recordOutboundMessage: mocks.recordOutbound,
+  recordToolCompleted: mocks.recordToolCompleted,
+  recordToolStarted: mocks.recordToolStarted,
+}));
 
-import { streamReceptionistTurn } from './receptionist.service.js';
+import { processChannelMessages, streamReceptionistTurn } from './receptionist.service.js';
 
 beforeEach(() => {
   mocks.stream.mockReset().mockResolvedValue({
-    async *[Symbol.asyncIterator]() { /* no streamed messages needed */ },
+    async *[Symbol.asyncIterator]() {
+      /* no streamed messages needed */
+    },
   });
   mocks.care.mockReset().mockResolvedValue({ ok: true, safetyLevel: 'routine' });
+  mocks.clearHistory.mockReset().mockResolvedValue({ cleared: false, patientName: null });
+  mocks.getOrCreateIdentity.mockReset().mockResolvedValue({ id: 'identity-1' });
+  mocks.getPrincipal.mockReset().mockResolvedValue({
+    verified: true,
+    patientPhone: '+966500000000',
+    customerId: 'customer-1',
+  });
+  mocks.recordInbound.mockReset().mockResolvedValue(true);
+  mocks.getOrCreateConversation.mockReset().mockResolvedValue('conversation-1');
+  mocks.createAiRun.mockReset().mockResolvedValue('run-1');
+  mocks.completeAiRun.mockReset().mockResolvedValue(undefined);
+  mocks.markInbound.mockReset().mockResolvedValue(undefined);
+  mocks.recordOutbound.mockReset().mockResolvedValue(undefined);
+  mocks.recordModelUsage.mockReset().mockResolvedValue(0);
+  mocks.recordToolStarted.mockReset().mockResolvedValue(undefined);
+  mocks.recordToolCompleted.mockReset().mockResolvedValue(undefined);
 });
 
 describe('receptionist turn parity', () => {
+  it('screens a database-only red-flag phrase before invoking the model', async () => {
+    mocks.care.mockResolvedValue({
+      ok: true,
+      redFlagDetected: true,
+      safetyLevel: 'emergency',
+      suppressPricing: true,
+      escalation: 'Call 997 now.',
+    });
+
+    const { initialMessages } = await streamReceptionistTurn({
+      text: 'A sudden curtain came over my vision',
+      threadId: 'db-red-flag-thread',
+    });
+
+    expect(mocks.care).toHaveBeenCalledWith({
+      patientMessage: 'A sudden curtain came over my vision',
+      language: 'en',
+    });
+    expect(initialMessages[0]?.content).toContain('[Deterministic Care Preflight]');
+    expect(initialMessages[0]?.content).toContain('"redFlagDetected":true');
+    expect(initialMessages.at(-1)?.content).toBe('A sudden curtain came over my vision');
+  });
+
   it('uses the same agent and care-preflight pipeline for local and channel turns', async () => {
     await streamReceptionistTurn({ text: 'I have pain', threadId: 'local-thread' });
     await streamReceptionistTurn({
@@ -36,14 +120,48 @@ describe('receptionist turn parity', () => {
     const [channelState, channelConfig] = mocks.stream.mock.calls[1];
     expect(localState.messages.at(-1)?.content).toBe('I have pain');
     expect(channelState.messages.at(-1)?.content).toBe('I have pain');
-    expect(localConfig.configurable).toEqual(expect.objectContaining({
-      thread_id: 'local-thread',
-      currentUserText: 'I have pain',
-    }));
-    expect(channelConfig.configurable).toEqual(expect.objectContaining({
-      thread_id: 'channel-thread',
-      currentUserText: 'I have pain',
-      channel: 'website',
-    }));
+    expect(localConfig.configurable).toEqual(
+      expect.objectContaining({
+        thread_id: 'local-thread',
+        currentUserText: 'I have pain',
+      })
+    );
+    expect(channelConfig.configurable).toEqual(
+      expect.objectContaining({
+        thread_id: 'channel-thread',
+        currentUserText: 'I have pain',
+        channel: 'website',
+      })
+    );
+  });
+
+  it('delivers the finalized replacement when a raw draft shares its message ID', async () => {
+    const rawDraft = new AIMessage('The consultation costs SAR 9999.');
+    rawDraft.id = 'shared-message-id';
+    const groundedFinal = new AIMessage(
+      'I could not find an approved clinic price, so I cannot quote an amount yet.'
+    );
+    groundedFinal.id = 'shared-message-id';
+    mocks.stream.mockResolvedValue({
+      async *[Symbol.asyncIterator]() {
+        yield { messages: [rawDraft] };
+        yield { messages: [groundedFinal] };
+      },
+    });
+    const sendText = vi.fn().mockResolvedValue({ providerMessageId: 'outbound-1' });
+
+    const result = await processChannelMessages({
+      channel: 'whatsapp',
+      channelAccountId: 'account-1',
+      externalUserId: 'external-1',
+      providerMessageIds: ['inbound-1'],
+      texts: ['How much is a consultation?'],
+      verifiedByChannel: true,
+      sendText,
+    });
+
+    expect(result.reply).toBe(groundedFinal.content);
+    expect(sendText).toHaveBeenCalledWith('external-1', groundedFinal.content);
+    expect(sendText).not.toHaveBeenCalledWith('external-1', rawDraft.content);
   });
 });
