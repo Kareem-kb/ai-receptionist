@@ -80,7 +80,7 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
     if (lang === 'ar') {
       title = titleAr;
       description = `المريض: ${cleanPatient}\\nالدكتور: ${apt.doctor_name}\\nالسبب: ${cleanReason}\\n\\nرقم المستشفى: +966 12 555 0100\\nالموقع: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
-      locationStr = 'مبنى ٤٥، شارع الأمير سلطان، حي الزهراء، جدة ٢٣٥٢١، المملكة العربية السعودية';
+      locationStr = 'مبنى 45، شارع الأمير سلطان، حي الزهراء، جدة 23521، المملكة العربية السعودية';
       hospitalName = 'مستشفى شرق جدة العام';
     }
 

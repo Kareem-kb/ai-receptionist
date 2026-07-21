@@ -13,6 +13,7 @@ const baseRequiredVariables = [
 
 const productionRequiredVariables = [
   'BASE_URL',
+  'SUPABASE_SECRET_KEY',
   'APPOINTMENT_ACTION_SECRET',
   'WEBSITE_CHAT_ALLOWED_ORIGINS',
   'WHATSAPP_ACCESS_TOKEN',

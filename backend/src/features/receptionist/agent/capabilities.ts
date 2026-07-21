@@ -8,13 +8,20 @@ import {
   rescheduleAppointment,
   getPatientBookings,
 } from '@/features/receptionist/tools/appointments.tools.js';
-import { confirmPhoneVerificationTool, startPhoneVerificationTool } from '@/features/receptionist/tools/identity.tools.js';
-import { getCareGuidanceTool, findQualifiedDoctorsTool, resolveServiceTool } from '@/features/receptionist/tools/catalog.tools.js';
+import {
+  confirmPhoneVerificationTool,
+  startPhoneVerificationTool,
+} from '@/features/receptionist/tools/identity.tools.js';
+import {
+  findQualifiedDoctorsTool,
+  listServicesTool,
+  resolveServiceTool,
+} from '@/features/receptionist/tools/catalog.tools.js';
 import { getClinicOperationsTool } from '@/features/receptionist/tools/clinic.tools.js';
 
 export const agentTools: StructuredToolInterface[] = [
-  getCareGuidanceTool,
   resolveServiceTool,
+  listServicesTool,
   findQualifiedDoctorsTool,
   getClinicOperationsTool,
   searchClinicKnowledgeBase,

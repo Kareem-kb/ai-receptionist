@@ -1,4 +1,3 @@
-import { CalendarCheck, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AppointmentStatus } from '@/features/dashboard/appointments/appointments.types';
 import type { DashboardData } from './overview.types';
@@ -9,7 +8,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/shared/ui/card';
@@ -38,14 +36,10 @@ export default function OverviewPage({ data, onStatusChange }: OverviewPageProps
     {
       label: t('overview.appointmentsToday'),
       value: formatNumber(data.kpis?.appointmentsToday ?? 0),
-      detail: t('overview.liveScheduling'),
-      icon: CalendarCheck,
     },
     {
       label: t('overview.uniquePatients'),
       value: formatNumber(data.kpis?.uniquePatients ?? 0),
-      detail: t('overview.distinctBookings'),
-      icon: Users,
     },
   ];
 
@@ -66,10 +60,6 @@ export default function OverviewPage({ data, onStatusChange }: OverviewPageProps
               <CardDescription>{metric.label}</CardDescription>
               <CardTitle className="text-3xl font-semibold tabular-nums">{metric.value}</CardTitle>
             </CardHeader>
-            <CardFooter className="justify-between text-xs text-muted-foreground">
-              <span>{metric.detail}</span>
-              <metric.icon className="size-4" />
-            </CardFooter>
           </Card>
         ))}
       </div>

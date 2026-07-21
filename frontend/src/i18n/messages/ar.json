@@ -7,6 +7,7 @@
     "arabic": "العربية",
     "jeddahTime": "بتوقيت جدة",
     "close": "إغلاق",
+    "cancel": "إلغاء",
     "moreInformation": "معلومات إضافية عن {{label}}",
     "tryAgain": "حاول مرة أخرى",
     "configurationError": "إعدادات لوحة التحكم غير مكتملة",
@@ -37,7 +38,7 @@
     "resetTitle": "إعادة تعيين كلمة المرور",
     "resetDescription": "أدخل البريد الإلكتروني للموظف وسنرسل رابطًا آمنًا لإعادة تعيين كلمة المرور.",
     "validEmailRequired": "أدخل بريدًا إلكترونيًا صحيحًا.",
-    "sendReset": "إرسال رابط التعيين",
+    "sendReset": "إرسال رابط إعادة التعيين",
     "sendingReset": "جارٍ إرسال الرابط…",
     "resetSent": "إذا كان هناك حساب بهذا البريد، فسيصلك رابط إعادة تعيين كلمة المرور.",
     "resetError": "تعذّر إرسال رابط إعادة التعيين. تحقق من الاتصال وحاول مرة أخرى.",
@@ -65,6 +66,7 @@
     "calendar": "التقويم",
     "insights": "الإحصاءات",
     "catalog": "الكتالوج",
+    "adminUsers": "مستخدمو الإدارة",
     "activeAgent": "الوكيل النشط",
     "bookingAgent": "وكيل الحجز",
     "clinicAdmin": "مدير العيادة",
@@ -91,7 +93,46 @@
     "insightsDescription": "نتائج العمليات وتحويل العملاء",
     "catalogTitle": "إدارة الكتالوج",
     "catalogDescription": "الخدمات والأسعار والعروض والتوجيه والإرشادات المعتمدة",
+    "adminUsersTitle": "مستخدمو الإدارة",
+    "adminUsersDescription": "دعوة مسؤولين للوصول إلى لوحة تحكم العيادة",
     "updated": "آخر تحديث {{time}}"
+  },
+  "adminUsers": {
+    "title": "إضافة مسؤول",
+    "description": "أنشئ الحساب بالبريد الإلكتروني. سيستخدم المسؤول خيار \"نسيت كلمة المرور؟\" في صفحة الدخول لتعيين كلمة المرور الأولى.",
+    "email": "البريد الإلكتروني",
+    "placeholder": "admin@clinic.com",
+    "create": "إضافة المسؤول",
+    "creating": "جارٍ إضافة المسؤول…",
+    "success": "تمت إضافة {{email}}. اطلب منه استخدام \"نسيت كلمة المرور؟\" قبل تسجيل الدخول.",
+    "alreadyExists": "يوجد مستخدم بهذا البريد الإلكتروني بالفعل.",
+    "generic": "تعذّرت إضافة هذا المسؤول. حاول مرة أخرى.",
+    "listTitle": "صلاحية الوصول إلى لوحة التحكم",
+    "listDescription": "عدد الحسابات التي لديها صلاحية الوصول إلى لوحة التحكم: {{count}}.",
+    "refresh": "تحديث مستخدمي لوحة التحكم",
+    "loading": "جارٍ تحميل مستخدمي لوحة التحكم",
+    "listError": "تعذّر تحميل مستخدمي لوحة التحكم.",
+    "listNotConfigured": "إدارة مستخدمي لوحة التحكم غير مهيأة على الخادم.",
+    "listForbidden": "لم يعد حسابك يملك صلاحية إدارة مستخدمي لوحة التحكم. سجّل الدخول مرة أخرى إذا تغيّر دورك مؤخرًا.",
+    "empty": "لم يتم العثور على مستخدمين للوحة التحكم.",
+    "role": "الدور",
+    "status": "الحالة",
+    "createdAt": "تاريخ الإضافة",
+    "lastSignIn": "آخر تسجيل دخول",
+    "never": "لم يسجل الدخول",
+    "unknownDate": "غير معروف",
+    "noEmail": "لا يوجد بريد إلكتروني",
+    "currentUser": "أنت",
+    "roles": {
+      "admin": "مسؤول",
+      "staff": "موظف",
+      "clinician": "ممارس صحي"
+    },
+    "statuses": {
+      "active": "نشط",
+      "blocked": "محظور",
+      "never_signed_in": "لم يسجل الدخول"
+    }
   },
   "overview": {
     "partialError": "تعذّر تحديث بعض المصادر: {{sources}}. ما زالت بيانات المصادر الأخرى الناجحة معروضة.",
@@ -103,7 +144,9 @@
     "distinctBookings": "هويات حجز مميزة"
   },
   "workload": {
-    "title": "عبء عمل الأطباء"
+    "title": "المواعيد حسب الطبيب",
+    "appointments": "المواعيد",
+    "scrollLabel": "مخطط المواعيد حسب الطبيب. مرّر أفقيًا لعرض المزيد من الأطباء."
   },
   "appointmentsTable": {
     "title": "آخر تغييرات المواعيد",
@@ -114,8 +157,8 @@
     "status": "الحالة",
     "actions": "الإجراءات",
     "cancel": "إلغاء",
-    "complete": "مكتمل",
-    "noShow": "لم يحضر",
+    "complete": "إكمال",
+    "noShow": "تسجيل عدم الحضور",
     "updateFailed": "تعذّر تحديث حالة الموعد.",
     "empty": "لا توجد مواعيد حديثة."
   },
@@ -145,7 +188,7 @@
     "doctor": "الطبيب",
     "selectDoctor": "اختر طبيبًا",
     "patientName": "اسم المريض",
-    "patientPhone": "رقم المريض",
+    "patientPhone": "رقم هاتف المريض",
     "date": "التاريخ",
     "time": "الوقت",
     "selectTime": "اختر الوقت",
@@ -158,7 +201,7 @@
     "invalidPhone": "أدخل رقم هاتف صحيحًا.",
     "invalidDate": "اختر تاريخًا من اليوم وحتى الأشهر الأربعة المقبلة.",
     "doctorUnavailable": "اختر طبيبًا متاحًا.",
-    "invalidTime": "اختر موعدًا متاحًا عند بداية الساعة أو النصف.",
+    "invalidTime": "اختر موعدًا متاحًا يبدأ عند تمام الساعة أو نصفها.",
     "slotUnavailable": "لدى هذا الطبيب موعد في هذا الوقت.",
     "createFailed": "تعذّر إنشاء الموعد.",
     "rescheduleFailed": "تعذّرت إعادة جدولة الموعد.",
@@ -183,7 +226,9 @@
     "failedRunsDetail": "{{count}} عملية فاشلة",
     "bookingConversion": "تحويل المحادثات إلى حجوزات",
     "bookingsDetail": "{{count}} حجزًا عبر الذكاء الاصطناعي",
-    "billableCost": "الاستخدام القابل للفوترة",
+    "aiBookings": "الحجوزات عبر الذكاء الاصطناعي",
+    "aiBookingsValue": "{{ai}}/{{total}}",
+    "billableCost": "التكلفة القابلة للفوترة",
     "actualCostDetail": "تكلفة المزود {{cost}}",
     "chartTitle": "الرسائل والحجوزات",
     "chartDescription": "النشاط المسجل عبر القنوات خلال الفترة المحددة.",
@@ -198,7 +243,6 @@
     "channelPerformanceDescription": "التحويل والتكلفة لكل نقطة تواصل مع العملاء.",
     "channel": "القناة",
     "actualCost": "تكلفة المزود",
-    "billableCost": "التكلفة + 15٪",
     "intentBreakdown": "هدف العميل",
     "toolBreakdown": "إجراءات الذكاء الاصطناعي",
     "intentLabels": {
@@ -209,6 +253,7 @@
       "booking_management": "إدارة المواعيد",
       "identity_verification": "التحقق من الهوية",
       "information": "معلومات العيادة",
+      "care_guidance": "إرشادات الرعاية",
       "clarification": "طلب توضيح",
       "other": "محادثة عامة"
     },
@@ -220,6 +265,7 @@
       "cancel_appointment": "إلغاء موعد",
       "reschedule_appointment": "إعادة جدولة موعد",
       "get_patient_bookings": "عرض مواعيد المريض",
+      "get_care_guidance": "تقديم إرشادات الرعاية",
       "start_phone_verification": "بدء التحقق من رقم الهاتف",
       "confirm_phone_verification": "تأكيد رقم الهاتف"
     },
@@ -227,6 +273,7 @@
       "conversations": "جلسة واحدة للعميل عبر قناة واحدة، وتبقى مفتوحة لمدة تصل إلى 24 ساعة.",
       "resolutionRate": "نسبة عمليات الذكاء الاصطناعي التي اكتملت بنجاح. العمليات الفاشلة أو الفارغة تخفض هذه النسبة.",
       "bookingConversion": "نسبة المحادثات التي كان هدفها الحجز وانتهت بحجز ناجح.",
+      "aiBookings": "عدد المواعيد التي أنشأها الذكاء الاصطناعي من إجمالي المواعيد المنشأة خلال الفترة المحددة، بما فيها حجوزات الموظفين.",
       "billableCost": "تكلفة المزود مضافًا إليها هامش 15 بالمئة المحدد.",
       "actionSuccess": "نسبة إجراءات الحجز المحمية التي أكملها الذكاء الاصطناعي بنجاح.",
       "repeatPatients": "نسبة المرضى الذين لديهم أكثر من موعد خلال الفترة المحددة.",
@@ -244,6 +291,7 @@
       "booking_management": "عرض الذكاء الاصطناعي مواعيد العميل القائمة للمساعدة في إدارتها.",
       "identity_verification": "احتاج العميل إلى توثيق هاتفه قبل عرض المواعيد أو تغييرها.",
       "information": "سأل العميل عن خدمات العيادة أو الأطباء أو الأقسام أو السياسات.",
+      "care_guidance": "طلب العميل إرشادات عامة حول الرعاية أو الخطوة التالية المناسبة.",
       "clarification": "احتاج الذكاء الاصطناعي إلى معلومات إضافية قبل الإجابة أو تنفيذ الإجراء.",
       "other": "رسالة عامة لم تتطلب حجزًا أو تحققًا أو بحثًا في معلومات العيادة."
     },
@@ -255,13 +303,24 @@
       "cancel_appointment": "ألغى موعدًا مجدولًا لعميل تم التحقق من هويته.",
       "reschedule_appointment": "نقل موعد عميل تم التحقق من هويته إلى طبيب أو وقت جديد.",
       "get_patient_bookings": "استرجع المواعيد النشطة لعميل تم التحقق من هويته.",
+      "get_care_guidance": "قدّم للعميل إرشادات عامة معتمدة للرعاية.",
       "start_phone_verification": "أرسل رمز تحقق عبر واتساب إلى هاتف العميل.",
       "confirm_phone_verification": "تحقق من الرمز وربط هوية العميل."
     },
     "healthTitle": "حالة النظام تحتاج إلى الانتباه",
-    "healthKnowledgeEmpty": "قاعدة المعرفة فارغة؛ شغّل مهمة الاستيعاب قبل الاعتماد على إجابات العيادة.",
-    "healthStuckRuns": "توجد {{count}} عملية ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
-    "healthFailedMessages": "فشل إرسال {{count}} رسالة خلال آخر 24 ساعة."
+    "healthKnowledgeEmpty": "قاعدة المعرفة فارغة. شغّل مهمة الاستيعاب قبل الاعتماد على إجابات العيادة.",
+    "healthStuckRuns_zero": "لا توجد عمليات ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
+    "healthStuckRuns_one": "توجد عملية ذكاء اصطناعي واحدة عالقة لأكثر من خمس دقائق.",
+    "healthStuckRuns_two": "توجد عمليتا ذكاء اصطناعي عالقتان لأكثر من خمس دقائق.",
+    "healthStuckRuns_few": "توجد {{count}} عمليات ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
+    "healthStuckRuns_many": "توجد {{count}} عملية ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
+    "healthStuckRuns_other": "توجد {{count}} عملية ذكاء اصطناعي عالقة لأكثر من خمس دقائق.",
+    "healthFailedMessages_zero": "لم يفشل إرسال أي رسالة خلال آخر 24 ساعة.",
+    "healthFailedMessages_one": "فشل إرسال رسالة واحدة خلال آخر 24 ساعة.",
+    "healthFailedMessages_two": "فشل إرسال رسالتين خلال آخر 24 ساعة.",
+    "healthFailedMessages_few": "فشل إرسال {{count}} رسائل خلال آخر 24 ساعة.",
+    "healthFailedMessages_many": "فشل إرسال {{count}} رسالة خلال آخر 24 ساعة.",
+    "healthFailedMessages_other": "فشل إرسال {{count}} رسالة خلال آخر 24 ساعة."
   },
   "catalog": {
     "refreshFailed": "فشل آخر تحديث للكتالوج. ما زالت بيانات الكتالوج المحمّلة سابقًا معروضة.",
@@ -275,17 +334,239 @@
     "offers": "العروض",
     "doctors": "توجيه الأطباء",
     "careGuidance": "إرشادات الرعاية",
+    "departments": "الأقسام",
+    "departmentsDescription": "أدِر أسماء الأقسام بالعربية والإنجليزية لاستخدامها بشكل موحّد في الخدمات والعروض وتوجيه الأطباء وإرشادات الرعاية.",
+    "addDepartment": "إضافة قسم",
+    "editDepartment": "تعديل القسم",
+    "departmentEditorDescription": "أدخل اسم القسم بالعربية والإنجليزية لتستخدمه جميع نماذج الكتالوج بصورة موحّدة.",
+    "departmentNameEn": "اسم القسم بالإنجليزية",
+    "departmentNameAr": "اسم القسم بالعربية",
+    "noSpecificDepartment": "لا يوجد قسم محدد",
+    "deleteDepartmentTitle": "حذف القسم؟",
+    "deleteDepartmentDescription": "أنت على وشك حذف {{name}}.",
+    "deleteDepartmentWarning": "لا يمكن حذف قسم ما دام مستخدمًا في خدمة أو عرض أو ملف طبيب أو نوع سعر أو إرشاد رعاية.",
+    "confirmDeleteDepartment": "حذف القسم",
     "auditHistory": "سجل التغييرات",
+    "history": "السجل",
+    "serviceHistory": "سجل الخدمة",
+    "serviceHistoryDescription": "آخر التغييرات المرتبطة بـ {{name}}، بما فيها بيانات الخدمة والأسعار والعروض وإعدادات الباقة.",
+    "noServiceHistory": "لم تُسجّل تغييرات على هذه الخدمة بعد.",
     "catalogServices": "خدمات الكتالوج",
+    "internalReference": "رمز الخدمة",
+    "serviceCodeHelp": "معرّف ثابت يستخدمه النظام وقاعدة البيانات والتكاملات، وليس اسم الخدمة الظاهر للعملاء.",
+    "statusLabels": {
+      "draft": "مسودة",
+      "active": "نشط",
+      "inactive": "غير نشط",
+      "approved": "معتمد",
+      "retired": "موقوف",
+      "expired": "منتهي",
+      "effective": "ساري",
+      "scheduled": "مجدول",
+      "ineffective": "غير ساري"
+    },
+    "categoryLabels": {
+      "consultation": "استشارة",
+      "laboratory": "مختبر",
+      "imaging": "أشعة وتصوير",
+      "diagnostic": "تشخيص",
+      "nursing": "تمريض",
+      "procedure": "إجراء طبي",
+      "physiotherapy": "علاج طبيعي",
+      "dental": "أسنان",
+      "aesthetic": "تجميل",
+      "device": "جهاز طبي",
+      "medication_administration": "إعطاء دواء",
+      "package": "باقة",
+      "administrative": "إداري"
+    },
+    "serviceSafetyLevels": {
+      "routine": "اعتيادي",
+      "clinician_directed": "بتوجيه سريري",
+      "urgent": "عاجل",
+      "emergency": "طارئ"
+    },
+    "priceTypeLabels": {
+      "fixed": "سعر ثابت",
+      "range": "نطاق سعري",
+      "starting_at": "يبدأ من",
+      "included": "مشمول",
+      "quote_required": "يتطلب عرض سعر"
+    },
+    "discountTypeLabels": {
+      "percentage": "نسبة مئوية",
+      "fixed_amount": "مبلغ ثابت",
+      "fixed_price": "سعر ثابت",
+      "informational": "للمعلومات فقط"
+    },
+    "textAreaGuidance": {
+      "descriptionEn": {
+        "hint": "اكتب وصفًا إنجليزيًا واضحًا لما تتضمنه الخدمة أو العرض ويصلح للعرض على العميل.",
+        "example": "Example: A comprehensive medical report prepared after reviewing the patient's record."
+      },
+      "descriptionAr": {
+        "hint": "اكتب وصفًا عربيًا واضحًا لما تتضمنه الخدمة أو العرض ويصلح للعرض على العميل.",
+        "example": "مثال: تقرير طبي شامل يُعد بعد مراجعة ملف المريض."
+      },
+      "searchAliasesEn": {
+        "hint": "اذكر الكلمات الإنجليزية التي قد يستخدمها المرضى لهذه الخدمة وافصل بينها بفواصل.",
+        "example": "Example: check-up, doctor visit, consultation"
+      },
+      "searchAliasesAr": {
+        "hint": "اذكر الكلمات العربية التي قد يستخدمها المرضى لهذه الخدمة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: كشف، مراجعة، استشارة"
+      },
+      "safetyNotesEn": {
+        "hint": "وضّح بالإنجليزية الفحوصات أو القيود أو احتياطات السلامة المطلوبة.",
+        "example": "Example: Requires physician review before confirmation."
+      },
+      "safetyNotesAr": {
+        "hint": "وضّح الفحوصات أو القيود أو احتياطات السلامة المطلوبة بالعربية.",
+        "example": "مثال: تتطلب مراجعة الطبيب قبل التأكيد."
+      },
+      "insuranceNoteEn": {
+        "hint": "وضّح بالإنجليزية التغطية التأمينية أو متطلبات الموافقة.",
+        "example": "Example: Coverage depends on prior approval from the insurer."
+      },
+      "insuranceNoteAr": {
+        "hint": "وضّح التغطية التأمينية أو متطلبات الموافقة بالعربية.",
+        "example": "مثال: تعتمد التغطية على موافقة شركة التأمين المسبقة."
+      },
+      "inclusionsEn": {
+        "hint": "اذكر العناصر المشمولة بالإنجليزية وافصل بينها بفواصل.",
+        "example": "Example: Consultation, basic examination, written report"
+      },
+      "inclusionsAr": {
+        "hint": "اذكر العناصر المشمولة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: الاستشارة، الفحص الأساسي، التقرير المكتوب"
+      },
+      "exclusionsEn": {
+        "hint": "اذكر العناصر غير المشمولة بالإنجليزية وافصل بينها بفواصل.",
+        "example": "Example: Laboratory tests, medication, follow-up visit"
+      },
+      "exclusionsAr": {
+        "hint": "اذكر العناصر غير المشمولة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: التحاليل المخبرية، الأدوية، زيارة المتابعة"
+      },
+      "requiredConsumablesEn": {
+        "hint": "اذكر المستهلكات المطلوبة بالإنجليزية وافصل بينها بفواصل.",
+        "example": "Example: Sterile dressing, syringe, local anesthetic"
+      },
+      "requiredConsumablesAr": {
+        "hint": "اذكر المستهلكات المطلوبة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: ضماد معقم، حقنة، مخدر موضعي"
+      },
+      "eligibility": {
+        "hint": "استخدم خيارات طريقة الدفع والتأمين والحد الأدنى للسعر لتحديد المستفيدين من العرض.",
+        "example": "مثال: مرضى الدفع النقدي بسعر مؤهل لا يقل عن 1000 ر.س"
+      },
+      "biographyEn": {
+        "hint": "اكتب نبذة مهنية قصيرة بالإنجليزية مناسبة للموظفين والمرضى.",
+        "example": "Example: Consultant dermatologist with 10 years of experience in medical and cosmetic dermatology."
+      },
+      "biographyAr": {
+        "hint": "اكتب نبذة مهنية قصيرة بالعربية مناسبة للموظفين والمرضى.",
+        "example": "مثال: استشارية جلدية بخبرة عشر سنوات في الجلدية الطبية والتجميلية."
+      },
+      "clinicalFocus": {
+        "hint": "لخّص الحالات ومجالات الرعاية التي يتولاها الطبيب.",
+        "example": "مثال: الرعاية الوقائية وإدارة السكري والحالات المعقدة في الرعاية الأولية."
+      },
+      "scheduleSummary": {
+        "hint": "اكتب ملخصًا واضحًا لمواعيد عمل الطبيب المعتادة.",
+        "example": "مثال: من الأحد إلى الخميس، من 9 صباحًا إلى 5 مساءً."
+      },
+      "expertiseEn": {
+        "hint": "اذكر مجالات الخبرة بالإنجليزية وافصل بينها بفواصل.",
+        "example": "Example: General dentistry, cosmetic fillings, pediatric dental care"
+      },
+      "expertiseAr": {
+        "hint": "اذكر مجالات الخبرة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: طب الأسنان العام، الحشوات التجميلية، أسنان الأطفال"
+      },
+      "symptomKeywordsEn": {
+        "hint": "أضف كلمات إنجليزية شائعة قد يستخدمها المرضى وافصل بينها بفواصل.",
+        "example": "Example: tooth pain, gum swelling, broken tooth"
+      },
+      "symptomKeywordsAr": {
+        "hint": "أضف كلمات عربية شائعة قد يستخدمها المرضى وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: ألم أسنان، تورم اللثة، كسر في السن"
+      },
+      "guidanceSymptomKeywordsEn": {
+        "hint": "اذكر الكلمات والعبارات الإنجليزية التي تستدعي هذا الإرشاد وافصل بينها بفواصل.",
+        "example": "Example: breathing difficulty, shortness of breath, wheezing"
+      },
+      "guidanceSymptomKeywordsAr": {
+        "hint": "اذكر الكلمات والعبارات العربية التي تستدعي هذا الإرشاد وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: صعوبة التنفس، ضيق النفس، صفير الصدر"
+      },
+      "redFlagsEn": {
+        "hint": "اذكر علامات الخطورة بالإنجليزية التي تتطلب تصعيدًا عاجلًا وافصل بينها بفواصل.",
+        "example": "Example: blue lips, fainting, severe chest pain"
+      },
+      "redFlagsAr": {
+        "hint": "اذكر علامات الخطورة وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: ازرقاق الشفاه، إغماء، ألم شديد في الصدر"
+      },
+      "comfortGuidanceEn": {
+        "hint": "اكتب خطوات راحة قصيرة وغير تشخيصية بالإنجليزية وافصل بينها بفواصل.",
+        "example": "Example: Sit upright, loosen tight clothing, avoid physical exertion"
+      },
+      "comfortGuidanceAr": {
+        "hint": "اكتب خطوات راحة قصيرة وغير تشخيصية بالعربية وافصل بينها بالفاصلة العربية.",
+        "example": "مثال: اجلس بوضع مستقيم، أرخِ الملابس الضيقة، تجنب المجهود"
+      },
+      "escalationEn": {
+        "hint": "وضّح بالإنجليزية ما الذي يجب على المريض فعله عند الحاجة إلى التصعيد.",
+        "example": "Example: Call 997 now or go to the nearest emergency department."
+      },
+      "escalationAr": {
+        "hint": "وضّح بالعربية ما الذي يجب على المريض فعله عند الحاجة إلى التصعيد.",
+        "example": "مثال: اتصل على 997 الآن أو توجّه إلى أقرب قسم طوارئ."
+      }
+    },
     "add": "إضافة",
-    "search": "ابحث بالرمز أو الخدمة أو التصنيف أو القسم",
+    "search": "ابحث بالرمز أو الخدمة أو مصطلح بحث المريض أو التصنيف أو القسم",
     "edit": "تعديل",
+    "activate": "تفعيل",
+    "deactivate": "إلغاء التفعيل",
+    "delete": "حذف",
+    "deleteService": "إيقاف الخدمة؟",
+    "deleteServiceDescription": "سيتم إيقاف {{name}} وإزالتها من إجابات الكتالوج النشطة.",
+    "deleteServiceWarning": "سيتم إيقاف أنواع الأسعار والأسعار الحالية والعروض المرتبطة مع الاحتفاظ بسجلها. أزل هذه الخدمة أولًا من أي باقة نشطة.",
+    "confirmDelete": "إيقاف الخدمة",
+    "deleting": "جارٍ الإيقاف…",
     "newPrice": "سعر جديد",
+    "addVariant": "إضافة نوع سعر",
+    "editVariant": "تعديل نوع السعر",
+    "variants": "أنواع الأسعار",
+    "variantScope": "نطاق نوع السعر",
+    "variantAgeRules": "قواعد العمر",
+    "applicabilityLabels": {
+      "any": "دون تقييد عمري",
+      "yes": "ينطبق",
+      "no": "لا ينطبق"
+    },
+    "variantScopeLabels": {
+      "service": "الخدمة كاملة",
+      "doctor": "طبيب محدد",
+      "department": "القسم",
+      "rank": "رتبة الطبيب",
+      "age": "الفئة العمرية"
+    },
     "components": "المكونات",
     "age": "الأعمار المناسبة",
+    "eligibilityAndRequirements": "الأهلية ومتطلبات الحجز",
+    "eligibilityAndRequirementsHelp": "حدّد البالغين و/أو الأطفال لتحديد من يمكنه الاستفادة من الخدمة. وتوضح خيارات المتطلبات للموظفين والذكاء الاصطناعي ما إذا كان يلزم تقييم أو وصفة أو أمر طبي قبل الحجز.",
     "safety": "مستوى السلامة",
     "priceHistory": "سجل إصدارات الأسعار",
     "priceHistoryDescription": "القيم المنشورة ثابتة، وأي تغيير يحتاج إصداراً جديداً.",
+    "priceDetails": "التفاصيل المنشورة",
+    "insurance": "التأمين",
+    "inclusions": "المشمول",
+    "exclusions": "غير المشمول",
+    "consumables": "المستهلكات المطلوبة",
+    "noPriceVersions": "لم يتم إنشاء أي إصدار سعر لهذه الخدمة.",
     "version": "الإصدار",
     "variant": "النوع",
     "price": "السعر",
@@ -294,21 +575,82 @@
     "actions": "الإجراءات",
     "baseService": "الخدمة الأساسية",
     "benchmark": "مرجع سوقي غير قابل للتسعير",
+    "current": "ساري حاليًا",
+    "openEnded": "دون تاريخ انتهاء",
     "approve": "اعتماد",
     "retire": "إيقاف",
     "packageComponents": "مكونات الباقة",
+    "componentNotesEn": "ملاحظات المكوّن بالإنجليزية",
+    "componentNotesAr": "ملاحظات المكوّن بالعربية",
     "noComponents": "لا توجد مكونات مضافة للباقة.",
     "offersDescription": "لا يعرض موظف الاستقبال إلا العروض النشطة التي تنطبق شروطها.",
     "addOffer": "إضافة عرض",
     "name": "الاسم",
     "discount": "الخصم",
-    "schedule": "المدة",
+    "schedule": "الجدول الزمني",
     "editProfile": "تعديل الملف",
     "redFlags": "علامات الخطورة المعتمدة",
     "guidance": "إرشادات الراحة",
+    "guidanceLibraryDescription": "أنشئ مسودات إرشادات الرعاية وأدرها. لا يستخدمها الذكاء الاصطناعي إلا بعد الاعتماد السريري.",
+    "addGuidance": "إضافة إرشاد",
+    "editGuidance": "تعديل الإرشاد",
+    "guidanceEditorDescription": "يؤدي الحفظ إلى إنشاء مسودة أو إعادة الإرشاد المعدّل إلى حالة المسودة، ولا يُنشر إلا بعد اعتماد مراجع سريري.",
+    "guidanceTopicEn": "الموضوع بالإنجليزية",
+    "guidanceTopicAr": "الموضوع بالعربية",
+    "redFlagsEn": "علامات الخطورة بالإنجليزية",
+    "redFlagsAr": "علامات الخطورة بالعربية",
+    "comfortGuidanceEn": "إرشادات الراحة بالإنجليزية",
+    "comfortGuidanceAr": "إرشادات الراحة بالعربية",
+    "recommendedDepartment": "القسم المقترح",
+    "guidanceSafetyHelp": "هذا مستوى الاستعجال الطبي المستخدم في التوجيه، وليس حالة تفعيل أو إلغاء تفعيل.",
+    "guidanceImmediateHelp": "يبقى الإرشاد المحفوظ مسودة إلى أن يعتمده مراجع سريري وينشره.",
+    "guidanceSafetyLevels": {
+      "routine": "اعتيادي",
+      "urgent": "عاجل",
+      "emergency": "طارئ"
+    },
+    "escalationEn": "تعليمات التصعيد بالإنجليزية",
+    "escalationAr": "تعليمات التصعيد بالعربية",
+    "noneSpecified": "غير محدد",
+    "deleteGuidanceTitle": "حذف إرشاد الرعاية؟",
+    "deleteGuidanceDescription": "أنت على وشك حذف {{name}} نهائيًا.",
+    "deleteGuidanceWarning": "سيتوقف الذكاء الاصطناعي عن استخدام هذا الإرشاد مباشرة، ولا يمكن التراجع عن الحذف.",
+    "confirmDeleteGuidance": "حذف الإرشاد",
     "clinicalApprove": "اعتماد سريري",
-    "clinicianOnly": "الاعتماد يحتاج صلاحية مراجع سريري أو تفويض اعتماد سريري.",
+    "clinicianOnly": "يتطلب الاعتماد دور مراجع سريري أو صلاحية مفوّضة للاعتماد السريري.",
     "auditDescription": "من غيّر أو نشر معلومات الكتالوج ووقت التغيير.",
+    "noAuditHistory": "لم تُسجّل تغييرات على الكتالوج بعد. ستظهر هنا التغييرات الجديدة التي تتم من لوحة التحكم.",
+    "auditActions": {
+      "service_created": "إنشاء خدمة",
+      "service_updated": "تحديث خدمة",
+      "service_deleted": "إيقاف خدمة",
+      "price_created": "إنشاء سعر",
+      "price_status_changed": "تغيير حالة سعر",
+      "variant_created": "إنشاء نوع سعر",
+      "variant_updated": "تحديث نوع سعر",
+      "offer_created": "إنشاء عرض",
+      "offer_updated": "تحديث عرض",
+      "doctor_profile_updated": "تحديث ملف طبيب",
+      "doctor_profile_created": "إضافة ملف طبيب",
+      "doctor_profile_removed": "إزالة ملف طبيب",
+      "guidance_approved": "اعتماد إرشادات رعاية",
+      "guidance_retired": "إيقاف إرشادات رعاية",
+      "guidance_created": "إضافة إرشاد رعاية",
+      "guidance_updated": "تحديث إرشاد رعاية",
+      "guidance_deleted": "حذف إرشاد رعاية",
+      "department_created": "إضافة قسم",
+      "department_updated": "تحديث قسم",
+      "department_deleted": "حذف قسم",
+      "package_components_updated": "تحديث مكونات باقة"
+    },
+    "apiErrors": {
+      "department_already_exists": "يوجد قسم بهذا الاسم الإنجليزي بالفعل.",
+      "department_not_found": "هذا القسم لم يعد موجودًا.",
+      "department_in_use": "هذا القسم مستخدم حاليًا في الكتالوج. انقل العناصر المرتبطة به إلى قسم آخر قبل حذفه.",
+      "department_rename_in_use": "لا يمكن تغيير الاسم الإنجليزي ما دام هذا القسم مستخدمًا. انقل الخدمات والعروض والأطباء وأنواع الأسعار وإرشادات الرعاية المرتبطة به أولًا. ويمكنك مع ذلك تحديث الاسم العربي.",
+      "department_save_failed": "تعذّر حفظ القسم. حاول مرة أخرى.",
+      "department_delete_failed": "تعذّر حذف القسم. حاول مرة أخرى."
+    },
     "time": "الوقت",
     "entity": "العنصر",
     "action": "الإجراء",
@@ -321,6 +663,8 @@
     "nameAr": "الاسم بالعربية",
     "descriptionEn": "الوصف بالإنجليزية",
     "descriptionAr": "الوصف بالعربية",
+    "searchAliasesEn": "مصطلحات بحث المرضى بالإنجليزية",
+    "searchAliasesAr": "مصطلحات بحث المرضى بالعربية",
     "category": "التصنيف",
     "department": "القسم",
     "unit": "الوحدة",
@@ -343,11 +687,13 @@
     "approvalStatus": "حالة الاعتماد",
     "amountMin": "الحد الأدنى",
     "amountMax": "الحد الأعلى",
+    "fixedAmount": "المبلغ الثابت",
+    "startingAmount": "المبلغ الابتدائي",
     "effectiveFrom": "يسري من",
     "effectiveTo": "يسري إلى",
     "insuranceEn": "ملاحظة التأمين بالإنجليزية",
     "insuranceAr": "ملاحظة التأمين بالعربية",
-    "semicolonHelp": "افصل بين القيم المتعددة بعلامة الفاصلة المنقوطة.",
+    "listSeparatorHelp": "افصل بين القيم المتعددة باستخدام الفواصل.",
     "inclusionsEn": "المشمول بالإنجليزية",
     "inclusionsAr": "المشمول بالعربية",
     "exclusionsEn": "غير المشمول بالإنجليزية",
@@ -356,7 +702,22 @@
     "consumablesAr": "المستهلكات بالعربية",
     "createPrice": "إنشاء الإصدار",
     "editOffer": "تعديل العرض",
-    "offerDescription": "تحكم في الأهلية والمدة والأولوية والتفعيل.",
+    "offerDescription": "تحكم في الأهلية والفترة الزمنية والأولوية والتفعيل.",
+    "offerIdentityAndContent": "هوية العرض ومحتواه",
+    "offerIdentityAndContentDescription": "اجمع الرمز الداخلي والمحتوى المتقابل للعملاء بالإنجليزية والعربية في قسم واحد.",
+    "offerTargetAndDiscount": "نطاق العرض والخصم",
+    "offerTargetAndDiscountDescription": "حدّد أين يسري العرض وما الخصم الذي يحصل عليه العملاء.",
+    "offerScheduleAndStatus": "الجدولة والتفعيل",
+    "offerScheduleAndStatusDescription": "تحكّم في فترة توفر العرض وأولويته وإمكانية استخدامه.",
+    "offerTarget": "نطاق العرض",
+    "offerTargetRequired": "اختر الخدمة أو التصنيف أو القسم الذي يستهدفه العرض.",
+    "activeOfferRequiresActiveService": "اختر خدمة نشطة قبل تفعيل هذا العرض.",
+    "offerTargetLabels": {
+      "global": "جميع الخدمات (عرض عام)",
+      "service": "خدمة واحدة",
+      "category": "تصنيف واحد",
+      "department": "قسم واحد"
+    },
     "service": "الخدمة",
     "anyService": "أي خدمة مطابقة",
     "anyCategory": "أي تصنيف",
@@ -365,9 +726,63 @@
     "priority": "الأولوية",
     "startsAt": "يبدأ في",
     "endsAt": "ينتهي في",
-    "eligibilityJson": "شروط الأهلية (JSON)",
-    "invalidEligibilityJson": "يجب أن تكون شروط الأهلية بصيغة JSON صحيحة.",
+    "startsAtClinic": "يبدأ في (بتوقيت جدة)",
+    "endsAtClinic": "ينتهي في (بتوقيت جدة)",
+    "clinicTimeZoneHelp": "تُدخل أوقات العروض وتُعرض وفق توقيت جدة (UTC+3).",
+    "eligibilityJson": "شروط الأهلية",
+    "invalidEligibilityJson": "شروط الأهلية غير صالحة.",
+    "offerEligibility": "أهلية العرض",
+    "offerEligibilityDescription": "أضف قيودًا اختيارية لطريقة الدفع والتأمين والحد الأدنى للسعر.",
+    "offerPaymentType": "طريقة الدفع",
+    "offerInsuranceRule": "أهلية التأمين",
+    "offerMinimumPrice": "الحد الأدنى للسعر المؤهل (ر.س)",
+    "noRestriction": "دون قيود",
+    "offerEligibilityConflict": "لا يمكن الجمع بين عرض مخصص للتأمين واشتراط الدفع النقدي أو الذاتي.",
+    "paymentTypeLabels": {
+      "cash": "نقدي",
+      "self_pay": "دفع ذاتي"
+    },
+    "insuranceRuleLabels": {
+      "required": "للتأمين فقط",
+      "excluded": "للدفع النقدي أو الذاتي فقط"
+    },
     "editDoctorProfile": "تعديل ملف توجيه الطبيب",
+    "addDoctor": "إضافة طبيب",
+    "doctorEditorDescription": "أضف بيانات الطبيب وملف التوجيه ثنائي اللغة المستخدم بواسطة الذكاء الاصطناعي.",
+    "doctorRoutingDescription": "تحكّم في الأطباء الذين يمكن للذكاء الاصطناعي اقتراحهم وكيفية توجيه احتياجات المرضى.",
+    "doctorBasicDetails": "البيانات الأساسية",
+    "doctorBasicDetailsDescription": "اجمع اسم الطبيب بالإنجليزية والعربية مع بيانات الدليل في قسم واحد.",
+    "doctorRoutingDetails": "التوجيه بالذكاء الاصطناعي وجدول العمل",
+    "doctorRoutingDetailsDescription": "أدخل محتوى التوجيه التشغيلي بالإنجليزية ليتوافق مع دليل الأطباء الحالي.",
+    "doctorBilingualProfile": "ملف المريض ثنائي اللغة",
+    "doctorBilingualProfileDescription": "أدخل المحتوى المتقابل بالإنجليزية والعربية جنبًا إلى جنب.",
+    "doctorEligibilityAndReview": "أهلية المرضى والمراجعة",
+    "doctorName": "الاسم بالإنجليزية",
+    "doctorRank": "الرتبة المهنية بالإنجليزية",
+    "languages": "اللغات",
+    "languagesExample": "مثال: العربية، الإنجليزية",
+    "selectDoctorLanguage": "اختر أو أدخل لغة محكية واحدة على الأقل.",
+    "otherLanguages": "لغات أخرى",
+    "otherLanguagesExample": "مثال: الفرنسية، الأوردية",
+    "languageLabels": {
+      "arabic": "العربية",
+      "english": "الإنجليزية"
+    },
+    "clinicalFocus": "التركيز السريري بالإنجليزية",
+    "scheduleSummary": "ملخص جدول العمل بالإنجليزية",
+    "selectDoctorAgeGroup": "اختر فئة عمرية واحدة على الأقل للمرضى.",
+    "pediatricMinimumAge": "الحد الأدنى الاختياري لعمر الأطفال",
+    "ageGroupLabels": {
+      "adult": "البالغون",
+      "pediatric": "الأطفال",
+      "neonatal": "حديثو الولادة"
+    },
+    "removeDoctor": "إزالة",
+    "removeDoctorTitle": "إزالة الطبيب من التوجيه؟",
+    "removeDoctorDescription": "لن يظهر {{name}} بعد الآن ضمن كتالوج توجيه الأطباء للذكاء الاصطناعي.",
+    "removeDoctorWarning": "سيتم الاحتفاظ بسجل الطبيب الأساسي وسجل المواعيد، ويمكن إضافة ملف التوجيه مجددًا لاحقًا.",
+    "confirmRemoveDoctor": "إزالة من التوجيه",
+    "removingDoctor": "جارٍ الإزالة…",
     "biographyEn": "النبذة بالإنجليزية",
     "biographyAr": "النبذة بالعربية",
     "expertiseEn": "الخبرات بالإنجليزية",

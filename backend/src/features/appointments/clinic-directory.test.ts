@@ -10,7 +10,8 @@ describe('clinic directory helpers', () => {
 
   it('checks doctor-specific schedules in Jeddah time', () => {
     expect(isDoctorScheduledAt('Dr. Fadi Haddad', '2026-07-08T08:00:00+03:00')).toBe(false);
-    expect(isDoctorScheduledAt('Dr. Fadi Haddad', '2026-07-08T10:00:00+03:00')).toBe(true);
+    expect(isDoctorScheduledAt('Dr. Fadi Haddad', '2026-07-08T10:00:00+03:00')).toBe(false);
+    expect(isDoctorScheduledAt('Dr. Fadi Haddad', '2026-07-08T10:30:00+03:00')).toBe(true);
     expect(isDoctorScheduledAt('Dr. Yasmin Tariq', '2026-07-12T14:00:00+03:00')).toBe(false);
   });
 });

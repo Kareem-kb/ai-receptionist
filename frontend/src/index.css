@@ -129,6 +129,12 @@
     border-color: var(--border);
     outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
   }
+  :is(button, [role="button"], [role="tab"]):not(:disabled):not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  :is(button, [role="button"], [role="tab"]):is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
   body {
     min-width: 320px;
     min-height: 100vh;

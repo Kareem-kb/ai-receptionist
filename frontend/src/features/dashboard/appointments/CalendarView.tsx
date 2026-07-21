@@ -11,6 +11,7 @@ import { Label } from '@/shared/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/tabs';
 import { getFormattingLocale } from '@/i18n';
+import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
 
 interface CalendarPageProps {
   appointments: DashboardAppointment[];
@@ -22,7 +23,7 @@ interface CalendarPageProps {
 
 type CalendarView = 'day' | 'week' | 'month';
 
-const CLINIC_TIME_ZONE = 'Asia/Riyadh';
+const CLINIC_TIME_ZONE = JEDDAH_IANA_TIME_ZONE;
 const dayKeyFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: CLINIC_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 const weekdayOrder = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const clinicWeekdayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: CLINIC_TIME_ZONE, weekday: 'short' });

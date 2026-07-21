@@ -185,7 +185,7 @@ https://g.page/r/Cf5mZFGUt07oEBM/review
 الرابط: https://g.page/r/Cf5mZFGUt07oEBM/review
 ```
 
-After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in `Asia/Riyadh`; failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
+After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in Jeddah time (UTC+3); failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
 
 ### 8. Run quality checks
 

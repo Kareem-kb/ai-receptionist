@@ -6,6 +6,7 @@ import { isDoctorScheduledAt } from '@/features/appointments/clinic-directory.js
 import { db, pool } from '@/platform/database/pool.js';
 import { appointments, doctors } from '@/platform/database/schema.js';
 import { getOrCreateChannelIdentity } from '@/features/identity/identity.service.js';
+import { CLINIC_UTC_OFFSET } from '@/platform/time/clinic-time.js';
 
 export const appointmentDashboardRouter = Router();
 
@@ -31,7 +32,7 @@ const parseAppointment = (body: unknown): { data?: AppointmentInput; error?: str
   const normalizedPhone = parsed.data.patientPhone.replace(/[\s()-]/g, '');
   if (!/^\+?[1-9]\d{7,14}$/.test(normalizedPhone))
     return { error: 'Enter a valid patient phone number' };
-  const startTime = `${parsed.data.date}T${parsed.data.time}:00+03:00`;
+  const startTime = `${parsed.data.date}T${parsed.data.time}:00${CLINIC_UTC_OFFSET}`;
   const date = new Date(startTime);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== parsed.data.date) {
     return { error: 'Enter a valid appointment date and time' };
@@ -82,8 +83,11 @@ const customerForPhone = async (phone: string): Promise<string | null> => {
 
 const appointmentError = (res: Response, error: unknown, action: string) => {
   const databaseError = error as DatabaseError;
-  if (databaseError.code === '23505')
-    return res.status(409).json({ error: 'This doctor already has an appointment at that time' });
+  if (databaseError.code === '23505' || databaseError.code === '23P01')
+    return res.status(409).json({
+      code: 'appointment_time_conflict',
+      error: 'This doctor already has an appointment during that time',
+    });
   if (databaseError.code === 'P0001')
     return res
       .status(400)
@@ -293,11 +297,9 @@ appointmentDashboardRouter.patch('/appointments/:id/status', async (req, res) =>
     ]);
     await client.query('ROLLBACK');
     if (!existing.rowCount) return void res.status(404).json({ error: 'Appointment not found' });
-    res
-      .status(409)
-      .json({
-        error: `Cannot change an appointment from ${existing.rows[0].status} to ${nextStatus}`,
-      });
+    res.status(409).json({
+      error: `Cannot change an appointment from ${existing.rows[0].status} to ${nextStatus}`,
+    });
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Error updating appointment status:', error);

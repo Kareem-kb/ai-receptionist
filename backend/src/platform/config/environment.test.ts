@@ -19,6 +19,7 @@ const productionEnvironment = (): NodeJS.ProcessEnv => ({
   ...baseEnvironment(),
   NODE_ENV: 'production',
   BASE_URL: 'https://example.com',
+  SUPABASE_SECRET_KEY: 'sb_secret_test',
   APPOINTMENT_ACTION_SECRET: secret,
   WEBSITE_CHAT_ALLOWED_ORIGINS: 'https://example.com',
   WHATSAPP_ACCESS_TOKEN: 'whatsapp-access-token',

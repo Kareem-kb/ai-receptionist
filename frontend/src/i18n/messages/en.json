@@ -7,6 +7,7 @@
     "arabic": "العربية",
     "jeddahTime": "Jeddah time",
     "close": "Close",
+    "cancel": "Cancel",
     "moreInformation": "More information about {{label}}",
     "tryAgain": "Try again",
     "configurationError": "Dashboard configuration is incomplete",
@@ -16,7 +17,7 @@
   },
   "login": {
     "tagline": "Intelligent business operations",
-    "badge": "AI powered clinic front desk",
+    "badge": "AI-powered clinic front desk",
     "title": "Turn every customer conversation into action.",
     "description": "Answer questions, check real availability, complete bookings, and keep staff in control from one connected workspace.",
     "customerResponse": "Customer response",
@@ -65,6 +66,7 @@
     "calendar": "Calendar",
     "insights": "Insights",
     "catalog": "Catalog",
+    "adminUsers": "Admin users",
     "activeAgent": "Active agent",
     "bookingAgent": "Booking Agent",
     "clinicAdmin": "Clinic Admin",
@@ -91,7 +93,46 @@
     "insightsDescription": "Operational outcomes and customer conversion",
     "catalogTitle": "Catalog management",
     "catalogDescription": "Approved services, prices, offers, routing, and care guidance",
+    "adminUsersTitle": "Admin users",
+    "adminUsersDescription": "Invite administrators to access the clinic dashboard",
     "updated": "Updated {{time}}"
+  },
+  "adminUsers": {
+    "title": "Add an administrator",
+    "description": "Create the account with their email. They will use Forgot password on the login page to set their first password.",
+    "email": "Email address",
+    "placeholder": "admin@clinic.com",
+    "create": "Add administrator",
+    "creating": "Adding administrator…",
+    "success": "{{email}} was added. Ask them to use Forgot password before signing in.",
+    "alreadyExists": "A user with this email already exists.",
+    "generic": "We could not add this administrator. Try again.",
+    "listTitle": "Dashboard access",
+    "listDescription": "{{count}} accounts currently have dashboard access.",
+    "refresh": "Refresh dashboard users",
+    "loading": "Loading dashboard users",
+    "listError": "Dashboard users could not be loaded.",
+    "listNotConfigured": "Dashboard user management is not configured on the server.",
+    "listForbidden": "Your account no longer has permission to manage dashboard users. Sign in again if your role recently changed.",
+    "empty": "No dashboard users were found.",
+    "role": "Role",
+    "status": "Status",
+    "createdAt": "Added",
+    "lastSignIn": "Last sign-in",
+    "never": "Never",
+    "unknownDate": "Unknown",
+    "noEmail": "No email address",
+    "currentUser": "You",
+    "roles": {
+      "admin": "Administrator",
+      "staff": "Staff",
+      "clinician": "Clinician"
+    },
+    "statuses": {
+      "active": "Active",
+      "blocked": "Blocked",
+      "never_signed_in": "Never signed in"
+    }
   },
   "overview": {
     "partialError": "Some sources could not refresh: {{sources}}. Data from the other successful sources is still shown.",
@@ -103,7 +144,9 @@
     "distinctBookings": "Distinct booking identities"
   },
   "workload": {
-    "title": "Doctor workload"
+    "title": "Doctor workload",
+    "appointments": "Appointments",
+    "scrollLabel": "Doctor workload chart. Scroll horizontally to view more doctors."
   },
   "appointmentsTable": {
     "title": "Recent appointment changes",
@@ -183,7 +226,9 @@
     "failedRunsDetail": "{{count}} failed runs",
     "bookingConversion": "Booking conversion",
     "bookingsDetail": "{{count}} AI bookings",
-    "billableCost": "Billable usage",
+    "aiBookings": "AI-created bookings",
+    "aiBookingsValue": "{{ai}}/{{total}}",
+    "billableCost": "Billable cost",
     "actualCostDetail": "{{cost}} provider cost",
     "chartTitle": "Messages and bookings",
     "chartDescription": "Recorded activity across all channels during the selected period.",
@@ -198,7 +243,6 @@
     "channelPerformanceDescription": "Conversion and cost across every customer entry point.",
     "channel": "Channel",
     "actualCost": "Provider cost",
-    "billableCost": "Cost + 15%",
     "intentBreakdown": "Customer intent",
     "toolBreakdown": "AI actions",
     "intentLabels": {
@@ -209,6 +253,7 @@
       "booking_management": "Booking management",
       "identity_verification": "Identity verification",
       "information": "Clinic information",
+      "care_guidance": "Care guidance",
       "clarification": "Clarification needed",
       "other": "General conversation"
     },
@@ -220,6 +265,7 @@
       "cancel_appointment": "Cancel appointment",
       "reschedule_appointment": "Reschedule appointment",
       "get_patient_bookings": "View patient bookings",
+      "get_care_guidance": "Provide care guidance",
       "start_phone_verification": "Start phone verification",
       "confirm_phone_verification": "Confirm phone verification"
     },
@@ -227,6 +273,7 @@
       "conversations": "One customer session on one channel. A session stays open for up to 24 hours.",
       "resolutionRate": "The percentage of AI runs that completed successfully. Failed or empty runs lower this rate.",
       "bookingConversion": "The percentage of conversations with booking interest that ended with a successful booking.",
+      "aiBookings": "Appointments created by the AI out of all appointments created during the selected period, including staff bookings.",
       "billableCost": "The provider cost plus the configured 15 percent markup.",
       "actionSuccess": "The percentage of protected booking actions that the AI completed successfully.",
       "repeatPatients": "The percentage of patients who had more than one appointment in the selected period.",
@@ -244,6 +291,7 @@
       "booking_management": "The AI viewed the customer's existing appointments to help manage them.",
       "identity_verification": "The customer needed to verify their phone before accessing or changing appointments.",
       "information": "The customer asked about clinic services, doctors, departments, or policies.",
+      "care_guidance": "The customer asked for general guidance about care or what to do next.",
       "clarification": "The AI needed more information before it could answer or take action.",
       "other": "A general message that did not require a booking, verification, or clinic information action."
     },
@@ -255,13 +303,24 @@
       "cancel_appointment": "Cancelled a verified customer's scheduled appointment.",
       "reschedule_appointment": "Moved a verified customer's appointment to a new doctor or time.",
       "get_patient_bookings": "Retrieved a verified customer's active appointments.",
+      "get_care_guidance": "Provided approved general care guidance to the customer.",
       "start_phone_verification": "Sent a WhatsApp verification code to the customer's phone.",
       "confirm_phone_verification": "Checked the verification code and linked the customer identity."
     },
     "healthTitle": "System health needs attention",
-    "healthKnowledgeEmpty": "The knowledge base is empty; run the ingestion job before relying on clinic answers.",
-    "healthStuckRuns": "{{count}} AI run is stuck for more than five minutes.",
-    "healthFailedMessages": "{{count}} outbound message failed during the last 24 hours."
+    "healthKnowledgeEmpty": "The knowledge base is empty. Run the ingestion job before relying on clinic answers.",
+    "healthStuckRuns_zero": "No AI runs have been stuck for more than five minutes.",
+    "healthStuckRuns_one": "One AI run is stuck for more than five minutes.",
+    "healthStuckRuns_two": "Two AI runs are stuck for more than five minutes.",
+    "healthStuckRuns_few": "{{count}} AI runs are stuck for more than five minutes.",
+    "healthStuckRuns_many": "{{count}} AI runs are stuck for more than five minutes.",
+    "healthStuckRuns_other": "{{count}} AI runs are stuck for more than five minutes.",
+    "healthFailedMessages_zero": "No outbound messages failed during the last 24 hours.",
+    "healthFailedMessages_one": "One outbound message failed during the last 24 hours.",
+    "healthFailedMessages_two": "Two outbound messages failed during the last 24 hours.",
+    "healthFailedMessages_few": "{{count}} outbound messages failed during the last 24 hours.",
+    "healthFailedMessages_many": "{{count}} outbound messages failed during the last 24 hours.",
+    "healthFailedMessages_other": "{{count}} outbound messages failed during the last 24 hours."
   },
   "catalog": {
     "refreshFailed": "The latest catalog refresh failed. Previously loaded catalog data is still shown.",
@@ -275,17 +334,239 @@
     "offers": "Offers",
     "doctors": "Doctor routing",
     "careGuidance": "Care guidance",
+    "departments": "Departments",
+    "departmentsDescription": "Manage the bilingual department names used across services, offers, doctor routing, and care guidance.",
+    "addDepartment": "Add department",
+    "editDepartment": "Edit department",
+    "departmentEditorDescription": "Enter the department name in both languages. Catalog forms will use these names consistently.",
+    "departmentNameEn": "English department name",
+    "departmentNameAr": "Arabic department name",
+    "noSpecificDepartment": "No specific department",
+    "deleteDepartmentTitle": "Delete department?",
+    "deleteDepartmentDescription": "You are about to delete {{name}}.",
+    "deleteDepartmentWarning": "A department cannot be deleted while it is used by a service, offer, doctor, service variant, or care-guidance item.",
+    "confirmDeleteDepartment": "Delete department",
     "auditHistory": "Audit history",
+    "history": "History",
+    "serviceHistory": "Service history",
+    "serviceHistoryDescription": "Recent changes connected to {{name}}, including service details, prices, offers, and package configuration.",
+    "noServiceHistory": "No changes have been recorded for this service yet.",
     "catalogServices": "Catalog services",
+    "internalReference": "Service code",
+    "serviceCodeHelp": "A stable system identifier used by the database and integrations. It is not the customer-facing service name.",
+    "statusLabels": {
+      "draft": "Draft",
+      "active": "Active",
+      "inactive": "Inactive",
+      "approved": "Approved",
+      "retired": "Retired",
+      "expired": "Expired",
+      "effective": "Effective",
+      "scheduled": "Scheduled",
+      "ineffective": "Ineffective"
+    },
+    "categoryLabels": {
+      "consultation": "Consultation",
+      "laboratory": "Laboratory",
+      "imaging": "Imaging",
+      "diagnostic": "Diagnostic",
+      "nursing": "Nursing",
+      "procedure": "Procedure",
+      "physiotherapy": "Physiotherapy",
+      "dental": "Dental",
+      "aesthetic": "Aesthetic",
+      "device": "Medical device",
+      "medication_administration": "Medication administration",
+      "package": "Package",
+      "administrative": "Administrative"
+    },
+    "serviceSafetyLevels": {
+      "routine": "Routine",
+      "clinician_directed": "Clinician-directed",
+      "urgent": "Urgent",
+      "emergency": "Emergency"
+    },
+    "priceTypeLabels": {
+      "fixed": "Fixed price",
+      "range": "Price range",
+      "starting_at": "Starting at",
+      "included": "Included",
+      "quote_required": "Quote required"
+    },
+    "discountTypeLabels": {
+      "percentage": "Percentage",
+      "fixed_amount": "Fixed amount",
+      "fixed_price": "Fixed price",
+      "informational": "Information only"
+    },
+    "textAreaGuidance": {
+      "descriptionEn": {
+        "hint": "Describe what the service or offer includes in clear customer-facing English.",
+        "example": "Example: A comprehensive medical report prepared after reviewing the patient's record."
+      },
+      "descriptionAr": {
+        "hint": "Describe what the service or offer includes in clear customer-facing Arabic.",
+        "example": "مثال: تقرير طبي شامل يُعد بعد مراجعة ملف المريض."
+      },
+      "searchAliasesEn": {
+        "hint": "List English words patients may use for this service, separated by commas.",
+        "example": "Example: check-up, doctor visit, consultation"
+      },
+      "searchAliasesAr": {
+        "hint": "List Arabic words patients may use for this service, separated by Arabic commas.",
+        "example": "مثال: كشف، مراجعة، استشارة"
+      },
+      "safetyNotesEn": {
+        "hint": "Explain required clinical checks, restrictions, or safety precautions in English.",
+        "example": "Example: Requires physician review before confirmation."
+      },
+      "safetyNotesAr": {
+        "hint": "Explain required clinical checks, restrictions, or safety precautions in Arabic.",
+        "example": "مثال: تتطلب مراجعة الطبيب قبل التأكيد."
+      },
+      "insuranceNoteEn": {
+        "hint": "Clarify insurance coverage or approval requirements in English.",
+        "example": "Example: Coverage depends on prior approval from the insurer."
+      },
+      "insuranceNoteAr": {
+        "hint": "Clarify insurance coverage or approval requirements in Arabic.",
+        "example": "مثال: تعتمد التغطية على موافقة شركة التأمين المسبقة."
+      },
+      "inclusionsEn": {
+        "hint": "List included items separated by commas.",
+        "example": "Example: Consultation, basic examination, written report"
+      },
+      "inclusionsAr": {
+        "hint": "List included items in Arabic, separated by Arabic commas.",
+        "example": "مثال: الاستشارة، الفحص الأساسي، التقرير المكتوب"
+      },
+      "exclusionsEn": {
+        "hint": "List items that are not included, separated by commas.",
+        "example": "Example: Laboratory tests, medication, follow-up visit"
+      },
+      "exclusionsAr": {
+        "hint": "List excluded items in Arabic, separated by Arabic commas.",
+        "example": "مثال: التحاليل المخبرية، الأدوية، زيارة المتابعة"
+      },
+      "requiredConsumablesEn": {
+        "hint": "List any required consumables separated by commas.",
+        "example": "Example: Sterile dressing, syringe, local anesthetic"
+      },
+      "requiredConsumablesAr": {
+        "hint": "List required consumables in Arabic, separated by Arabic commas.",
+        "example": "مثال: ضماد معقم، حقنة، مخدر موضعي"
+      },
+      "eligibility": {
+        "hint": "Use the supported payment, insurance, and minimum-price controls to determine who can receive the offer.",
+        "example": "Example: Cash patients with a minimum qualifying price of SAR 1,000"
+      },
+      "biographyEn": {
+        "hint": "Write a short professional biography in English for staff and patient-facing contexts.",
+        "example": "Example: Consultant dermatologist with 10 years of experience in medical and cosmetic dermatology."
+      },
+      "biographyAr": {
+        "hint": "Write a short professional biography in Arabic for staff and patient-facing contexts.",
+        "example": "مثال: استشارية جلدية بخبرة عشر سنوات في الجلدية الطبية والتجميلية."
+      },
+      "clinicalFocus": {
+        "hint": "Summarize the conditions and care areas this doctor handles.",
+        "example": "Example: Preventive care, diabetes management, and complex primary-care cases."
+      },
+      "scheduleSummary": {
+        "hint": "Describe the doctor's usual clinic schedule in plain language.",
+        "example": "Example: Sunday to Thursday, 9:00 AM to 5:00 PM."
+      },
+      "expertiseEn": {
+        "hint": "List areas of expertise separated by commas.",
+        "example": "Example: General dentistry, cosmetic fillings, pediatric dental care"
+      },
+      "expertiseAr": {
+        "hint": "List areas of expertise in Arabic, separated by Arabic commas.",
+        "example": "مثال: طب الأسنان العام، الحشوات التجميلية، أسنان الأطفال"
+      },
+      "symptomKeywordsEn": {
+        "hint": "Add common English words patients may use, separated by commas.",
+        "example": "Example: tooth pain, gum swelling, broken tooth"
+      },
+      "symptomKeywordsAr": {
+        "hint": "Add common Arabic words patients may use, separated by Arabic commas.",
+        "example": "مثال: ألم أسنان، تورم اللثة، كسر في السن"
+      },
+      "guidanceSymptomKeywordsEn": {
+        "hint": "List the English words and phrases that should match this guidance, separated by commas.",
+        "example": "Example: breathing difficulty, shortness of breath, wheezing"
+      },
+      "guidanceSymptomKeywordsAr": {
+        "hint": "List the Arabic words and phrases that should match this guidance, separated by Arabic commas.",
+        "example": "مثال: صعوبة التنفس، ضيق النفس، صفير الصدر"
+      },
+      "redFlagsEn": {
+        "hint": "List warning signs that require urgent escalation, separated by commas.",
+        "example": "Example: blue lips, fainting, severe chest pain"
+      },
+      "redFlagsAr": {
+        "hint": "List warning signs in Arabic, separated by Arabic commas.",
+        "example": "مثال: ازرقاق الشفاه، إغماء، ألم شديد في الصدر"
+      },
+      "comfortGuidanceEn": {
+        "hint": "Provide short, non-diagnostic comfort steps in English, separated by commas.",
+        "example": "Example: Sit upright, loosen tight clothing, avoid physical exertion"
+      },
+      "comfortGuidanceAr": {
+        "hint": "Provide short, non-diagnostic comfort steps in Arabic, separated by Arabic commas.",
+        "example": "مثال: اجلس بوضع مستقيم، أرخِ الملابس الضيقة، تجنب المجهود"
+      },
+      "escalationEn": {
+        "hint": "Explain in English what the patient should do when escalation is required.",
+        "example": "Example: Call 997 now or go to the nearest emergency department."
+      },
+      "escalationAr": {
+        "hint": "Explain in Arabic what the patient should do when escalation is required.",
+        "example": "مثال: اتصل على 997 الآن أو توجّه إلى أقرب قسم طوارئ."
+      }
+    },
     "add": "Add",
-    "search": "Search code, service, category, or department",
+    "search": "Search code, service, patient term, category, or department",
     "edit": "Edit",
+    "activate": "Activate",
+    "deactivate": "Deactivate",
+    "delete": "Delete",
+    "deleteService": "Retire service?",
+    "deleteServiceDescription": "{{name}} will be retired and removed from active catalog answers.",
+    "deleteServiceWarning": "Linked active variants, current prices, and offers will be retired while their history is preserved. Remove this service from any active package first.",
+    "confirmDelete": "Retire service",
+    "deleting": "Retiring…",
     "newPrice": "New price",
+    "addVariant": "Add variant",
+    "editVariant": "Edit variant",
+    "variants": "Pricing variants",
+    "variantScope": "Variant scope",
+    "variantAgeRules": "Age rules",
+    "applicabilityLabels": {
+      "any": "No age restriction",
+      "yes": "Applies",
+      "no": "Does not apply"
+    },
+    "variantScopeLabels": {
+      "service": "Service-wide",
+      "doctor": "Specific doctor",
+      "department": "Department",
+      "rank": "Doctor rank",
+      "age": "Age group"
+    },
     "components": "Components",
     "age": "Age eligibility",
+    "eligibilityAndRequirements": "Eligibility and booking requirements",
+    "eligibilityAndRequirementsHelp": "Select Adults and/or Children to define who can receive this service. The requirement options tell staff and the AI whether an assessment, prescription, or physician order is needed before booking.",
     "safety": "Safety level",
     "priceHistory": "Price-version history",
     "priceHistoryDescription": "Published values are immutable. Changes create a new version.",
+    "priceDetails": "Published details",
+    "insurance": "Insurance",
+    "inclusions": "Inclusions",
+    "exclusions": "Exclusions",
+    "consumables": "Required consumables",
+    "noPriceVersions": "No price versions have been created for this service.",
     "version": "Version",
     "variant": "Variant",
     "price": "Price",
@@ -294,9 +575,13 @@
     "actions": "Actions",
     "baseService": "Base service",
     "benchmark": "Non-quotable benchmark",
+    "current": "Current",
+    "openEnded": "No end date",
     "approve": "Approve",
     "retire": "Retire",
     "packageComponents": "Package components",
+    "componentNotesEn": "English component notes",
+    "componentNotesAr": "Arabic component notes",
     "noComponents": "No package components are configured.",
     "offersDescription": "Only eligible, active offers can be returned by the receptionist.",
     "addOffer": "Add offer",
@@ -306,9 +591,66 @@
     "editProfile": "Edit profile",
     "redFlags": "Approved red flags",
     "guidance": "Comfort guidance",
+    "guidanceLibraryDescription": "Draft and manage care guidance. The AI uses it only after clinical approval.",
+    "addGuidance": "Add guidance",
+    "editGuidance": "Edit guidance",
+    "guidanceEditorDescription": "Saving creates a draft or returns edited guidance to draft. A clinical approver must publish it.",
+    "guidanceTopicEn": "English topic",
+    "guidanceTopicAr": "Arabic topic",
+    "redFlagsEn": "English warning signs",
+    "redFlagsAr": "Arabic warning signs",
+    "comfortGuidanceEn": "English comfort guidance",
+    "comfortGuidanceAr": "Arabic comfort guidance",
+    "recommendedDepartment": "Recommended department",
+    "guidanceSafetyHelp": "This is the medical urgency used for routing—not an active/inactive status.",
+    "guidanceImmediateHelp": "Saved guidance remains a draft until a clinical approver publishes it.",
+    "guidanceSafetyLevels": {
+      "routine": "Routine",
+      "urgent": "Urgent",
+      "emergency": "Emergency"
+    },
+    "escalationEn": "English escalation instruction",
+    "escalationAr": "Arabic escalation instruction",
+    "noneSpecified": "None specified",
+    "deleteGuidanceTitle": "Delete care guidance?",
+    "deleteGuidanceDescription": "You are about to permanently delete {{name}}.",
+    "deleteGuidanceWarning": "The AI will stop using this guidance immediately. This action cannot be undone.",
+    "confirmDeleteGuidance": "Delete guidance",
     "clinicalApprove": "Clinically approve",
     "clinicianOnly": "Approval requires a clinician role or delegated clinical-approval permission.",
     "auditDescription": "Who changed or published catalog information and when.",
+    "noAuditHistory": "No catalog changes have been recorded yet. New dashboard changes will appear here.",
+    "auditActions": {
+      "service_created": "Service created",
+      "service_updated": "Service updated",
+      "service_deleted": "Service retired",
+      "price_created": "Price created",
+      "price_status_changed": "Price status changed",
+      "variant_created": "Pricing variant created",
+      "variant_updated": "Pricing variant updated",
+      "offer_created": "Offer created",
+      "offer_updated": "Offer updated",
+      "doctor_profile_updated": "Doctor profile updated",
+      "doctor_profile_created": "Doctor profile added",
+      "doctor_profile_removed": "Doctor profile removed",
+      "guidance_approved": "Care guidance approved",
+      "guidance_retired": "Care guidance retired",
+      "guidance_created": "Care guidance added",
+      "guidance_updated": "Care guidance updated",
+      "guidance_deleted": "Care guidance deleted",
+      "department_created": "Department added",
+      "department_updated": "Department updated",
+      "department_deleted": "Department deleted",
+      "package_components_updated": "Package components updated"
+    },
+    "apiErrors": {
+      "department_already_exists": "A department with this English name already exists.",
+      "department_not_found": "This department no longer exists.",
+      "department_in_use": "This department is still used in the catalog. Reassign those items before deleting it.",
+      "department_rename_in_use": "The English name cannot be changed while this department is in use. Reassign its services, offers, doctors, variants, and care guidance first. You can still update the Arabic name.",
+      "department_save_failed": "The department could not be saved. Try again.",
+      "department_delete_failed": "The department could not be deleted. Try again."
+    },
     "time": "Time",
     "entity": "Entity",
     "action": "Action",
@@ -321,6 +663,8 @@
     "nameAr": "Arabic name",
     "descriptionEn": "English description",
     "descriptionAr": "Arabic description",
+    "searchAliasesEn": "English patient search terms",
+    "searchAliasesAr": "Arabic patient search terms",
     "category": "Category",
     "department": "Department",
     "unit": "Unit",
@@ -338,16 +682,18 @@
     "saving": "Saving…",
     "save": "Save changes",
     "newPriceVersion": "Create price version",
-    "priceImmutableDescription": "Published price content cannot be overwritten. A later change must use another version.",
+    "priceImmutableDescription": "Published prices cannot be edited. Any later change requires a new version.",
     "priceType": "Price type",
     "approvalStatus": "Approval status",
     "amountMin": "Minimum amount",
     "amountMax": "Maximum amount",
+    "fixedAmount": "Fixed amount",
+    "startingAmount": "Starting amount",
     "effectiveFrom": "Effective from",
     "effectiveTo": "Effective to",
     "insuranceEn": "English insurance note",
     "insuranceAr": "Arabic insurance note",
-    "semicolonHelp": "Separate multiple values with semicolons.",
+    "listSeparatorHelp": "Separate multiple values with commas.",
     "inclusionsEn": "English inclusions",
     "inclusionsAr": "Arabic inclusions",
     "exclusionsEn": "English exclusions",
@@ -357,6 +703,21 @@
     "createPrice": "Create version",
     "editOffer": "Edit offer",
     "offerDescription": "Control eligibility, schedule, priority, and activation.",
+    "offerIdentityAndContent": "Offer identity and content",
+    "offerIdentityAndContentDescription": "Keep the internal code and matching English and Arabic customer content together.",
+    "offerTargetAndDiscount": "Target and discount",
+    "offerTargetAndDiscountDescription": "Choose where the offer applies and define the discount customers receive.",
+    "offerScheduleAndStatus": "Schedule and activation",
+    "offerScheduleAndStatusDescription": "Control when the offer is available, its priority, and whether it can be used.",
+    "offerTarget": "Offer target",
+    "offerTargetRequired": "Select the service, category, or department targeted by this offer.",
+    "activeOfferRequiresActiveService": "Select an active service before activating this offer.",
+    "offerTargetLabels": {
+      "global": "All services (global)",
+      "service": "One service",
+      "category": "One category",
+      "department": "One department"
+    },
     "service": "Service",
     "anyService": "Any matching service",
     "anyCategory": "Any category",
@@ -365,9 +726,63 @@
     "priority": "Priority",
     "startsAt": "Starts at",
     "endsAt": "Ends at",
-    "eligibilityJson": "Eligibility rules (JSON)",
-    "invalidEligibilityJson": "Eligibility must be valid JSON.",
+    "startsAtClinic": "Starts at (Jeddah time)",
+    "endsAtClinic": "Ends at (Jeddah time)",
+    "clinicTimeZoneHelp": "Offer times are entered and displayed in Jeddah time (UTC+3).",
+    "eligibilityJson": "Eligibility rules",
+    "invalidEligibilityJson": "Eligibility rules are invalid.",
+    "offerEligibility": "Offer eligibility",
+    "offerEligibilityDescription": "Add optional payment, insurance, and minimum-price restrictions.",
+    "offerPaymentType": "Payment type",
+    "offerInsuranceRule": "Insurance eligibility",
+    "offerMinimumPrice": "Minimum qualifying price (SAR)",
+    "noRestriction": "No restriction",
+    "offerEligibilityConflict": "An insurance-only offer cannot also require cash or self-pay.",
+    "paymentTypeLabels": {
+      "cash": "Cash",
+      "self_pay": "Self-pay"
+    },
+    "insuranceRuleLabels": {
+      "required": "Insurance only",
+      "excluded": "Cash or self-pay only"
+    },
     "editDoctorProfile": "Edit doctor routing profile",
+    "addDoctor": "Add doctor",
+    "doctorEditorDescription": "Add the doctor's directory details and bilingual AI-routing profile.",
+    "doctorRoutingDescription": "Control which doctors the AI can recommend and how patient needs are routed.",
+    "doctorBasicDetails": "Basic details",
+    "doctorBasicDetailsDescription": "Keep the doctor's English and Arabic names together with the directory information.",
+    "doctorRoutingDetails": "AI routing and schedule",
+    "doctorRoutingDetailsDescription": "Enter this operational routing content in English so it stays consistent with the current doctor directory.",
+    "doctorBilingualProfile": "Bilingual patient profile",
+    "doctorBilingualProfileDescription": "Enter the matching English and Arabic content side by side.",
+    "doctorEligibilityAndReview": "Patient eligibility and review",
+    "doctorName": "English name",
+    "doctorRank": "Professional rank (English)",
+    "languages": "Languages",
+    "languagesExample": "Example: Arabic, English",
+    "selectDoctorLanguage": "Select or enter at least one spoken language.",
+    "otherLanguages": "Other languages",
+    "otherLanguagesExample": "Example: French, Urdu",
+    "languageLabels": {
+      "arabic": "Arabic",
+      "english": "English"
+    },
+    "clinicalFocus": "Clinical focus (English)",
+    "scheduleSummary": "Schedule summary (English)",
+    "selectDoctorAgeGroup": "Select at least one patient age group.",
+    "pediatricMinimumAge": "Optional pediatric minimum age",
+    "ageGroupLabels": {
+      "adult": "Adults",
+      "pediatric": "Children",
+      "neonatal": "Newborns"
+    },
+    "removeDoctor": "Remove",
+    "removeDoctorTitle": "Remove doctor from routing?",
+    "removeDoctorDescription": "{{name}} will no longer appear in the AI doctor-routing catalog.",
+    "removeDoctorWarning": "The core doctor record and appointment history will be preserved. You can add the routing profile again later.",
+    "confirmRemoveDoctor": "Remove from routing",
+    "removingDoctor": "Removing…",
     "biographyEn": "English biography",
     "biographyAr": "Arabic biography",
     "expertiseEn": "English expertise",

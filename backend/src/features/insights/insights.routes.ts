@@ -4,6 +4,7 @@ import {
   getDashboardInsights,
   type InsightsRange,
 } from './insights.repository.js';
+import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
 
 export const insightsDashboardRouter = Router();
 
@@ -23,7 +24,7 @@ const resolveRange = (query: z.infer<typeof rangeSchema>): InsightsRange => {
   const to =
     query.to ??
     new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Riyadh',
+      timeZone: CLINIC_TIME_ZONE,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

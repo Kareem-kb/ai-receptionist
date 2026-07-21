@@ -17,5 +17,13 @@ describe('localization', () => {
 
   it('keeps Western digits in Arabic formatting', () => {
     expect(new Intl.NumberFormat(getFormattingLocale('ar')).format(1234)).toBe('1,234');
+    expect(
+      new Intl.DateTimeFormat(getFormattingLocale('ar'), {
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date('2026-07-20T00:00:00Z'))
+    ).toMatch(/2026/);
   });
 });

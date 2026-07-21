@@ -1,4 +1,8 @@
-import { CLINIC_TIME_ZONE, getClinicDateParts, normalizeArabicText } from '@/platform/time/clinic-time.js';
+import {
+  CLINIC_TIME_ZONE,
+  getClinicDateParts,
+  normalizeArabicText,
+} from '@/platform/time/clinic-time.js';
 
 export interface ScheduleWindow {
   dow: number;
@@ -44,7 +48,16 @@ export const DEPARTMENT_DEFINITIONS: DepartmentDefinition[] = [
   },
   {
     name: 'Pediatrics',
-    aliases: ['pediatrics', 'paediatrics', 'pediatric', 'children', 'kids', 'اطفال', 'الاطفال', 'طفل'],
+    aliases: [
+      'pediatrics',
+      'paediatrics',
+      'pediatric',
+      'children',
+      'kids',
+      'اطفال',
+      'الاطفال',
+      'طفل',
+    ],
   },
   {
     name: 'Obstetrics & Gynecology (OB/GYN)',
@@ -148,7 +161,14 @@ export const DOCTOR_DEFINITIONS: DoctorDefinition[] = [
   {
     name: 'Dr. Mohammed Al-Dosari',
     department: 'Pediatrics',
-    aliases: ['mohammed', 'mohammed al dosari', 'mohammed al-dosari', 'محمد', 'محمد الدوسري', 'الدوسري'],
+    aliases: [
+      'mohammed',
+      'mohammed al dosari',
+      'mohammed al-dosari',
+      'محمد',
+      'محمد الدوسري',
+      'الدوسري',
+    ],
     schedule: [
       { dow: 0, startMinutes: 10 * 60, endMinutes: 18 * 60 },
       { dow: 2, startMinutes: 10 * 60, endMinutes: 18 * 60 },
@@ -182,7 +202,16 @@ export const DOCTOR_DEFINITIONS: DoctorDefinition[] = [
   {
     name: 'Dr. Noura Al-Juhani',
     department: 'Dermatology & Aesthetics',
-    aliases: ['noura', 'noura al juhani', 'noura al-juhani', 'نوره', 'نورة', 'نوره الجهني', 'نورة الجهني', 'الجهني'],
+    aliases: [
+      'noura',
+      'noura al juhani',
+      'noura al-juhani',
+      'نوره',
+      'نورة',
+      'نوره الجهني',
+      'نورة الجهني',
+      'الجهني',
+    ],
     schedule: [
       { dow: 1, startMinutes: 14 * 60, endMinutes: 22 * 60 },
       { dow: 2, startMinutes: 14 * 60, endMinutes: 22 * 60 },
@@ -205,11 +234,11 @@ export const DOCTOR_DEFINITIONS: DoctorDefinition[] = [
     department: 'Dental Clinic',
     aliases: ['fadi', 'fadi haddad', 'فادي', 'فادي حداد', 'حداد'],
     schedule: [
-      { dow: 0, startMinutes: 10 * 60, endMinutes: 18 * 60 },
-      { dow: 1, startMinutes: 10 * 60, endMinutes: 18 * 60 },
-      { dow: 2, startMinutes: 10 * 60, endMinutes: 18 * 60 },
-      { dow: 3, startMinutes: 10 * 60, endMinutes: 18 * 60 },
-      { dow: 4, startMinutes: 10 * 60, endMinutes: 18 * 60 },
+      { dow: 0, startMinutes: 10 * 60 + 30, endMinutes: 18 * 60 },
+      { dow: 1, startMinutes: 10 * 60 + 30, endMinutes: 18 * 60 },
+      { dow: 2, startMinutes: 10 * 60 + 30, endMinutes: 18 * 60 },
+      { dow: 3, startMinutes: 10 * 60 + 30, endMinutes: 18 * 60 },
+      { dow: 4, startMinutes: 10 * 60 + 30, endMinutes: 18 * 60 },
     ],
   },
   {
@@ -245,8 +274,9 @@ const resolveFromAliases = <T extends { aliases: string[]; name: string }>(
   if (!normalized) return { status: 'none', matches: [] };
 
   const exactMatches = definitions.filter((definition) =>
-    [definition.name, ...definition.aliases]
-      .some((alias) => normalizeArabicText(alias) === normalized)
+    [definition.name, ...definition.aliases].some(
+      (alias) => normalizeArabicText(alias) === normalized
+    )
   );
   if (exactMatches.length === 1) {
     return { status: 'single', match: exactMatches[0], matches: exactMatches };
@@ -263,8 +293,9 @@ const resolveFromAliases = <T extends { aliases: string[]; name: string }>(
   return { status: 'ambiguous', matches };
 };
 
-export const resolveDepartment = (input: string | undefined): ResolutionResult<DepartmentDefinition> =>
-  resolveFromAliases(input, DEPARTMENT_DEFINITIONS);
+export const resolveDepartment = (
+  input: string | undefined
+): ResolutionResult<DepartmentDefinition> => resolveFromAliases(input, DEPARTMENT_DEFINITIONS);
 
 export const resolveDoctor = (input: string | undefined): ResolutionResult<DoctorDefinition> =>
   resolveFromAliases(input, DOCTOR_DEFINITIONS);
@@ -274,7 +305,10 @@ export const formatDoctorChoices = (doctors: DoctorDefinition[]): string =>
 
 const sqlLiteral = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
-export const buildDoctorScheduleFilterSql = (doctorNameExpression: string, slotExpression: string): string => {
+export const buildDoctorScheduleFilterSql = (
+  doctorNameExpression: string,
+  slotExpression: string
+): string => {
   const slotDow = `EXTRACT(DOW FROM ${slotExpression} AT TIME ZONE '${CLINIC_TIME_ZONE}')`;
   const slotMinutes = `(EXTRACT(HOUR FROM ${slotExpression} AT TIME ZONE '${CLINIC_TIME_ZONE}') * 60 + EXTRACT(MINUTE FROM ${slotExpression} AT TIME ZONE '${CLINIC_TIME_ZONE}'))`;
 

@@ -57,20 +57,22 @@ END;
 $$;
 
 ALTER TABLE public.appointments
-ADD COLUMN review_request_claimed_at TIMESTAMPTZ,
-ADD COLUMN review_request_sent_at TIMESTAMPTZ;
+ADD COLUMN IF NOT EXISTS review_request_claimed_at TIMESTAMPTZ;
+
+ALTER TABLE public.appointments
+ADD COLUMN IF NOT EXISTS review_request_sent_at TIMESTAMPTZ;
 
 -- Do not send review requests for visits that predate this feature's deployment.
 UPDATE public.appointments
 SET review_request_sent_at = now()
 WHERE status = 'completed';
 
-CREATE INDEX appointments_pending_review_request_idx
+CREATE INDEX IF NOT EXISTS appointments_pending_review_request_idx
 ON public.appointments (review_request_claimed_at, updated_at)
 WHERE status = 'completed' AND review_request_sent_at IS NULL;
 
 ALTER TABLE private.channel_messages
-DROP CONSTRAINT channel_messages_purpose_check;
+DROP CONSTRAINT IF EXISTS channel_messages_purpose_check;
 
 ALTER TABLE private.channel_messages
 ADD CONSTRAINT channel_messages_purpose_check

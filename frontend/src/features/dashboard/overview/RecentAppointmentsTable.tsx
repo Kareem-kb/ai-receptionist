@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -69,7 +70,7 @@ export default function RecentAppointmentsTable({ appointments, onStatusChange }
                   <div className="text-xs text-muted-foreground">{appointment.patient_phone}</div>
                 </TableCell>
                 <TableCell>{appointment.doctor_name}</TableCell>
-                <TableCell>{new Date(appointment.start_time).toLocaleString(locale, { timeZone: 'Asia/Riyadh' })}</TableCell>
+                <TableCell>{new Date(appointment.start_time).toLocaleString(locale, { timeZone: JEDDAH_IANA_TIME_ZONE })}</TableCell>
                 <TableCell className="max-w-[200px] truncate" title={appointment.visit_reason}>{appointment.visit_reason}</TableCell>
                 <TableCell>{getStatusBadge(appointment.status)}</TableCell>
                 <TableCell>

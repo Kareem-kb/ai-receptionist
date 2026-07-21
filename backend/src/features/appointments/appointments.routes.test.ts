@@ -17,8 +17,12 @@ vi.mock('@/platform/database/pool.js', () => ({
     connect: mocks.connect,
   },
 }));
-vi.mock('@/features/appointments/clinic-directory.js', () => ({ isDoctorScheduledAt: mocks.schedule }));
-vi.mock('@/features/identity/identity.service.js', () => ({ getOrCreateChannelIdentity: mocks.identity }));
+vi.mock('@/features/appointments/clinic-directory.js', () => ({
+  isDoctorScheduledAt: mocks.schedule,
+}));
+vi.mock('@/features/identity/identity.service.js', () => ({
+  getOrCreateChannelIdentity: mocks.identity,
+}));
 vi.mock('@/platform/auth/auth.middleware.js', () => ({
   requireAuth: (req: Request, _res: Response, next: NextFunction) => {
     Object.assign(req, { user: { id: 'staff-user', app_metadata: { role: 'staff' } } });
@@ -55,20 +59,27 @@ describe('dashboard appointment mutations', () => {
     mocks.identity.mockResolvedValue({ customerId: '2f943c8b-b376-490e-86cc-7d461cb4a802' });
   });
 
-  it.each(['cancelled', 'completed', 'no_show'] as const)('allows staff to mark a scheduled appointment %s', async (status) => {
-    mocks.clientQuery
-      .mockResolvedValueOnce(ok()) // BEGIN
-      .mockResolvedValueOnce(ok()) // actor context
-      .mockResolvedValueOnce(ok([{ id: 'appointment', status }]))
-      .mockResolvedValueOnce(ok()); // COMMIT
+  it.each(['cancelled', 'completed', 'no_show'] as const)(
+    'allows staff to mark a scheduled appointment %s',
+    async (status) => {
+      mocks.clientQuery
+        .mockResolvedValueOnce(ok()) // BEGIN
+        .mockResolvedValueOnce(ok()) // actor context
+        .mockResolvedValueOnce(ok([{ id: 'appointment', status }]))
+        .mockResolvedValueOnce(ok()); // COMMIT
 
-    const response = await request(app).patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0/status').send({ status });
-    expect(response.status).toBe(200);
-    expect(response.body.status).toBe(status);
-  });
+      const response = await request(app)
+        .patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0/status')
+        .send({ status });
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe(status);
+    }
+  );
 
   it('rejects unsupported status values before opening a transaction', async () => {
-    const response = await request(app).patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0/status').send({ status: 'rescheduled' });
+    const response = await request(app)
+      .patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0/status')
+      .send({ status: 'rescheduled' });
     expect(response.status).toBe(400);
     expect(mocks.connect).not.toHaveBeenCalled();
   });
@@ -78,7 +89,9 @@ describe('dashboard appointment mutations', () => {
       .mockResolvedValueOnce(ok())
       .mockResolvedValueOnce(ok())
       .mockResolvedValueOnce(ok([{ id: payload.doctorId, name: 'Dr. One' }]))
-      .mockResolvedValueOnce(ok([{ id: 'appointment-one', status: 'scheduled', doctor_name: 'Dr. One' }]))
+      .mockResolvedValueOnce(
+        ok([{ id: 'appointment-one', status: 'scheduled', doctor_name: 'Dr. One' }])
+      )
       .mockResolvedValueOnce(ok());
 
     const response = await request(app).post('/api/dashboard/appointments').send(payload);
@@ -100,18 +113,40 @@ describe('dashboard appointment mutations', () => {
     expect(mocks.clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
   });
 
+  it('maps overlapping appointment intervals to a stable conflict response', async () => {
+    mocks.clientQuery
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok([{ id: payload.doctorId, name: 'Dr. One' }]))
+      .mockRejectedValueOnce({ code: '23P01' })
+      .mockResolvedValueOnce(ok());
+
+    const response = await request(app).post('/api/dashboard/appointments').send(payload);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      code: 'appointment_time_conflict',
+      error: 'This doctor already has an appointment during that time',
+    });
+    expect(mocks.clientQuery).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+
   it('reschedules by creating a replacement and closing the old appointment', async () => {
     mocks.clientQuery
       .mockResolvedValueOnce(ok()) // BEGIN
       .mockResolvedValueOnce(ok([{ id: payload.doctorId, name: 'Dr. One' }]))
-      .mockResolvedValueOnce(ok([{ id: 'old', customer_id: '2f943c8b-b376-490e-86cc-7d461cb4a802' }]))
+      .mockResolvedValueOnce(
+        ok([{ id: 'old', customer_id: '2f943c8b-b376-490e-86cc-7d461cb4a802' }])
+      )
       .mockResolvedValueOnce(ok()) // actor old relation
       .mockResolvedValueOnce(ok([{ id: 'new', status: 'scheduled', doctor_name: 'Dr. One' }]))
       .mockResolvedValueOnce(ok()) // actor new relation
       .mockResolvedValueOnce(ok()) // close old
       .mockResolvedValueOnce(ok()); // commit
 
-    const response = await request(app).patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0').send({ ...payload, time: '10:30' });
+    const response = await request(app)
+      .patch('/api/dashboard/appointments/1c56dc8f-d41a-489d-a73e-f077fa92a3a0')
+      .send({ ...payload, time: '10:30' });
     expect(response.status).toBe(200);
     expect(response.body.id).toBe('new');
     expect(mocks.clientQuery.mock.calls[6][0]).toContain("status = 'rescheduled'");
@@ -119,8 +154,24 @@ describe('dashboard appointment mutations', () => {
   });
 
   it('rejects invalid half-hour input before querying the database', async () => {
-    const response = await request(app).post('/api/dashboard/appointments').send({ ...payload, time: '10:15' });
+    const response = await request(app)
+      .post('/api/dashboard/appointments')
+      .send({ ...payload, time: '10:15' });
     expect(response.status).toBe(400);
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-ASCII digits before opening a transaction', async () => {
+    const response = await request(app)
+      .post('/api/dashboard/appointments')
+      .send({ ...payload, patientPhone: '+٩٦٦٥٠٠٠٠٠٠٠١' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      code: 'non_ascii_digits',
+      error: 'Use digits 0-9 only.',
+      field: 'body.patientPhone',
+    });
     expect(mocks.connect).not.toHaveBeenCalled();
   });
 });

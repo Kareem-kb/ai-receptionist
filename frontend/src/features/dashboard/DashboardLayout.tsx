@@ -13,14 +13,33 @@ const OverviewPage = lazy(() => import('@/features/dashboard/overview/OverviewPa
 const CalendarPage = lazy(() => import('@/features/dashboard/appointments/CalendarPage'));
 const InsightsPage = lazy(() => import('@/features/dashboard/insights/InsightsPage'));
 const CatalogPage = lazy(() => import('@/features/dashboard/catalog/CatalogPage'));
+const AdminUsersPage = lazy(() => import('@/features/dashboard/admin-users/AdminUsersPage'));
 
-interface DashboardLayoutProps { session: Session }
+interface DashboardLayoutProps {
+  session: Session;
+}
 
 const pageMeta: Record<string, { title: string; description: string }> = {
-  '/dashboard': { title: 'header.overviewTitle', description: 'header.overviewDescription' },
-  '/dashboard/calendar': { title: 'header.calendarTitle', description: 'header.calendarDescription' },
-  '/dashboard/insights': { title: 'header.insightsTitle', description: 'header.insightsDescription' },
-  '/dashboard/catalog': { title: 'header.catalogTitle', description: 'header.catalogDescription' },
+  '/dashboard': {
+    title: 'header.overviewTitle',
+    description: 'header.overviewDescription',
+  },
+  '/dashboard/calendar': {
+    title: 'header.calendarTitle',
+    description: 'header.calendarDescription',
+  },
+  '/dashboard/insights': {
+    title: 'header.insightsTitle',
+    description: 'header.insightsDescription',
+  },
+  '/dashboard/catalog': {
+    title: 'header.catalogTitle',
+    description: 'header.catalogDescription',
+  },
+  '/dashboard/admin-users': {
+    title: 'header.adminUsersTitle',
+    description: 'header.adminUsersDescription',
+  },
 };
 
 function PageHeader({ title, description }: { title: string; description: string }) {
@@ -45,25 +64,64 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
   const role = String(session.user.app_metadata?.role ?? 'staff');
   const canAccessCatalog = role === 'admin' || role === 'clinician';
+  const canManageAdmins = role === 'admin';
   const lastUpdatedLabel = lastUpdated
-    ? t('header.updated', { time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })
+    ? t('header.updated', {
+        time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      })
     : null;
 
-  useEffect(() => { setLastUpdated(null); }, [location.pathname]);
-  useEffect(() => { document.title = `${t(meta.title)} | ${t('sidebar.title')}`; }, [meta.title, t]);
+  useEffect(() => {
+    setLastUpdated(null);
+  }, [location.pathname]);
+  useEffect(() => {
+    document.title = `${t(meta.title)} | ${t('sidebar.title')}`;
+  }, [meta.title, t]);
 
   return (
     <SidebarProvider>
       <DashboardSidebar session={session} />
       <SidebarInset>
-        <PageHeader title={t(meta.title)} description={`${t(meta.description)}${lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ''}`} />
+        <PageHeader
+          title={t(meta.title)}
+          description={`${t(meta.description)}${lastUpdatedLabel ? ` — ${lastUpdatedLabel}` : ''}`}
+        />
         <div className="flex flex-1 flex-col p-4 lg:p-6">
           <Suspense fallback={<DashboardContentSkeleton />}>
             <Routes>
               <Route index element={<OverviewPage session={session} onUpdated={onUpdated} />} />
-              <Route path="calendar" element={<CalendarPage session={session} onUpdated={onUpdated} />} />
-              <Route path="insights" element={<InsightsPage session={session} onUpdated={onUpdated} />} />
-              <Route path="catalog" element={canAccessCatalog ? <CatalogPage session={session} onUpdated={onUpdated} /> : <Navigate to="/dashboard" replace />} />
+              <Route
+                path="calendar"
+                element={<CalendarPage session={session} onUpdated={onUpdated} />}
+              />
+              <Route
+                path="insights"
+                element={<InsightsPage session={session} onUpdated={onUpdated} />}
+              />
+              <Route
+                path="catalog"
+                element={
+                  canAccessCatalog ? (
+                    <CatalogPage session={session} onUpdated={onUpdated} />
+                  ) : (
+                    <Navigate to="/dashboard" replace />
+                  )
+                }
+              />
+              <Route
+                path="admin-users"
+                element={
+                  canManageAdmins ? (
+                    <AdminUsersPage session={session} />
+                  ) : (
+                    <Navigate to="/dashboard" replace />
+                  )
+                }
+              />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </Suspense>

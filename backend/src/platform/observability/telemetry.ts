@@ -3,7 +3,7 @@ import { db, pool } from '@/platform/database/pool.js';
 import { aiRuns, aiToolCalls, channelMessages, conversations, usageCostEvents } from '@/platform/database/schema.js';
 import type { Channel } from '@/shared/contracts.js';
 
-export const PROMPT_VERSION = 'lean-receptionist-v4';
+export const PROMPT_VERSION = 'lean-receptionist-v5';
 export const AGENT_VERSION = 'langgraph-single-model-v4';
 
 export interface ModelUsageTotals {
