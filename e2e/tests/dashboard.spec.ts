@@ -6,7 +6,7 @@ test.describe('Dashboard (Authenticated)', () => {
     await page.goto('/');
     
     // Check for the dashboard content
-    const logo = page.getByRole('heading', { name: /AI Clinic/i });
+    const logo = page.getByRole('img', { name: /AI Clinic/i });
     await expect(logo).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
