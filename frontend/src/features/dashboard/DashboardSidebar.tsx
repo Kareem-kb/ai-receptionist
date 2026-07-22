@@ -54,7 +54,7 @@ export default function AppSidebar({ session }: { session: Session }) {
   const handleLogout = async () => {
     setLoggingOut(true);
     setLogoutError(false);
-    const { error } = await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
     if (error) {
       setLogoutError(true);
       setLoggingOut(false);

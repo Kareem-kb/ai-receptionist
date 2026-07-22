@@ -1,14 +1,27 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import type { Session } from '@supabase/supabase-js';
 import Sidebar from './DashboardSidebar';
 import { SidebarProvider } from '@/shared/ui/sidebar';
 import { TooltipProvider } from '@/shared/ui/tooltip';
 
+const signOut = vi.hoisted(() => vi.fn());
+
+vi.mock('@/shared/lib/supabase', () => ({
+  supabase: { auth: { signOut } },
+}));
+
 describe('Sidebar Component', () => {
-  it('renders navigation links', () => {
+  beforeEach(() => {
+    signOut.mockReset();
+    signOut.mockResolvedValue({ error: null });
+  });
+
+  it('renders navigation links and logs out only the current session', async () => {
+    const user = userEvent.setup();
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
       value: (query: string) => ({
@@ -46,6 +59,10 @@ describe('Sidebar Component', () => {
     expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
 
     // Log out is always visible instead of being hidden in the profile menu
-    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
+    const logoutButton = screen.getByRole('button', { name: 'Log out' });
+    expect(logoutButton).toBeInTheDocument();
+
+    await user.click(logoutButton);
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 });
