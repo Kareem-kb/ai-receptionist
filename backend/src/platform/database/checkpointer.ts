@@ -25,7 +25,7 @@ export const initializeCheckpointer = async () => {
 export const clearThreadHistoryIfExpired = async (
   threadId: string,
   maxHours: number = 24,
-  patientPhone?: string,
+  customerId?: string,
 ): Promise<{ cleared: boolean, patientName?: string }> => {
   try {
     const config = { configurable: { thread_id: threadId } };
@@ -55,12 +55,18 @@ export const clearThreadHistoryIfExpired = async (
     
     if (isNewOrCleared) {
       // Try to remember the patient's name from their past bookings
-      const lookupPhone = patientPhone ?? threadId;
-      const res = await pool.query(
-        'SELECT patient_name FROM appointments WHERE patient_phone = $1 AND patient_name IS NOT NULL ORDER BY created_at DESC LIMIT 1',
-        [lookupPhone]
-      );
-      const patientName = res.rows.length > 0 ? res.rows[0].patient_name : undefined;
+      const res = customerId
+        ? await pool.query<{ customer_name_snapshot: string }>(
+          `SELECT booking.customer_name_snapshot
+           FROM scheduling.bookings AS booking
+           WHERE booking.customer_id = $1
+             AND booking.customer_name_snapshot IS NOT NULL
+           ORDER BY booking.created_at DESC
+           LIMIT 1`,
+          [customerId],
+        )
+        : { rows: [] };
+      const patientName = res.rows[0]?.customer_name_snapshot;
       return { cleared: true, patientName };
     }
     

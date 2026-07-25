@@ -10,7 +10,6 @@ import {
   getIdentityPrincipal,
   startPhoneVerification,
 } from '@/features/identity/identity.service.js';
-import { getWorkflowState } from '@/features/receptionist/workflow-state.repository.js';
 import { pool } from '@/platform/database/pool.js';
 
 const getContext = (config: unknown) => {
@@ -26,14 +25,14 @@ const getContext = (config: unknown) => {
 };
 
 const getConversationLanguage = async (conversationId: string): Promise<'en' | 'ar'> => {
-  const result = await pool.query<{ detected_language: string | null }>(
-    `SELECT detected_language
-     FROM private.conversations
+  const result = await pool.query<{ customer_language: string | null }>(
+    `SELECT customer_language
+     FROM engagement.conversations
      WHERE id = $1
      LIMIT 1`,
     [conversationId],
   );
-  return result.rows[0]?.detected_language === 'ar' ? 'ar' : 'en';
+  return result.rows[0]?.customer_language === 'ar' ? 'ar' : 'en';
 };
 
 const getVerificationUnavailableMessage = (language: 'en' | 'ar') => language === 'ar'
@@ -124,7 +123,6 @@ export const confirmPhoneVerificationTool = tool(
         ok: true,
         status: 'verified',
         resumeOriginalAction: true,
-        resumeState: await getWorkflowState(config),
       });
     } catch (error) {
       return JSON.stringify({ ok: false, status: 'verification_failed', reason: error instanceof Error ? error.message : String(error) });

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction, type RequestHandler } from 'express';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
+import { pool } from '@/platform/database/pool.js';
 
 dotenv.config();
 
@@ -16,15 +17,39 @@ const getSupabaseClient = (): SupabaseClient => {
   return supabase;
 };
 
+export type DashboardPersonType =
+  | 'administrator'
+  | 'staff'
+  | 'doctor'
+  | 'lab_technician'
+  | 'stylist'
+  | 'technician'
+  | 'other';
+
+export interface DashboardPerson {
+  id: string;
+  authUserId: string;
+  personType: DashboardPersonType;
+  displayName: string;
+}
+
 export type DashboardRole = 'admin' | 'staff' | 'clinician';
-export type AuthenticatedRequest = Request & { user?: User };
+export type AuthenticatedRequest = Request & {
+  user?: User;
+  dashboardPerson?: DashboardPerson;
+};
 
 export const authenticatedUser = (req: Request): User | undefined =>
   (req as AuthenticatedRequest).user;
 
+export const authenticatedPerson = (req: Request): DashboardPerson | undefined =>
+  (req as AuthenticatedRequest).dashboardPerson;
+
 export const authenticatedRole = (req: Request): DashboardRole | undefined => {
-  const role = authenticatedUser(req)?.app_metadata?.role;
-  return role === 'admin' || role === 'staff' || role === 'clinician' ? role : undefined;
+  const personType = authenticatedPerson(req)?.personType;
+  if (personType === 'administrator') return 'admin';
+  if (personType === 'doctor') return 'clinician';
+  return personType ? 'staff' : undefined;
 };
 
 export const requireAuth = async (
@@ -52,14 +77,31 @@ export const requireAuth = async (
       return;
     }
 
-    const role = user.app_metadata?.role;
-    if (role !== 'admin' && role !== 'staff' && role !== 'clinician') {
-      res.status(403).json({ error: 'Forbidden: Requires clinic dashboard privileges' });
+    const person = await pool.query<{
+      id: string;
+      auth_user_id: string;
+      person_type: DashboardPersonType;
+      display_name: string;
+    }>(
+      `SELECT id, auth_user_id, person_type, display_name
+         FROM business.people
+        WHERE auth_user_id = $1`,
+      [user.id],
+    );
+    if (!person.rowCount) {
+      res.status(403).json({ error: 'Forbidden: User is not linked to a dashboard person' });
       return;
     }
 
-    // Attach user to request for downstream usage
-    Object.assign(req, { user });
+    Object.assign(req, {
+      user,
+      dashboardPerson: {
+        id: person.rows[0].id,
+        authUserId: person.rows[0].auth_user_id,
+        personType: person.rows[0].person_type,
+        displayName: person.rows[0].display_name,
+      } satisfies DashboardPerson,
+    });
     next();
   } catch (err) {
     console.error('Auth middleware error:', err);
@@ -77,16 +119,11 @@ export const requireRole = (...roles: DashboardRole[]): RequestHandler => (req, 
 };
 
 export const requireAdmin = requireRole('admin');
-export const requireCatalogAccess = requireRole('admin', 'clinician');
-
-export const requireClinicalApprover: RequestHandler = (req, res, next) => {
-  const user = authenticatedUser(req);
-  const role = authenticatedRole(req);
-  const delegatedClinicalApproval = role === 'admin'
-    && user?.app_metadata?.clinical_approver === true;
-  if (role !== 'clinician' && !delegatedClinicalApproval) {
-    res.status(403).json({ error: 'Forbidden: Requires clinician approval privileges' });
+export const requireCatalogAccess: RequestHandler = (req, res, next) => {
+  if (!authenticatedPerson(req)) {
+    res.status(403).json({ error: 'Forbidden: Requires dashboard access' });
     return;
   }
   next();
 };
+export const requireClinicalApprover = requireCatalogAccess;

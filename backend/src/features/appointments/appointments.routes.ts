@@ -1,17 +1,20 @@
-import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { Router, type Request, type Response } from 'express';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { isDoctorScheduledAt } from '@/features/appointments/clinic-directory.js';
-import { db, pool } from '@/platform/database/pool.js';
-import { appointments, doctors } from '@/platform/database/schema.js';
 import { getOrCreateChannelIdentity } from '@/features/identity/identity.service.js';
-import { CLINIC_UTC_OFFSET } from '@/platform/time/clinic-time.js';
+import {
+  decryptExternalId,
+  encryptExternalId,
+  hashExternalId,
+} from '@/features/identity/identity-crypto.js';
+import { authenticatedPerson } from '@/platform/auth/auth.middleware.js';
+import { pool } from '@/platform/database/pool.js';
 
 export const appointmentDashboardRouter = Router();
 
 const appointmentSchema = z.object({
   doctorId: z.string().uuid(),
+  serviceId: z.string().uuid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
   patientName: z.string().trim().min(2).max(100),
@@ -20,142 +23,272 @@ const appointmentSchema = z.object({
 });
 
 type AppointmentInput = z.infer<typeof appointmentSchema> & {
-  startTime: string;
   normalizedPhone: string;
 };
 type DatabaseError = { code?: string; message?: string };
 
 const parseAppointment = (body: unknown): { data?: AppointmentInput; error?: string } => {
   const parsed = appointmentSchema.safeParse(body);
-  if (!parsed.success)
+  if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? 'Invalid appointment details' };
-  const normalizedPhone = parsed.data.patientPhone.replace(/[\s()-]/g, '');
-  if (!/^\+?[1-9]\d{7,14}$/.test(normalizedPhone))
-    return { error: 'Enter a valid patient phone number' };
-  const startTime = `${parsed.data.date}T${parsed.data.time}:00${CLINIC_UTC_OFFSET}`;
-  const date = new Date(startTime);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== parsed.data.date) {
-    return { error: 'Enter a valid appointment date and time' };
   }
-  return { data: { ...parsed.data, normalizedPhone, startTime } };
+  const normalizedPhone = parsed.data.patientPhone.replace(/[\s()+-]/g, '');
+  if (!/^[1-9]\d{7,14}$/.test(normalizedPhone)) {
+    return { error: 'Enter a valid patient phone number' };
+  }
+  if (Number.isNaN(new Date(`${parsed.data.date}T12:00:00Z`).getTime())) {
+    return { error: 'Enter a valid appointment date' };
+  }
+  return { data: { ...parsed.data, normalizedPhone } };
 };
 
-const staffId = (req: Request) =>
-  String((req as Request & { user?: { id?: string } }).user?.id ?? '');
-
-const setActor = (client: PoolClient, userId: string, relatedId = '') =>
-  client.query(
-    `SELECT set_config('app.actor_type', 'staff', true),
-          set_config('app.actor_user_id', $1, true),
-          set_config('app.related_appointment_id', $2, true)`,
-    [userId, relatedId]
+const setActor = (client: PoolClient, req: Request) => {
+  const actorPersonId = authenticatedPerson(req)?.id ?? '';
+  return client.query(
+    `SELECT set_config('app.actor_person_id', $1, true)`,
+    [actorPersonId],
   );
+};
 
-const validateDoctor = async (client: PoolClient, doctorId: string, startTime: string) => {
-  const result = await client.query('SELECT id, name FROM doctors WHERE id = $1', [doctorId]);
-  if (!result.rowCount) return { status: 404, error: 'Doctor not found' };
-  if (!isDoctorScheduledAt(result.rows[0].name, startTime)) {
-    return { status: 400, error: 'The selected doctor is not working at that time' };
+const resolveStartTime = async (
+  client: PoolClient,
+  date: string,
+  time: string,
+): Promise<Date> => {
+  const result = await client.query<{ starts_at: Date }>(
+    `SELECT (($1::date + $2::time) AT TIME ZONE profile.timezone) AS starts_at
+     FROM business.profile AS profile
+     WHERE profile.id = 1`,
+    [date, time],
+  );
+  if (!result.rowCount) throw new Error('Business profile is not configured.');
+  return result.rows[0].starts_at;
+};
+
+const validatePersonSchedule = async (
+  client: PoolClient,
+  personId: string,
+  startsAt: Date,
+) => {
+  const result = await client.query<{ id: string; display_name: string }>(
+    `SELECT person.id, person.display_name
+     FROM business.people AS person
+     JOIN business.profile AS profile ON profile.id = 1
+     WHERE person.id = $1
+       AND person.is_bookable
+       AND NOT EXISTS (
+         SELECT 1
+         FROM scheduling.closures AS closure
+         WHERE closure.closed_on = ($2::timestamptz AT TIME ZONE profile.timezone)::date
+       )
+       AND EXISTS (
+         SELECT 1
+         FROM scheduling.person_working_hours AS hours
+         WHERE hours.person_id = person.id
+           AND hours.day_of_week =
+             EXTRACT(dow FROM ($2::timestamptz AT TIME ZONE profile.timezone))::smallint
+           AND ($2::timestamptz AT TIME ZONE profile.timezone)::time >= hours.start_local
+           AND ($2::timestamptz AT TIME ZONE profile.timezone)::time < hours.end_local
+       )
+     LIMIT 1`,
+    [personId, startsAt],
+  );
+  if (!result.rowCount) {
+    return { status: 400, error: 'The selected person is not working at that time' };
   }
   return null;
 };
 
-const INSERT_APPOINTMENT_SQL = `WITH inserted AS (
-  INSERT INTO appointments (doctor_id, start_time, patient_phone, patient_name, visit_reason, status, customer_id, source)
-  VALUES ($1, $2, $3, $4, $5, 'scheduled', $6, 'staff')
-  RETURNING id, doctor_id, patient_name, patient_phone, start_time, status, visit_reason
-) SELECT inserted.*, doctors.name AS doctor_name
-  FROM inserted JOIN doctors ON doctors.id = inserted.doctor_id`;
-
-const customerForPhone = async (phone: string): Promise<string | null> => {
-  try {
-    const identity = await getOrCreateChannelIdentity({
-      channel: 'whatsapp',
-      channelAccountId: 'default',
-      externalUserId: phone.replace(/^\+/, ''),
-      verifiedByChannel: true,
-    });
-    return identity.customerId ?? null;
-  } catch {
-    return null; // Identity secrets can be configured later in a staged rollout.
+const resolveServiceId = async (
+  client: PoolClient,
+  personId: string,
+  requestedServiceId: string | undefined,
+  visitReason: string,
+): Promise<string> => {
+  if (requestedServiceId) {
+    const selected = await client.query<{ id: string }>(
+      `SELECT service.id
+       FROM catalog.services AS service
+       JOIN scheduling.person_services AS qualification
+         ON qualification.service_id = service.id
+       WHERE service.id = $1
+         AND qualification.person_id = $2
+         AND service.publication_status = 'approved'`,
+      [requestedServiceId, personId],
+    );
+    if (!selected.rowCount) {
+      throw new Error('The selected service is not approved or is not offered by this person.');
+    }
+    return selected.rows[0].id;
   }
+
+  const candidates = await client.query<{ id: string; exact_match: boolean }>(
+    `SELECT
+       service.id,
+       (
+         lower(btrim(service.title)) = lower(btrim($2))
+         OR EXISTS (
+           SELECT 1
+           FROM unnest(service.keywords) AS keyword(value)
+           WHERE lower(btrim(keyword.value)) = lower(btrim($2))
+         )
+       ) AS exact_match
+     FROM catalog.services AS service
+     JOIN scheduling.person_services AS qualification
+       ON qualification.service_id = service.id
+      AND qualification.person_id = $1
+     WHERE service.publication_status = 'approved'
+     ORDER BY exact_match DESC, service.title
+     LIMIT 2`,
+    [personId, visitReason],
+  );
+  const exact = candidates.rows.filter((row) => row.exact_match);
+  if (exact.length === 1) return exact[0].id;
+  if (candidates.rowCount === 1) return candidates.rows[0].id;
+  throw new Error(
+    'Select a catalog service for this booking; the person offers more than one service.',
+  );
+};
+
+const customerForPhone = async (phone: string): Promise<string> => {
+  const identity = await getOrCreateChannelIdentity({
+    channel: 'whatsapp',
+    channelAccountId: 'default',
+    externalUserId: phone,
+    verifiedByChannel: true,
+  });
+  return identity.customerId;
 };
 
 const appointmentError = (res: Response, error: unknown, action: string) => {
   const databaseError = error as DatabaseError;
-  if (databaseError.code === '23505' || databaseError.code === '23P01')
+  if (databaseError.code === '23505' || databaseError.code === '23P01') {
     return res.status(409).json({
       code: 'appointment_time_conflict',
-      error: 'This doctor already has an appointment during that time',
+      error: 'This person already has a booking during that time',
     });
-  if (databaseError.code === 'P0001')
-    return res
-      .status(400)
-      .json({ error: databaseError.message ?? 'Appointment violates scheduling rules' });
-  console.error(`Error ${action} appointment:`, error);
-  return res.status(500).json({ error: `Failed to ${action} appointment` });
+  }
+  if (databaseError.code === 'P0001' || error instanceof Error) {
+    return res.status(400).json({
+      error: databaseError.message ?? `Booking cannot be ${action}d`,
+    });
+  }
+  console.error(`Error ${action} booking:`, error);
+  return res.status(500).json({ error: `Failed to ${action} booking` });
 };
 
+interface BookingRow {
+  id: string;
+  doctor_id: string;
+  patient_name: string | null;
+  phone_ciphertext: string | null;
+  start_time: Date;
+  status: 'scheduled' | 'cancelled' | 'rescheduled' | 'completed' | 'no_show';
+  visit_reason: string | null;
+  doctor_name: string;
+}
+
+const serializeBooking = (row: BookingRow) => ({
+  id: row.id,
+  doctor_id: row.doctor_id,
+  patient_name: row.patient_name ?? '',
+  patient_phone: row.phone_ciphertext ? decryptExternalId(row.phone_ciphertext) : '',
+  start_time: row.start_time,
+  status: row.status,
+  visit_reason: row.visit_reason ?? '',
+  doctor_name: row.doctor_name,
+});
+
+const bookingSelect = `
+  SELECT
+    booking.id,
+    booking.person_id AS doctor_id,
+    booking.customer_name_snapshot AS patient_name,
+    booking.phone_ciphertext,
+    booking.starts_at AS start_time,
+    CASE
+      WHEN booking.status = 'confirmed' THEN 'scheduled'
+      WHEN booking.status = 'cancelled' AND booking.replaced_by_booking_id IS NOT NULL
+        THEN 'rescheduled'
+      ELSE booking.status
+    END AS status,
+    booking.customer_note AS visit_reason,
+    person.display_name AS doctor_name
+  FROM scheduling.bookings AS booking
+  JOIN business.people AS person ON person.id = booking.person_id`;
+
 const loadKpis = async () => {
-  const [metrics] = await db
-    .select({
-      appointmentsToday: sql<number>`COUNT(*) FILTER (
-        WHERE (${appointments.startTime} AT TIME ZONE 'Asia/Riyadh')::date =
-              (NOW() AT TIME ZONE 'Asia/Riyadh')::date AND ${appointments.status} = 'scheduled')::int`,
-      scheduled: sql<number>`COUNT(*) FILTER (WHERE ${appointments.status} = 'scheduled')::int`,
-      total: sql<number>`COUNT(*) FILTER (WHERE ${appointments.status} IN ('scheduled', 'cancelled'))::int`,
-      uniquePatients: sql<number>`COUNT(DISTINCT ${appointments.patientPhone})::int`,
-    })
-    .from(appointments);
+  const result = await pool.query<{
+    appointments_today: number;
+    confirmed: number;
+    total: number;
+    unique_patients: number;
+  }>(
+    `SELECT
+       count(*) FILTER (
+         WHERE (booking.starts_at AT TIME ZONE profile.timezone)::date =
+               (now() AT TIME ZONE profile.timezone)::date
+           AND booking.status = 'confirmed'
+       )::int AS appointments_today,
+       count(*) FILTER (WHERE booking.status = 'confirmed')::int AS confirmed,
+       count(*)::int AS total,
+       count(DISTINCT booking.customer_id)::int AS unique_patients
+     FROM scheduling.bookings AS booking
+     JOIN business.profile AS profile ON profile.id = 1`,
+  );
+  const metrics = result.rows[0];
   return {
-    appointmentsToday: metrics.appointmentsToday,
-    conversionRate: Math.round((metrics.scheduled / (metrics.total || 1)) * 100),
-    uniquePatients: metrics.uniquePatients,
+    appointmentsToday: metrics.appointments_today,
+    conversionRate: Math.round((metrics.confirmed / (metrics.total || 1)) * 100),
+    uniquePatients: metrics.unique_patients,
   };
 };
 
-const loadAppointments = (limit: number) =>
-  db
-    .select({
-      id: appointments.id,
-      doctor_id: appointments.doctorId,
-      patient_name: appointments.patientName,
-      patient_phone: appointments.patientPhone,
-      start_time: appointments.startTime,
-      status: appointments.status,
-      visit_reason: appointments.visitReason,
-      doctor_name: doctors.name,
-    })
-    .from(appointments)
-    .innerJoin(doctors, eq(appointments.doctorId, doctors.id))
-    .orderBy(desc(appointments.createdAt))
-    .limit(limit);
+const loadAppointments = async (limit: number) => {
+  const result = await pool.query<BookingRow>(
+    `${bookingSelect}
+     ORDER BY booking.created_at DESC
+     LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map(serializeBooking);
+};
 
-const loadDoctors = () =>
-  db
-    .select({
-      id: doctors.id,
-      name: doctors.name,
-      department: doctors.department,
-      rank: doctors.rank,
-    })
-    .from(doctors)
-    .orderBy(doctors.department, doctors.name);
+const loadDoctors = async () => {
+  const result = await pool.query<{
+    id: string;
+    name: string;
+    department: string | null;
+    rank: string | null;
+  }>(
+    `SELECT
+       id,
+       display_name AS name,
+       professional_data->>'department' AS department,
+       professional_data->>'rank' AS rank
+     FROM business.people
+     WHERE is_bookable
+     ORDER BY professional_data->>'department', display_name`,
+  );
+  return result.rows;
+};
 
-const loadDoctorStats = () =>
-  db
-    .select({
-      name: doctors.name,
-      department: doctors.department,
-      appointment_count: count(appointments.id),
-    })
-    .from(doctors)
-    .leftJoin(
-      appointments,
-      and(eq(doctors.id, appointments.doctorId), eq(appointments.status, 'scheduled'))
-    )
-    .groupBy(doctors.id, doctors.name, doctors.department)
-    .orderBy(desc(count(appointments.id)));
+const loadDoctorStats = async () => {
+  const result = await pool.query(
+    `SELECT
+       person.display_name AS name,
+       person.professional_data->>'department' AS department,
+       count(booking.id)::int AS appointment_count
+     FROM business.people AS person
+     LEFT JOIN scheduling.bookings AS booking
+       ON booking.person_id = person.id
+      AND booking.status = 'confirmed'
+     WHERE person.is_bookable
+     GROUP BY person.id, person.display_name, person.professional_data
+     ORDER BY count(booking.id) DESC, person.display_name`,
+  );
+  return result.rows;
+};
 
 const setDashboardCacheHeaders = (res: Response) => {
   res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=15');
@@ -194,27 +327,48 @@ appointmentDashboardRouter.get('/calendar', async (_req, res) => {
 appointmentDashboardRouter.post('/appointments', async (req, res) => {
   const parsed = parseAppointment(req.body);
   if (!parsed.data) return void res.status(400).json({ error: parsed.error });
-  const { doctorId, patientName, visitReason, normalizedPhone, startTime } = parsed.data;
-  const customerId = await customerForPhone(normalizedPhone);
+  const input = parsed.data;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await setActor(client, staffId(req));
-    const doctorError = await validateDoctor(client, doctorId, startTime);
-    if (doctorError) {
+    await setActor(client, req);
+    const startsAt = await resolveStartTime(client, input.date, input.time);
+    const scheduleError = await validatePersonSchedule(client, input.doctorId, startsAt);
+    if (scheduleError) {
       await client.query('ROLLBACK');
-      return void res.status(doctorError.status).json({ error: doctorError.error });
+      return void res.status(scheduleError.status).json({ error: scheduleError.error });
     }
-    const created = await client.query(INSERT_APPOINTMENT_SQL, [
-      doctorId,
-      startTime,
-      normalizedPhone,
-      patientName,
-      visitReason,
-      customerId,
-    ]);
+    const serviceId = await resolveServiceId(
+      client,
+      input.doctorId,
+      input.serviceId,
+      input.visitReason,
+    );
+    const customerId = await customerForPhone(input.normalizedPhone);
+    const created = await client.query<{ id: string }>(
+      `SELECT scheduling.create_confirmed_booking(
+         $1, $2, ARRAY[$3::uuid], $4, $5, $6, $7
+       ) AS id`,
+      [
+        input.doctorId,
+        startsAt,
+        serviceId,
+        customerId,
+        input.patientName,
+        hashExternalId('whatsapp', input.normalizedPhone),
+        encryptExternalId(input.normalizedPhone),
+      ],
+    );
+    await client.query(
+      `UPDATE scheduling.bookings SET customer_note = $2 WHERE id = $1`,
+      [created.rows[0].id, input.visitReason],
+    );
+    const result = await client.query<BookingRow>(
+      `${bookingSelect} WHERE booking.id = $1`,
+      [created.rows[0].id],
+    );
     await client.query('COMMIT');
-    res.status(201).json(created.rows[0]);
+    res.status(201).json(serializeBooking(result.rows[0]));
   } catch (error) {
     await client.query('ROLLBACK');
     appointmentError(res, error, 'create');
@@ -226,47 +380,66 @@ appointmentDashboardRouter.post('/appointments', async (req, res) => {
 appointmentDashboardRouter.patch('/appointments/:id', async (req, res) => {
   const parsed = parseAppointment(req.body);
   if (!parsed.data) return void res.status(400).json({ error: parsed.error });
-  const { doctorId, patientName, visitReason, normalizedPhone, startTime } = parsed.data;
+  const input = parsed.data;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const doctorError = await validateDoctor(client, doctorId, startTime);
-    if (doctorError) {
-      await client.query('ROLLBACK');
-      return void res.status(doctorError.status).json({ error: doctorError.error });
-    }
-    const existing = await client.query<{ id: string; customer_id: string | null }>(
-      `SELECT id, customer_id FROM appointments WHERE id = $1 AND status = 'scheduled' FOR UPDATE`,
-      [req.params.id]
+    await setActor(client, req);
+    const existing = await client.query<{ customer_id: string | null; service_id: string }>(
+      `SELECT booking.customer_id, line.service_id
+       FROM scheduling.bookings AS booking
+       JOIN scheduling.booking_services AS line
+         ON line.booking_id = booking.id AND line.ordinal = 1
+       WHERE booking.id = $1 AND booking.status = 'confirmed'
+       FOR UPDATE OF booking`,
+      [req.params.id],
     );
     if (!existing.rowCount) {
       await client.query('ROLLBACK');
-      const current = await pool.query('SELECT status FROM appointments WHERE id = $1', [
-        req.params.id,
-      ]);
-      return void res.status(current.rowCount ? 409 : 404).json({
-        error: current.rowCount
-          ? `Cannot reschedule an appointment with status ${current.rows[0].status}`
-          : 'Appointment not found',
-      });
+      return void res.status(409).json({ error: 'Confirmed booking not found' });
     }
-    const customerId = existing.rows[0].customer_id ?? (await customerForPhone(normalizedPhone));
-    await setActor(client, staffId(req), String(req.params.id));
-    const created = await client.query(INSERT_APPOINTMENT_SQL, [
-      doctorId,
-      startTime,
-      normalizedPhone,
-      patientName,
-      visitReason,
-      customerId,
-    ]);
-    await setActor(client, staffId(req), created.rows[0].id);
+    const startsAt = await resolveStartTime(client, input.date, input.time);
+    const scheduleError = await validatePersonSchedule(client, input.doctorId, startsAt);
+    if (scheduleError) {
+      await client.query('ROLLBACK');
+      return void res.status(scheduleError.status).json({ error: scheduleError.error });
+    }
+    const serviceId = input.serviceId
+      ? await resolveServiceId(client, input.doctorId, input.serviceId, input.visitReason)
+      : existing.rows[0].service_id;
+    const customerId = existing.rows[0].customer_id ?? await customerForPhone(input.normalizedPhone);
+    const created = await client.query<{ id: string }>(
+      `SELECT scheduling.create_confirmed_booking(
+         $1, $2, ARRAY[$3::uuid], $4, $5, $6, $7
+       ) AS id`,
+      [
+        input.doctorId,
+        startsAt,
+        serviceId,
+        customerId,
+        input.patientName,
+        hashExternalId('whatsapp', input.normalizedPhone),
+        encryptExternalId(input.normalizedPhone),
+      ],
+    );
     await client.query(
-      `UPDATE appointments SET status = 'rescheduled', replaced_by_appointment_id = $2 WHERE id = $1`,
-      [req.params.id, created.rows[0].id]
+      `UPDATE scheduling.bookings
+       SET customer_note = $2
+       WHERE id = $1`,
+      [created.rows[0].id, input.visitReason],
+    );
+    await client.query(
+      `UPDATE scheduling.bookings
+       SET status = 'cancelled', replaced_by_booking_id = $2
+       WHERE id = $1`,
+      [req.params.id, created.rows[0].id],
+    );
+    const result = await client.query<BookingRow>(
+      `${bookingSelect} WHERE booking.id = $1`,
+      [created.rows[0].id],
     );
     await client.query('COMMIT');
-    res.json(created.rows[0]);
+    res.json(serializeBooking(result.rows[0]));
   } catch (error) {
     await client.query('ROLLBACK');
     appointmentError(res, error, 'reschedule');
@@ -283,27 +456,27 @@ appointmentDashboardRouter.patch('/appointments/:id/status', async (req, res) =>
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await setActor(client, staffId(req));
-    const updated = await client.query(
-      `UPDATE appointments SET status = $2 WHERE id = $1 AND status = 'scheduled' RETURNING id, status`,
-      [req.params.id, nextStatus]
+    await setActor(client, req);
+    const updated = await client.query<BookingRow>(
+      `WITH changed AS (
+         UPDATE scheduling.bookings
+         SET status = $2
+         WHERE id = $1 AND status = 'confirmed'
+         RETURNING id
+       )
+       ${bookingSelect}
+       JOIN changed ON changed.id = booking.id`,
+      [req.params.id, nextStatus],
     );
-    if (updated.rowCount) {
-      await client.query('COMMIT');
-      return void res.json(updated.rows[0]);
+    if (!updated.rowCount) {
+      await client.query('ROLLBACK');
+      return void res.status(409).json({ error: 'Confirmed booking not found' });
     }
-    const existing = await client.query('SELECT status FROM appointments WHERE id = $1', [
-      req.params.id,
-    ]);
-    await client.query('ROLLBACK');
-    if (!existing.rowCount) return void res.status(404).json({ error: 'Appointment not found' });
-    res.status(409).json({
-      error: `Cannot change an appointment from ${existing.rows[0].status} to ${nextStatus}`,
-    });
+    await client.query('COMMIT');
+    res.json(serializeBooking(updated.rows[0]));
   } catch (error) {
     await client.query('ROLLBACK');
-    console.error('Error updating appointment status:', error);
-    res.status(500).json({ error: 'Failed to update appointment status' });
+    appointmentError(res, error, 'update');
   } finally {
     client.release();
   }

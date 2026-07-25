@@ -179,7 +179,7 @@ export const processChannelMessages = async (
     const { cleared, patientName } = await clearThreadHistoryIfExpired(
       conversationId,
       24,
-      principal.patientPhone
+      principal.customerId
     );
     const { stream } = await streamReceptionistTurn({
       text: combinedText,

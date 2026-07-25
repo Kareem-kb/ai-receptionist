@@ -5,13 +5,25 @@ export const cleanupExpiredOperationalData = async (): Promise<void> => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`DELETE FROM private.usage_cost_events WHERE occurred_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.appointment_events WHERE occurred_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.channel_messages WHERE created_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.ai_runs WHERE started_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.conversations WHERE last_activity_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.identity_verification_challenges WHERE created_at < now() - interval '30 days'`);
-    await client.query(`DELETE FROM private.daily_usage_rollups WHERE day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 396`);
+    await client.query(`SELECT automation.delete_expired_operational_data(now(), 5000)`);
+    // Keep a minimal message envelope for delivery reporting while removing raw
+    // content and provider payload after the four-month WhatsApp retention period.
+    await client.query(
+      `UPDATE engagement.messages
+       SET content_text = NULL,
+           provider_payload = NULL,
+           updated_at = now()
+       WHERE created_at < now() - interval '4 months'
+         AND (content_text IS NOT NULL OR provider_payload IS NOT NULL)`,
+    );
+    await client.query(
+      `DELETE FROM engagement.verification_challenges
+       WHERE created_at < now() - interval '30 days'`,
+    );
+    await client.query(
+      `DELETE FROM engagement.webhook_events
+       WHERE received_at < now() - interval '30 days'`,
+    );
 
     const expiredThreads = await client.query<{ thread_id: string }>(
       `SELECT thread_id

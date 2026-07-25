@@ -9,11 +9,6 @@ import {
   resolveService,
 } from '@/features/catalog/service-resolution.service.js';
 import {
-  clearSelectedService,
-  getWorkflowState,
-  saveWorkflowState,
-} from '@/features/receptionist/workflow-state.repository.js';
-import {
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
@@ -59,9 +54,6 @@ export const resolveServiceTool = tool(
     const currentUserText = config.configurable?.currentUserText;
     const contextualSalesModifier =
       typeof currentUserText === 'string' && hasContextualSalesModifier(currentUserText);
-    const trustedContextualSalesFollowUp =
-      config.configurable?.trustedContextualSalesFollowUp === true;
-    const reuseSelectedService = contextualSalesModifier && trustedContextualSalesFollowUp;
     const refinements = contextualSalesRefinements(
       typeof currentUserText === 'string' ? currentUserText : ''
     );
@@ -72,10 +64,8 @@ export const resolveServiceTool = tool(
       typeof currentUserText === 'string' &&
       (hasOfferIntent(currentUserText) ||
         (contextualSalesModifier && refinements.paymentType !== undefined));
-    const workflowState = reuseSelectedService ? await getWorkflowState(config) : null;
     const result = await resolveService({
       ...input,
-      serviceId: workflowState?.selectedServiceId ?? undefined,
       doctorName: input.doctorName ?? refinements.doctorName,
       doctorRank: input.doctorRank ?? refinements.doctorRank,
       ageGroup: input.ageGroup ?? refinements.ageGroup,
@@ -87,19 +77,12 @@ export const resolveServiceTool = tool(
       includePricing: pricingRequired || offersRequired || input.includePricing,
       includeOffers: offersRequired || input.includeOffers,
     });
-    const service =
-      'service' in result ? (result.service as { serviceId?: string } | undefined) : undefined;
-    if (service?.serviceId) {
-      await saveWorkflowState(config, { selectedServiceId: service.serviceId });
-    } else if (!reuseSelectedService && result.ok === true) {
-      await clearSelectedService(config);
-    }
     return JSON.stringify(result);
   },
   {
     name: 'resolve_service',
     description:
-      'Authoritative outpatient service resolver. Use for every named service or procedure. It can return service status, requirements, age limits, variants, package components, scheduling policy, and optionally approved pricing and one eligible offer.',
+      'Resolve an approved service by its English title or multilingual keywords. It returns the stable service ID and, when requested, current price and approved promotions.',
     schema: z.object({
       query: z
         .string()
@@ -166,11 +149,8 @@ export const getServiceSalesOptionsTool = tool(
 );
 
 export const findQualifiedDoctorsTool = tool(
-  async (input, config) => {
+  async (input) => {
     const result = await getDoctorRoutingOptions(input);
-    await saveWorkflowState(config, {
-      eligibleDoctorIds: result.doctors.map((doctor) => doctor.doctorId),
-    });
     return JSON.stringify(result);
   },
   {

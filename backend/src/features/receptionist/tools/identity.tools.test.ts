@@ -4,7 +4,6 @@ const mocks = vi.hoisted(() => ({
   confirmPhoneVerification: vi.fn(),
   getIdentityPrincipal: vi.fn(),
   startPhoneVerification: vi.fn(),
-  getWorkflowState: vi.fn(),
   isWhatsAppAuthenticationConfigured: vi.fn(),
   poolQuery: vi.fn(),
   recordExternalUsageCost: vi.fn(),
@@ -16,10 +15,6 @@ vi.mock('@/features/identity/identity.service.js', () => ({
   confirmPhoneVerification: mocks.confirmPhoneVerification,
   getIdentityPrincipal: mocks.getIdentityPrincipal,
   startPhoneVerification: mocks.startPhoneVerification,
-}));
-
-vi.mock('@/features/receptionist/workflow-state.repository.js', () => ({
-  getWorkflowState: mocks.getWorkflowState,
 }));
 
 vi.mock('@/platform/observability/telemetry.js', () => ({
@@ -59,7 +54,7 @@ describe('optional WhatsApp phone verification tools', () => {
     vi.clearAllMocks();
     mocks.getIdentityPrincipal.mockResolvedValue({ verified: false });
     mocks.isWhatsAppAuthenticationConfigured.mockReturnValue(false);
-    mocks.poolQuery.mockResolvedValue({ rows: [{ detected_language: 'en' }] });
+    mocks.poolQuery.mockResolvedValue({ rows: [{ customer_language: 'en' }] });
   });
 
   it('does not request a second verification for a WhatsApp conversation', async () => {
@@ -94,7 +89,7 @@ describe('optional WhatsApp phone verification tools', () => {
   });
 
   it('returns the unavailable response in Arabic for an Arabic conversation', async () => {
-    mocks.poolQuery.mockResolvedValue({ rows: [{ detected_language: 'ar' }] });
+    mocks.poolQuery.mockResolvedValue({ rows: [{ customer_language: 'ar' }] });
 
     const result = JSON.parse(
       await startPhoneVerificationTool.invoke({ phone: '+15551234567' }, toolConfig)
@@ -115,16 +110,9 @@ describe('optional WhatsApp phone verification tools', () => {
     expect(mocks.confirmPhoneVerification).not.toHaveBeenCalled();
   });
 
-  it('resumes with the current persisted state, including explicit stale-state clears', async () => {
+  it('resumes the original action after verification', async () => {
     mocks.isWhatsAppAuthenticationConfigured.mockReturnValue(true);
     mocks.confirmPhoneVerification.mockResolvedValue(undefined);
-    mocks.getWorkflowState.mockResolvedValue({
-      selectedServiceId: 'service-1',
-      eligibleDoctorIds: [],
-      selectedSlot: null,
-      pendingActionId: null,
-    });
-
     const result = JSON.parse(
       await confirmPhoneVerificationTool.invoke({ code: '123456' }, toolConfig)
     );
@@ -133,15 +121,6 @@ describe('optional WhatsApp phone verification tools', () => {
       ok: true,
       status: 'verified',
       resumeOriginalAction: true,
-      resumeState: {
-        selectedServiceId: 'service-1',
-        eligibleDoctorIds: [],
-        selectedSlot: null,
-        pendingActionId: null,
-      },
     });
-    expect(mocks.getWorkflowState).toHaveBeenCalledWith(
-      expect.objectContaining({ configurable: toolConfig.configurable })
-    );
   });
 });

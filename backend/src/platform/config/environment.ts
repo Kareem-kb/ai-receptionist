@@ -3,7 +3,6 @@ const baseRequiredVariables = [
   'OPENAI_API_KEY',
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
-  'SUPABASE_DATABASE_KEY',
   'CALENDAR_SIGNING_SECRET',
   'IDENTITY_ENCRYPTION_KEY',
   'IDENTITY_HMAC_SECRET',
@@ -65,6 +64,9 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
   for (const name of requiredVariables) {
     if (!isConfigured(env[name])) issues.push(`${name} is required.`);
   }
+  if (!isConfigured(env.DATABASE_URL) && !isConfigured(env.SUPABASE_DATABASE_KEY)) {
+    issues.push('DATABASE_URL is required.');
+  }
 
   if (isConfigured(env.NODE_ENV) && !['development', 'test', 'production'].includes(env.NODE_ENV)) {
     issues.push('NODE_ENV must be development, test, or production.');
@@ -72,9 +74,10 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
   if (isConfigured(env.SUPABASE_URL) && !isValidUrl(env.SUPABASE_URL)) {
     issues.push('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
   }
-  if (isConfigured(env.SUPABASE_DATABASE_KEY)
-    && !/^postgres(?:ql)?:\/\//i.test(env.SUPABASE_DATABASE_KEY)) {
-    issues.push('SUPABASE_DATABASE_KEY must be a PostgreSQL connection string.');
+  const databaseUrl = env.DATABASE_URL ?? env.SUPABASE_DATABASE_KEY;
+  if (isConfigured(databaseUrl)
+    && !/^postgres(?:ql)?:\/\//i.test(databaseUrl)) {
+    issues.push('DATABASE_URL must be a PostgreSQL connection string.');
   }
   if (isConfigured(env.BASE_URL) && !isValidUrl(env.BASE_URL)) {
     issues.push('BASE_URL must be a valid HTTP or HTTPS URL.');

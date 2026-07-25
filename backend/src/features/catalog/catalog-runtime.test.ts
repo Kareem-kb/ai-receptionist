@@ -9,37 +9,22 @@ beforeEach(() => {
   database.query.mockReset();
 });
 
-describe('Receptionist V2 catalog runtime validation', () => {
-  it('does not take the receptionist offline for an offer that has already ended', async () => {
-    database.query
-      .mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{ catalog_table: 'private.catalog_services' }],
-      })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [{ catalog_version: 'v-test' }] })
-      .mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{ error_code: 'expired_active_offer', entity_code: 'OFFER.OLD' }],
-      });
-
-    await expect(assertReceptionistV2CatalogReady()).resolves.toBe('v-test');
+describe('declarative catalog runtime validation', () => {
+  it('accepts a catalog with approved discovery rows', async () => {
+    database.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{ service_count: 3 }],
+    });
+    await expect(assertReceptionistV2CatalogReady()).resolves.toBe('declarative-v1');
   });
 
-  it('still fails startup for a blocking catalog validation issue', async () => {
-    database.query
-      .mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{ catalog_table: 'private.catalog_services' }],
-      })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [{ catalog_version: 'v-test' }] })
-      .mockResolvedValueOnce({
-        rowCount: 2,
-        rows: [
-          { error_code: 'expired_active_offer', entity_code: 'OFFER.OLD' },
-          { error_code: 'missing_price', entity_code: 'SERVICE.ONE' },
-        ],
-      });
-
-    await expect(assertReceptionistV2CatalogReady()).rejects.toThrow('missing_price: SERVICE.ONE');
+  it('rejects a catalog with no approved services', async () => {
+    database.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{ service_count: 0 }],
+    });
+    await expect(assertReceptionistV2CatalogReady()).rejects.toThrow(
+      'No approved services',
+    );
   });
 });

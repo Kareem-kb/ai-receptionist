@@ -2,25 +2,38 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAdmin } from '@/platform/auth/auth.middleware.js';
+import { pool } from '@/platform/database/pool.js';
 
 export const adminUsersRouter = Router();
 
 const adminUserSchema = z.object({
   email: z.string().trim().email().max(254),
+  displayName: z.string().trim().min(2).max(120).optional(),
+  personType: z.enum([
+    'administrator',
+    'staff',
+    'doctor',
+    'lab_technician',
+    'stylist',
+    'technician',
+    'other',
+  ]).default('administrator'),
 });
 
-const dashboardRoles = ['admin', 'staff', 'clinician'] as const;
-type DashboardRole = (typeof dashboardRoles)[number];
-
-const dashboardRole = (user: User): DashboardRole | null => {
-  const role = user.app_metadata?.role;
-  return dashboardRoles.find((candidate) => candidate === role) ?? null;
-};
-
-const dashboardUserResponse = (user: User, role: DashboardRole) => ({
+const dashboardUserResponse = (
+  user: User,
+  person: { id: string; person_type: string; display_name: string },
+) => ({
   id: user.id,
+  personId: person.id,
   email: user.email ?? null,
-  role,
+  displayName: person.display_name,
+  personType: person.person_type,
+  role: person.person_type === 'administrator'
+    ? 'admin'
+    : person.person_type === 'doctor'
+      ? 'clinician'
+      : 'staff',
   createdAt: user.created_at,
   lastSignInAt: user.last_sign_in_at ?? null,
   status: user.banned_until && Date.parse(user.banned_until) > Date.now()
@@ -67,14 +80,30 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
   }
 
   const users = authUsers
+    .map((user) => user);
+
+  const people = await pool.query<{
+    id: string;
+    auth_user_id: string;
+    person_type: string;
+    display_name: string;
+  }>(
+    `SELECT id, auth_user_id, person_type, display_name
+       FROM business.people
+      WHERE auth_user_id = ANY($1::uuid[])`,
+    [users.map((user) => user.id)],
+  );
+  const peopleByAuthId = new Map(people.rows.map((person) => [person.auth_user_id, person]));
+
+  const linkedUsers = users
     .map((user) => {
-      const role = dashboardRole(user);
-      return role ? dashboardUserResponse(user, role) : null;
+      const person = peopleByAuthId.get(user.id);
+      return person ? dashboardUserResponse(user, person) : null;
     })
     .filter((user): user is NonNullable<typeof user> => user !== null)
     .sort((left, right) => left.email?.localeCompare(right.email ?? '') ?? 1);
 
-  res.json({ users });
+  res.json({ users: linkedUsers });
 });
 
 adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
@@ -94,7 +123,6 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
   const { data, error: creationError } = await supabaseAdmin.auth.admin.createUser({
     email,
     email_confirm: true,
-    app_metadata: { role: 'admin' },
   });
 
   if (creationError || !data.user) {
@@ -108,5 +136,34 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
     return;
   }
 
-  res.status(201).json({ id: data.user.id, email });
+  try {
+    const created = await pool.query<{ id: string }>(
+      `INSERT INTO business.people (
+         auth_user_id,
+         person_type,
+         display_name,
+         is_bookable
+       ) VALUES ($1, $2, $3, $4)
+       RETURNING id`,
+      [
+        data.user.id,
+        parsed.data.personType,
+        parsed.data.displayName ?? email,
+        ['doctor', 'lab_technician', 'stylist', 'technician'].includes(
+          parsed.data.personType,
+        ),
+      ],
+    );
+    res.status(201).json({
+      id: data.user.id,
+      personId: created.rows[0].id,
+      email,
+      displayName: parsed.data.displayName ?? email,
+      personType: parsed.data.personType,
+    });
+  } catch (error) {
+    await supabaseAdmin.auth.admin.deleteUser(data.user.id).catch(() => undefined);
+    console.error('Failed to link dashboard user to business person:', error);
+    res.status(502).json({ error: 'Failed to link dashboard user to the business' });
+  }
 });

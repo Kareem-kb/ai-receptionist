@@ -2,7 +2,7 @@ import * as readline from 'readline';
 import { randomUUID } from 'node:crypto';
 import { initializeCheckpointer } from '@/platform/database/checkpointer.js';
 import { closePool, pool } from '@/platform/database/pool.js';
-import { HumanMessage } from '@langchain/core/messages';
+import type { AIMessage } from '@langchain/core/messages';
 import { extractTextContent } from '@/features/receptionist/agent/formatting.js';
 import { assertReceptionistV2CatalogReady } from '@/features/catalog/catalog-runtime.js';
 import dotenv from 'dotenv';
@@ -44,7 +44,9 @@ async function startChat() {
   if (process.env.RECEPTIONIST_V2_ENABLED === 'true') {
     await assertReceptionistV2CatalogReady();
   }
-  const { agent } = await import('@/features/receptionist/agent/graph.js');
+  const { streamReceptionistTurn } = await import(
+    '@/features/receptionist/receptionist.service.js'
+  );
 
   console.log('\n✅ System Ready!');
   console.log('💬 You are now chatting with the AI Receptionist. Type "exit" or "quit" to stop.');
@@ -64,13 +66,23 @@ async function startChat() {
       }
 
       try {
-        const response = await agent.invoke(
-          { messages: [new HumanMessage(input)] },
-          { configurable: { thread_id: threadId } }
-        );
-
-        const lastMessage = response.messages[response.messages.length - 1];
-        console.log(`\n🤖 Agent: ${extractTextContent(lastMessage.content)}\n`);
+        const { stream } = await streamReceptionistTurn({
+          text: input,
+          threadId,
+          tags: ['capability-receptionist-v3', 'cli'],
+          metadata: { channel: 'cli' },
+        });
+        let reply = '';
+        for await (const chunk of stream) {
+          const lastMessage = chunk.messages.at(-1);
+          if (!lastMessage || lastMessage._getType() !== 'ai') continue;
+          const aiMessage = lastMessage as AIMessage;
+          if (!aiMessage.tool_calls?.length) {
+            reply = extractTextContent(aiMessage.content);
+          }
+        }
+        if (!reply) throw new Error('The receptionist completed without a patient reply.');
+        console.log(`\n🤖 Agent: ${reply}\n`);
       } catch (error) {
         console.error('❌ Error during chat:', error);
       }

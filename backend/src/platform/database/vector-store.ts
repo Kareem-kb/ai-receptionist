@@ -1,32 +1,16 @@
-import { PGVectorStore } from "@langchain/pgvector";
-import type { DistanceStrategy } from "@langchain/pgvector";
-import { OpenAIEmbeddings } from "@langchain/openai";
-import type { PoolConfig } from "pg";
-import * as dotenv from "dotenv";
+import { OpenAIEmbeddings } from '@langchain/openai';
 
-dotenv.config();
+let embeddings: OpenAIEmbeddings | undefined;
 
-const embeddings = new OpenAIEmbeddings({
-  model: "text-embedding-3-large",
-
-});
-
-const config = {
-  postgresConnectionOptions: {
-    connectionString: process.env.SUPABASE_DATABASE_KEY,
-  } as PoolConfig,
-  tableName: "clinic_documents",
-  columns: {
-    idColumnName: "id",
-    vectorColumnName: "vector",
-    contentColumnName: "content",
-    metadataColumnName: "metadata",
-  },
-  // supported distance strategies: cosine (default), innerProduct, or euclidean
-  distanceStrategy: "cosine" as DistanceStrategy,
+const getEmbeddings = () => {
+  embeddings ??= new OpenAIEmbeddings({
+    model: 'text-embedding-3-large',
+  });
+  return embeddings;
 };
 
-export const vectorStore = await PGVectorStore.initialize(
-  embeddings,
-  config
-);
+export const embedKnowledgeQuery = (query: string): Promise<number[]> =>
+  getEmbeddings().embedQuery(query);
+
+export const embedKnowledgeDocuments = (documents: string[]): Promise<number[][]> =>
+  getEmbeddings().embedDocuments(documents);

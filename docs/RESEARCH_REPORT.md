@@ -1,28 +1,28 @@
-# AI Mind: Multi-Vertical Booking Platform Research Report
+# AI Mind: Multi-Vertical Research and Simplified Database Direction
 
 **Audience:** Investors, stakeholders, product and engineering partners  
 **Research date:** 11 July 2026  
 **Scope:** Codebase audit plus current public product documentation, industry material, and community discussions  
-**Status:** Strategy recommendation, not a financial forecast or compliance certification
+**Status:** Market and product research. `DATABASE_REFACTOR_PLAN.md` supersedes this report wherever it defines the current database target.
 
 ## Executive summary
 
 AI Mind is a working, early-stage **AI clinic front desk**, not yet a multi-tenant marketplace. Its current differentiator is a bilingual, conversational WhatsApp flow that can answer clinic questions from a retrieval-augmented knowledge base, find live doctor availability, book, reschedule and cancel appointments, send reminders, and provide a signed calendar file. A small authenticated dashboard shows clinic KPIs, recent appointments and doctor workload.
 
-The expansion opportunity is credible because most service businesses share the same operational spine: organization, location, staff, services, availability, customers, bookings, notifications, payments and reporting. Competitor products validate that a single platform can cover beauty, wellness, fitness and clinics. However, the existing implementation hard-codes a single clinic, doctors, Jeddah time, 30-minute visits, fixed hours and one read-only dashboard. Scaling therefore requires a **platform-kernel refactor before adding functional agent tabs**. Tabs alone would create the appearance of an agent platform without the tenant isolation, flexible scheduling and commercial primitives required underneath.
+The expansion opportunity is credible because appointment-led service businesses share a useful operational spine: one business profile, people, services, qualifications, availability, customers, bookings, notifications, approved knowledge and reporting. Competitor products validate broader opportunities across beauty, wellness, fitness and clinics. The immediate database target is intentionally smaller: one database per business, one location, one performing person per booking, WhatsApp only, and no dormant multi-tenant, resource, capacity, or commerce structures.
 
 ### Key findings
 
 1. **The closest expansion wedge is beauty and appointment-led wellness.** These verticals can reuse conversational booking, reminders, client history, forms and one-to-one scheduling. Their principal additions are variable duration, buffers/processing time, resources, deposits, point of sale, packages, client preferences and staff commissions.
 2. **Fitness is a second scheduling model, not just another label.** It needs recurring class templates, capacity, rosters, waitlists, passes/memberships, attendance/check-in, instructor substitutions and room/equipment allocation.
-3. **The first platform-wide commercial features should be deposits/card-on-file, cancellation policies, waitlists and self-service.** They directly address empty slots, no-shows and staff administration and recur across Square, Fresha, Mindbody, Vagaro, Jane and Pabau documentation.
-4. **The shared dashboard should be a capability-driven shell.** Each tenant receives an industry-tailored workspace, while tabs represent functional agents such as Booking, Sales, Customer Support, Marketing, and Reports & Insights. Business type controls the terminology, workflows, forms and KPIs inside those agents. Owners with multiple businesses or locations can switch workspace context, but unrelated industries are not shown as default tabs.
-5. **Start as vertical SaaS with embedded payments; add marketplace monetization only after supply density exists.** Vendor pricing shows viable subscriptions per location and transaction revenue. Marketplace acquisition fees are proven, but community discussions repeatedly object to commissions, fee opacity and lock-in. A marketplace before local liquidity would add cost and trust risk without delivering demand.
-6. **Production hardening is a prerequisite to external scale.** The code has good security intent and several safeguards, but release readiness is not established by the present test set. Tenant isolation, audit logs, atomic job handling, payment/compliance decisions and broader regression coverage remain necessary.
+3. **After the simplified core is stable, deposits/card-on-file, cancellation policies, waitlists and self-service are strong candidates for separate future modules.** They directly address empty slots, no-shows and staff administration, but they are not part of the current database refactor.
+4. **The dashboard should reflect one configured business.** A deployment may use clinic or salon terminology and show only the functions it actually supports. The current database has no tenant, workspace, location-switching, entitlement, or granular permission tables. Those are later product decisions.
+5. **Start as focused vertical SaaS; evaluate embedded payments and marketplace monetization later.** Vendor pricing shows viable subscriptions and transaction revenue, but payments and marketplace structures are not part of the current database target. A marketplace before local liquidity would add cost and trust risk without delivering demand.
+6. **Production hardening is a prerequisite to external scale.** The code has good security intent and several safeguards, but release readiness is not established by the present test set. Explicit grants, RLS, linked-user authorization, audit logs, atomic job handling, retention cleanup and broader regression coverage remain necessary.
 
 ### Recommended investment thesis
 
-Fund AI Mind as a **communications-first service operating system**: a reusable scheduling and commerce kernel with WhatsApp/AI as the acquisition and automation layer. The near-term moat is not a generic calendar; it is the ability to turn unstructured conversations into safe, tenant-scoped bookings while keeping business data, policy and availability synchronized. The defensible long-term assets would be multi-vertical workflow data, a configurable service graph, distribution through messaging and partners, and a trusted local marketplace—not the LLM alone.
+Fund AI Mind as a **communications-first service operating system**: a reusable one-business scheduling kernel with WhatsApp/AI as the acquisition and automation layer. The near-term value is the ability to turn unstructured conversations into safe, approved-service bookings while keeping catalog facts, policies, qualifications and availability synchronized. Commerce, multi-location operation, additional channels and a marketplace remain later opportunities—not first-release database requirements.
 
 ## 1. Research method and confidence
 
@@ -73,14 +73,14 @@ Repository evidence: [README.md](../README.md), [PROJECT_GUIDELINES.md](PROJECT_
 | Area | Implemented in code | Important limitation |
 |---|---|---|
 | Conversational AI | Tool-calling graph, persistent conversation checkpoints, separate response formatter | Model and prompts are clinic-specific; operational safety still relies heavily on prompt behavior |
-| Knowledge Q&A | `pgvector` retrieval over clinic Markdown documents | No tenant/module filter; ingestion is for one clinic corpus |
+| Knowledge Q&A | `pgvector` retrieval over clinic Markdown documents | Retrieval is not yet governed by the target approved-only document view or structured-data precedence |
 | Availability | Generates future slots and filters doctor schedules | Fixed 30-minute cadence, hard-coded Jeddah timezone/hours, Friday closure and lunch rule |
-| Booking lifecycle | Book, list, cancel and reschedule with patient phone ownership checks | Doctor-centric schema; no service catalog, resources, capacity, booking holds or payments |
+| Booking lifecycle | Book, list, cancel and reschedule with patient phone ownership checks | Doctor-centric schema; no reusable service catalog, person-service qualification, combined service lines, or variable-duration overlap guard |
 | Collision prevention | Unique confirmed appointment for doctor/start time | Prevents identical starts only; variable-duration overlaps need range exclusion |
-| Communications | Verified webhook signature, deduplication states, WhatsApp reply and reminder | Text only; reminder worker is in-process; no channel preference, template manager or durable outbox |
+| Communications | Verified webhook signature, deduplication states, WhatsApp reply and reminder | Reminder worker is in-process and still needs the target durable notification-job and retry behavior |
 | Calendar | Signed, expiring ICS links | One-way file only; no Google/Microsoft two-way sync |
-| Dashboard | Supabase login, three KPIs, recent table, workload chart | Read-only, single clinic, no calendar operations, no workspace/location selector, and no functional agent tabs |
-| Authorization | Authenticated staff/admin middleware and RLS enabled on core tables | No tenant membership model or tenant-scoped RLS policies; current SQL only enables RLS |
+| Dashboard | Supabase login, three KPIs, recent table, workload chart | Read-only with legacy clinic names and no operational write workflows; the target intentionally remains one business and one location |
+| Authorization | Authenticated staff/admin middleware and RLS enabled on core tables | Legacy authorization depends on metadata roles; the target uses `business.people.auth_user_id = auth.uid()` plus explicit grants and RLS |
 | Testing | 8 backend tests and 1 frontend test passed locally; both production builds passed on 11 July 2026 | Test breadth is far below the hardening checklist; E2E was not executed because it requires configured external credentials/services |
 
 The local frontend build emitted a large-bundle warning (about 842 kB minified JavaScript before gzip), which is not a blocker for the MVP but supports route-level code splitting as modules are added.
@@ -97,8 +97,8 @@ The local frontend build emitted a large-bundle warning (about 842 kB minified J
 
 The product should be described to investors as **validated engineering MVP / pre-production platform**, not production-ready multi-tenant SaaS. The repository guidelines themselves identify production hardening as the next phase. Key risks are:
 
-- no organization, tenant, location, subscription or entitlement model;
-- no vertical-neutral service/resource/capacity model;
+- no reusable structured service catalog, person-service qualification, or variable-duration booking model;
+- business/location configuration and dashboard identities are not yet normalized into the target `business` schema;
 - no payment, refund, payout, tax or marketplace seller onboarding;
 - no dashboard write workflows or operational calendar;
 - limited security and failure regression coverage;
@@ -151,27 +151,27 @@ Product implication: workflow completeness, reliability, migration/export, trans
 
 ## 4. Multi-vertical product requirements
 
-### 4.1 Shared feature kernel
+### 4.1 Current reusable database kernel
 
-Every industry configuration and functional agent should consume the same platform services:
+The current target keeps only the reusable structures required for the first appointment-led release:
 
-- organization/workspace, locations, timezones, currencies and branding;
-- members, roles, permissions, shifts and leave;
-- customers/households, consent, communication preferences and history;
-- service catalog, price, duration, add-ons, buffers and eligibility;
-- provider and resource availability, booking policies and conflict engine;
-- bookings, booking items, participants, status history, holds and waitlist;
-- notifications, two-way inbox, templates, delivery status and human handoff;
-- deposits, invoices, checkout, refunds, tips, taxes and payouts;
-- packages, memberships, gift cards, credits and promotions;
-- forms, files, notes, tasks and audit trail;
-- operational and commercial reporting;
-- public profile/booking page, reviews and source attribution;
-- integrations and webhooks.
+- one combined business/location profile with timezone, currency, contact details and booking configuration;
+- people, optional Supabase Auth links, bookability, spoken languages and flexible professional data;
+- English categories and services with multilingual matching keywords, one current price, duration and buffers;
+- approved promotions attached directly to services;
+- opening hours, closures and explicit person-service qualifications;
+- confirmed bookings with one performing person and one or several sequential service lines;
+- customers, WhatsApp conversations, messages, webhook events and notification jobs;
+- ordered multi-service request sets, request items and consolidated AI-run logs;
+- approved English documents, chunks and embeddings for long-form RAG;
+- a generic audit trail;
+- one optional clinical rules table and one optional service-components table.
 
-This kernel should own nouns and invariants; vertical modules should own specialized workflows and presentation.
+There are deliberately no organization, tenant, location, membership, granular permission, generic channel, room, equipment, capacity, hold, waitlist, payment, membership, inventory or marketplace tables in this release. Those remain future modules that require evidence and explicit migrations.
 
 ### 4.2 Vertical comparison
+
+The following table is long-term market research. It must not be interpreted as the current database inventory; only the clinic/salon-compatible appointment core described above is in the refactor plan.
 
 | Vertical | Shared capabilities used | Unique or strongly customized needs | Industry-tailored dashboard experience |
 |---|---|---|---|
@@ -184,96 +184,106 @@ This kernel should own nouns and invariants; vertical modules should own special
 | Resource/rental services | Customers, payments, policies | Quantity/capacity inventory, deposits, pickup/return windows, damage/late fees, maintenance blocks | Resource timeline, availability grid and return exceptions |
 | Professional services | Appointments, forms, invoices, reminders | Lead qualification, round-robin assignment, document exchange, project/case link, billable time, video meeting integrations | Pipeline plus consultation calendar; less emphasis on POS/inventory |
 
-### 4.3 Common clusters and expansion logic
+### 4.3 Future clusters and expansion logic
 
-- **Appointment-led cluster:** clinic, salon, spa, massage, therapy, personal training. Shared engine: provider + service + resource + time.
+- **Appointment-led cluster:** clinic, salon, massage, therapy and personal training. The current shared engine is person + service + time; required rooms or equipment are a future extension.
 - **Class-led cluster:** yoga, Pilates, dance, group training. Shared engine: recurring event + instructor + room + capacity + roster.
 - **Job/dispatch cluster:** home beauty, repair, cleaning and other mobile services. Shared engine: assignee + service area + travel + job state.
 - **Asset-led cluster:** room, court, equipment and rental booking. Shared engine: resource quantity + time range + operational turnaround.
 
-The product should launch one cluster at a time. Attempting all four through configuration in the first release would create a complex rules engine before product-market fit.
+The product should launch one simplified appointment-led model first. The other clusters are research directions, not requirements to encode as dormant first-release tables.
 
-## 5. Recommended shared-dashboard architecture
+## 5. Recommended current architecture
 
-### 5.1 Information architecture
+### 5.1 Dashboard and business context
 
-Use a persistent application shell with:
+The first-release dashboard operates inside one business and one location. It needs no workspace selector, location selector, entitlement registry, membership table, or granular role matrix.
 
-1. **Workspace and location selector** at the top. “All locations” is available only for users with cross-location permission.
-2. **Global views:** Overview, Inbox, Customers, Calendar, Payments, Reports and Settings.
-3. **Enabled functional agent tabs:** Booking Agent, Sales Agent, Customer Support Agent, Marketing Agent, Reports & Insights, and Business Settings. A tab is visible only when the organization has that capability and the user has permission.
-4. **Context-preserving filters:** date, location and provider filters persist while moving between overview and an agent tab.
-5. **Industry-tailored agent views:** the same Booking Agent uses doctors/patients for a clinic, stylists/clients for a salon, and instructors/members for a fitness business. Each view supplies the appropriate calendar, forms, actions and KPIs without duplicating customer or payment identity.
+- `business.profile` stores the singleton business and location configuration.
+- `business.people.auth_user_id` links an authorized person to Supabase Auth.
+- A non-null valid link grants dashboard access; a null link means no dashboard access.
+- Any linked dashboard user may manage dashboard-visible content.
+- `person_type` describes the person; it does not grant access.
+- `is_bookable` controls whether the person may receive bookings; it does not grant dashboard access.
+- Clinic terminology may be shown in the clinic deployment, while the database keeps reusable people, service and booking entities.
 
-This follows proven workspace/location patterns: Fresha supports multiple workspaces and locations under one account, with permission-controlled access, while Square provides a unified dashboard with location filtering. The key recommendation is to keep **business context and agent function as separate dimensions**. A user works inside one selected business or location, then moves between its Booking, Sales, Support and Insights agents. Owners who control several businesses can switch workspace context from the same account.
+### 5.2 Domain schemas
 
-### 5.2 Capability registry, not separate applications
-
-Represent modules through a registry such as:
-
-```text
-vertical_module: clinic | beauty | wellness | fitness | mobile_service
-capabilities: appointments, classes, resources, forms, clinical_notes,
-              inventory, memberships, dispatch, telehealth, marketplace
-```
-
-Routes, navigation, settings and APIs resolve capabilities from trusted server-side entitlements. Do not fork the frontend or create one database schema per tab. Conversely, do not force all unique fields into a single JSON document. Use a normalized shared core plus typed extension tables for clinical records, beauty treatment metadata, class rosters and dispatch jobs.
-
-### 5.3 Proposed core data model
-
-Minimum entities for the platform transition:
+Keep related tables in clear server-only domains:
 
 ```text
-organizations -> locations -> enabled_modules
-organizations -> memberships -> users/roles/permissions
-locations -> staff_shifts / resources / availability_rules
-services -> service_variants -> staff_qualifications / resource_requirements
-customers -> contacts / preferences / consents / forms
-bookings -> booking_items -> participants / allocated_staff / allocated_resources
-bookings -> status_events / payments / messages / audit_events
-services -> waitlist_entries / policies / packages / memberships
+business     profile, people, audit_events
+catalog      categories, services, promotions, promotion_services
+scheduling   opening_hours, closures, person_services, bookings, booking_services
+automation   service_request_sets, service_requests, ai_runs
+engagement   customers, verification_challenges, conversations, messages,
+             webhook_events, notification_jobs
+knowledge    documents, document_chunks
+clinical     service_rules (optional clinic module)
 ```
 
-Every tenant-owned row should carry `organization_id`; location-bound rows also carry `location_id`. Historical booking items should snapshot service name, duration, price and tax so later catalog changes do not rewrite history.
+`catalog.service_components` is optional when a business sells packages. Supabase-owned schemas remain untouched. The `public` schema should contain only deliberate API views/functions and temporarily retained vendor tables.
+
+### 5.3 Core relationships and historical facts
+
+```text
+business.profile
+business.people -> auth.users (optional dashboard link)
+catalog.categories -> catalog.services
+business.people <-> catalog.services through scheduling.person_services
+engagement.customers -> engagement.conversations -> engagement.messages
+scheduling.bookings -> scheduling.booking_services -> catalog.services
+knowledge.documents -> knowledge.document_chunks
+automation.service_request_sets -> automation.service_requests
+```
+
+One booking reserves one performing person. It may contain several sequential service lines only when that person is qualified for every selected service and the complete visit is available. `scheduling.booking_services.quoted_price` preserves the confirmed price; service intervals and buffers preserve the scheduled visit. The first release does not add tax or service-name snapshots.
 
 ### 5.4 Scheduling engine
 
-Replace generated fixed slots with a constraint-based availability service:
+Availability uses:
 
-- service-specific duration, lead time, booking horizon, setup/cleanup and optional processing intervals;
-- staff qualifications, shifts, breaks, leave and service-specific pricing;
-- required resource types and quantities;
-- location hours, timezone and holiday exceptions;
-- appointment, class, group and recurring-series modes;
-- short-lived transactional booking holds and idempotency keys;
-- configurable cancellation, deposit and waitlist policy;
-- conflict checks enforced in the database.
+- the approved service's duration and before/after buffers;
+- the singleton business timezone and booking horizon;
+- opening-hour intervals and dated closures;
+- active bookability plus explicit `scheduling.person_services` qualification;
+- the requested person's existing confirmed reservation ranges;
+- one atomic confirmation transaction.
 
-PostgreSQL range types and GiST exclusion constraints are designed to prevent overlapping time ranges, including a resource plus time range, and are safer than the current unique `(doctor_id, start_time)` index for variable-duration bookings ([PostgreSQL range types](https://www.postgresql.org/docs/15/rangetypes.html)).
+A booking row is created only after customer confirmation. PostgreSQL range types and a GiST exclusion constraint prevent overlapping confirmed reservation ranges for the same person. Different people may be booked at the same time. Rooms, equipment, capacity, booking holds, recurring classes, waitlists, deposits and person-specific prices are deferred.
 
-### 5.5 Tenant isolation and authorization
+### 5.5 Database isolation and authorization
 
-Use a pooled multi-tenant model initially: shared application and database tables, `organization_id` on every tenant row, indexed tenant filters, and RLS policies derived from organization membership. Supabase recommends RLS on exposed tables and supports custom claims/RBAC ([Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [Supabase RBAC](https://supabase.com/docs/guides/api/custom-claims-and-role-based-access-control-rbac)). Authentication alone is not tenant isolation; AWS makes this distinction explicit ([AWS tenant isolation](https://docs.aws.amazon.com/whitepapers/latest/saas-architecture-fundamentals/tenant-isolation.html)).
+Each business receives a separate database, so operational tables do not carry `organization_id`, `business_id`, or `location_id`. Security still requires:
 
-For higher-regulation enterprise tenants, a later bridge model can keep the shared control plane/UI while isolating selected data stores or workloads; AWS describes this mix of pooled and siloed resources as a bridge model ([AWS bridge model](https://docs.aws.amazon.com/whitepapers/latest/saas-tenant-isolation-strategies/the-bridge-model.html)).
+- domain schemas kept server-only;
+- explicit revocation from `PUBLIC`, `anon`, and `authenticated`;
+- deliberate grants only for approved views or functions;
+- RLS as defense in depth;
+- authorization through `(select auth.uid()) = business.people.auth_user_id`;
+- indexed columns used by authorization and foreign-key checks;
+- least-privilege application credentials and an unexposed service-role key;
+- audit events and explicit retention cleanup.
 
-Required controls include tenant-context injection at the API boundary, database policies, object-storage path policies, audit logs, least-privilege service credentials, permission tests for every role/location/module combination and explicit export/deletion/retention workflows.
+Multi-business or multi-location operation is a future architectural decision, not dormant first-release schema.
 
-### 5.6 AI and messaging architecture
+### 5.6 AI, catalog and messaging architecture
 
-Retain AI as the natural-language interface, but move business rules into deterministic services:
+Retain AI as the natural-language interface while keeping facts and writes deterministic:
 
-- trusted request context resolves organization, location, customer and enabled module;
-- the LLM maps intent and entities into a versioned, vertical-neutral booking API;
-- availability and price come only from the scheduling/commerce engine;
-- write actions require explicit confirmation and idempotency;
-- RAG retrieval is filtered by organization, location, module, language and document status;
-- sensitive clinical actions and ambiguity route to human staff;
-- prompt/tool evaluations cover cross-tenant leakage, hallucinated IDs, price mismatch and duplicate writes;
-- a channel adapter supports WhatsApp first, then SMS, email, web chat and voice without duplicating booking logic;
-- a durable outbox/worker records send attempts, provider IDs, retries and final status.
+- fetch every approved service through `catalog.service_discovery_v`;
+- validate `total_approved`, remove it, and send the AI only `service_id`, `title`, `category_name`, and `keywords`;
+- translate non-English customer text into English for matching and approved facts back into the customer's language;
+- keep one ordered `automation.service_requests` row per mentioned service;
+- retrieve full details in one call only for selected service UUIDs;
+- obtain price, promotion, qualification and availability from structured rows;
+- retrieve only `knowledge.approved_chunks_v` for approved long-form content;
+- filter service-specific RAG by resolved service UUID and never use RAG to enumerate the catalog;
+- require explicit confirmation and server validation for every write;
+- support one WhatsApp business account, with provider IDs, retries and final delivery status stored in engagement tables;
+- retain raw WhatsApp messages for four calendar months and completed automation records for one year.
 
-Two-way calendar integrations should use OAuth, incremental synchronization and provider webhooks/push notifications rather than treating `.ics` as synchronization. Google documents push channels for event resources ([Google Calendar push notifications](https://developers.google.com/workspace/calendar/api/guides/push)).
+Additional channels and two-way calendar integrations remain future work and require explicit migrations rather than unused generic tables.
 
 ## 6. Feature priorities
 
@@ -283,37 +293,39 @@ Scores below combine observed cross-vertical demand, adjacency to current code a
 
 | Priority | Capability | Demand | Feasibility from current base | Why now |
 |---:|---|---:|---:|---|
-| P0 | Production hardening, observability and delivery reliability | High | Medium | Required before putting multiple businesses and payments on the system |
-| P0 | Organizations, locations, memberships, RBAC and tenant RLS | High | Medium | Foundation for every tab, contract and enterprise conversation |
-| P0 | Vertical-neutral catalog and flexible scheduling/resource engine | Very high | Medium | Removes the main structural blocker and unlocks beauty/wellness |
-| P0 | Operational calendar with create/edit/cancel/reschedule | Very high | Medium | Staff need a system of action, not only analytics |
-| P1 | Customer CRM, forms/consent, notes and unified inbox | Very high | Medium | Common across clinic, beauty and wellness; reduces fragmented tools |
-| P1 | Deposits, card-on-file, cancellation/no-show policies and refunds | Very high | Medium | Direct revenue protection and prerequisite for marketplace commerce |
-| P1 | Waitlist and automated gap filling | High | Medium | Common competitor capability with clear utilization value |
-| P1 | Variable services, buffers/processing, add-ons and multi-service booking | Very high in beauty | Medium | Enables first adjacent vertical |
-| P1 | Calendar sync and customer self-service portal | High | Medium | Reduces double entry and support burden |
-| P2 | Packages, memberships, credits, gift cards and loyalty | High | Medium–low | Retention and recurring revenue after booking/payments are stable |
-| P2 | Fitness classes, capacity, rosters and check-in | High in fitness | Medium–low | Opens a large adjacency but requires a distinct event model |
-| P2 | POS, inventory, tips and commissions | High in beauty | Low–medium | Increases platform value and payment volume; operationally complex |
-| P3 | Consumer marketplace, rankings and verified reviews | Potentially high | Low | Needs supply density, trust/safety, attribution and unit economics |
-| P3 | Clinical EMR/insurance/prescriptions | High only for medical segments | Low | Regulation- and geography-specific; integrate before attempting to replace mature systems |
-| P3 | Dispatch/routing and rental workflows | Segment-specific | Low | New scheduling clusters; pursue only with a committed design partner |
+| P0 | Apply and verify the authoritative database refactor | Very high | Medium | Establishes the small reusable foundation before application expansion |
+| P0 | Structured approved catalog and complete compact discovery | Very high | High | Ensures the AI sees every service without loading every full description |
+| P0 | Person-service qualification and confirmed-only multi-service booking | Very high | Medium | Supports clinic and salon scheduling while preventing same-person overlap |
+| P0 | Approved-only RAG with structured-data precedence | Very high | Medium | Prevents draft or unverified content from reaching customers |
+| P0 | Explicit grants, RLS, linked-user authorization and audit events | Very high | Medium | Protects internal schemas and removes legacy metadata-role ambiguity |
+| P0 | Durable messaging and confirmed retention cleanup | High | Medium | Preserves delivery reliability and limits raw WhatsApp/AI-log retention |
+| P1 | Application cutover and operational dashboard alignment | Very high | Medium | Makes the backend and dashboard consume the new database contract correctly |
+| Future | Forms, payments, deposits, waitlists and calendar sync | High | Medium–low | Valuable only after the core is stable and each database decision is approved |
+| Future | Memberships, packages beyond service composition, inventory and loyalty | Medium–high | Low–medium | Adds commercial complexity not needed by the first release |
+| Future | Rooms, equipment, capacity and fitness classes | Segment-specific | Low–medium | Requires a different resource/event model |
+| Future | Multi-location, multiple channels and multi-business account switching | Segment-specific | Low | Requires explicit identity, location and channel migrations |
+| Future | Marketplace, EMR replacement, dispatch and rental workflows | Segment-specific | Low | Pursue only with evidence, compliance review and committed design partners |
 
 ### 6.2 Recommended sequencing
 
-**Phase 0 — Trustworthy clinic foundation (0–3 months)**  
-Close the repository’s hardening gates; introduce organization/location/membership models and tenant-scoped RLS; create durable jobs/outbox; add audit and operational telemetry; build a staff calendar; instrument booking funnel, delivery and no-shows.
+**Phase 0 — Trustworthy clinic foundation (0–3 months)**
 
-**Phase 1 — Reusable appointment platform and beauty/wellness pilot (3–6 months)**  
-Generalize doctors into staff/providers, departments into service categories and fixed slots into services/availability/resources. Add customer CRM, variable durations/buffers, forms, deposits, no-show policies, waitlist and multi-service booking. Launch with 3–5 design partners across salon, spa/massage and the current clinic.
+Reconcile migration history, apply the domain schemas and simplified table model, migrate existing data, add the compact catalog and approved-RAG views, add the person-range exclusion constraint, apply explicit grants/RLS, and verify retention and acceptance tests.
 
-**Phase 2 — Commerce and retention (6–9 months)**  
-Add checkout/refunds, packages, memberships, gift cards, tips, basic inventory/commissions, two-way calendar sync, source attribution and cohort reporting. Open partner API/webhooks.
+**Phase 1 — Reusable appointment platform and beauty/wellness pilot (3–6 months)**
 
-**Phase 3 — Fitness module (9–12 months)**  
-Add class templates/series, capacity, rosters, waitlist promotion, passes/credits, check-in and attendance analytics. Reuse payments, CRM, communications, rooms and staff.
+Cut the backend and dashboard over from doctors/departments/appointments to people/categories/services/bookings. Implement complete compact discovery, batch detail loading, approved-only RAG, linked-user dashboard access, multi-service request tracking, and combined visits when one person can perform every service.
 
-**Phase 4 — Marketplace in one dense geography/category (12+ months)**  
+**Phase 2 — Measure and decide the next module (after a stable cutover)**
+
+Use real clinic and salon workflows to decide whether the next need is forms, payments, waitlists, resources, or another feature. Write a focused database plan before adding its tables.
+
+**Phase 3 — Broader resource or commerce modules**
+
+Only after approval, add the smallest normalized extension for the selected requirement. Do not pre-create unused location, resource, channel, membership, or entitlement tables.
+
+**Phase 4 — Multi-location, multi-channel, fitness, or marketplace work**
+
 Only after supply, availability accuracy and repeat booking are proven: rich listings, geo/service search, verified reviews, seller onboarding, marketplace payments, disputes, ranking governance and acquisition attribution.
 
 Gate each phase on measurable behavior, not feature completion alone.
@@ -324,11 +336,11 @@ Gate each phase on measurable behavior, not feature completion alone.
 
 Use a hybrid revenue model in stages:
 
-1. **Subscription per location**, with included staff seats or generous thresholds to avoid punishing team growth.
+1. **Subscription per business database** for the current single-location product. Per-location pricing applies only after multi-location support exists.
 2. **Module tiers:** Core Booking; Growth (payments, waitlist, campaigns, memberships); vertical modules; enterprise controls.
 3. **Embedded-payment revenue** and optional instant payout/financial-service revenue where regulation and processor terms permit.
 4. **Usage-priced communications/AI** above an included allowance, shown transparently.
-5. **Implementation, migration, white-label and API plans** for larger partners and multi-location groups.
+5. **Implementation, migration, white-label and API plans** for larger partners; multi-location plans remain future work.
 6. **Marketplace acquisition fee** only for demonstrably new customers supplied by the marketplace, never for direct or returning customers.
 
 Mindbody uses a per-location subscription with higher tiers/add-ons and transaction fees; Square combines per-location plans with payment processing; Fresha charges a one-time acquisition commission for new marketplace customers; Vagaro emphasizes subscriptions and a no-booking-fee marketplace. These validate several models but also show that the fee structure is part of positioning ([Mindbody pricing](https://www.mindbodyonline.com/business/pricing), [Square pricing](https://squareup.com/us/en/appointments/pricing), [Fresha pricing](https://www.fresha.com/pricing), [Vagaro pricing](https://www.vagaro.com/pro/pricing)).
@@ -341,21 +353,19 @@ For payment architecture, decide whether AI Mind is a SaaS platform or merchant-
 
 Track:
 
-- activated locations and time to first live booking;
+- activated businesses and time to first live booking;
 - weekly active staff and operational calendar usage;
 - inquiry-to-availability, availability-to-booking and booking-to-completion conversion;
-- provider/resource utilization and fill rate;
+- performing-person utilization and fill rate;
 - cancellation, late cancellation and no-show rate;
-- waitlist fill rate and recovered revenue;
-- direct vs marketplace acquisition, first-to-second booking rate and customer retention;
-- payment volume, take rate, refund/dispute rate and payout latency;
+- waitlist fill rate, payment performance and marketplace acquisition only after those future modules exist;
 - AI containment, human handoff, booking correction and tool failure rates;
-- gross revenue retention, net revenue retention, CAC payback and support cost per location;
-- cross-module adoption and locations operating more than one vertical.
+- gross revenue retention, net revenue retention, CAC payback and support cost per business;
+- adoption of implemented modules without counting deferred features.
 
 ### 7.3 Partnership potential
 
-Highest-value partnership targets are payment processors/local acquirers, WhatsApp solution providers, clinic/EHR systems, Google/Microsoft calendars, accounting/payroll vendors, franchise/multi-location operators and local service associations. Provide stable APIs, webhooks, OAuth scopes, sandbox tenants and data export early; partners will not build on prompt-coupled internal tools.
+Highest-value partnership targets are WhatsApp solution providers, clinic/EHR systems and, after the relevant modules exist, payment processors, calendars, accounting vendors and multi-location operators. Provide stable server APIs, webhooks, isolated test databases and data export; partners should not build on prompt-coupled internal tools.
 
 ## 8. Product decisions and risks to validate
 
@@ -367,18 +377,18 @@ Highest-value partnership targets are payment processors/local acquirers, WhatsA
 | Deposits and waitlists improve economics | Measure no-show reduction and recovered slots by policy cohort | High on demand; unknown local effect size |
 | Businesses accept usage-based AI/message fees | Price interviews and live packaging test | Low–medium |
 | Marketplace fee is acceptable | Test only after marketplace generates attributable first visits; show fee before activation | Low |
-| One pooled database meets target compliance | Threat model and jurisdiction-specific legal/security assessment | Medium technically; unknown legally |
+| One isolated database per business meets operational and compliance needs | Threat model and jurisdiction-specific legal/security assessment | High for current simplicity; legal validation still required |
 | Clinics want full EMR rather than integration | Segment by specialty, geography and insurance complexity | Low |
 
 ## 9. Actionable next steps
 
-1. Appoint one platform owner and define canonical terms for organization, location, module, service, provider, resource, customer, booking, participant and entitlement.
+1. Adopt the canonical current terms: profile, person, category, service, qualification, customer, conversation, booking, booking service, approved document and audit event.
 2. Recruit a design council: current clinic plus two salons, one appointment-led wellness business and one fitness studio. Capture their real catalogs, schedules, cancellation policies and failure cases.
-3. Write architecture decision records for tenancy, scheduling ranges/holds, payment merchant-of-record, module registry and clinical data boundary.
-4. Implement tenant isolation and a flexible booking kernel before building visual agent tabs.
-5. Ship a staff operational calendar and customer CRM as the first dashboard expansion.
+3. Treat `DATABASE_REFACTOR_PLAN.md` as the current database contract and record any future deviation as a new decision.
+4. Implement the isolated one-business database, structured catalog, qualification, confirmed booking, approved RAG and retention model before adding new modules.
+5. Align the operational calendar and customer views with the new people and booking tables.
 6. Add event instrumentation and baseline current conversion, no-show, correction and support metrics.
-7. Pilot beauty/wellness with deposits, waitlist, variable duration/buffers, resources and multi-service booking.
+7. Pilot the reusable core with variable duration/buffers and multi-service booking; evaluate deposits, waitlists and resources separately.
 8. Make migration/import and full export part of the product. Community evidence indicates switching cost and lock-in materially affect trust.
 9. Conduct a jurisdiction-specific privacy, payments and healthcare review before storing clinical notes or operating marketplace payouts.
 10. Set a marketplace go/no-go gate: minimum active supply density, availability accuracy, repeat rate and acceptable customer-acquisition economics in one geography.
@@ -387,9 +397,9 @@ Highest-value partnership targets are payment processors/local acquirers, WhatsA
 
 AI Mind has a useful working nucleus: conversational discovery and booking connected to real availability and a lightweight staff dashboard. The opportunity is to turn that nucleus into a common service-business operating layer, beginning with appointment-led beauty and wellness and adding fitness after class/capacity primitives exist.
 
-The decisive work is architectural and operational, not cosmetic. A tenant-safe shared kernel, flexible constraint engine, payments, customer record, operational dashboard and reliable event delivery must precede functional agent tabs and marketplace expansion. If executed in that order, Booking, Sales, Support and Insights agents can be customized for each industry on compounding infrastructure; if the interfaces are built first, each industry will become a costly fork.
+The decisive work is architectural and operational, not cosmetic. A small one-business kernel, complete structured discovery, approved knowledge, person-qualified scheduling, customer records, a compatible dashboard and reliable event delivery must precede broader modules. Keeping future complexity out of the first schema reduces migrations now without preventing deliberate expansion later.
 
-The recommended commercial path is equally staged: prove retention and workflow value with transparent per-location SaaS, expand revenue through payments and retention modules, and add a tightly scoped marketplace only when the platform can deliver measurable new demand. That sequencing gives investors clear technical and commercial milestones while limiting regulatory, liquidity and trust risk.
+The recommended commercial path is equally staged: prove retention and workflow value with transparent per-business SaaS, then consider payments, retention modules, additional locations or a marketplace only when demand is demonstrated. That sequencing gives investors clear technical and commercial milestones while limiting regulatory, liquidity and trust risk.
 
 ## Source notes
 

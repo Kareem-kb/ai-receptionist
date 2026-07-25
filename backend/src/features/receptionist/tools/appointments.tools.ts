@@ -8,8 +8,6 @@ import {
   rescheduleAppointment as rescheduleAppointmentService,
 } from '@/features/appointments/appointments.service.js';
 import { checkAvailability as checkAvailabilityService } from '@/features/appointments/availability.service.js';
-import { saveWorkflowState } from '@/features/receptionist/workflow-state.repository.js';
-import { clearWorkflowState } from '@/features/receptionist/workflow-state.repository.js';
 import type { AppointmentActionContext } from '@/features/appointments/appointments.service.js';
 
 const actionContext = (config: unknown): AppointmentActionContext => {
@@ -34,16 +32,7 @@ const actionContext = (config: unknown): AppointmentActionContext => {
 };
 
 export const checkAvailability = tool(
-  async (input, config) => {
-    const result = await checkAvailabilityService(input);
-    if (input.mode === 'exact_time') {
-      const choices = result.ok && Array.isArray(result.choices) ? result.choices : [];
-      await saveWorkflowState(config, {
-        selectedSlot: choices.length === 1 ? (choices[0] as Record<string, unknown>) : null,
-      });
-    }
-    return result;
-  },
+  (input) => checkAvailabilityService(input),
   {
     name: 'check_availability',
     description:
@@ -79,7 +68,7 @@ export const checkAvailability = tool(
           .uuid()
           .optional()
           .describe(
-            'Resolved catalog service ID used to determine duration. Unknown duration produces an assessment slot.'
+            'Resolved approved catalog service ID used for qualification, duration, and buffers.'
           ),
       })
       .superRefine((value, context) => {
@@ -102,12 +91,7 @@ export const checkAvailability = tool(
 );
 
 export const proposeAppointmentAction = tool(
-  async (input, config) => {
-    const result = await proposeAppointmentActionService(input, actionContext(config));
-    if (result.ok && result.pendingActionId)
-      await saveWorkflowState(config, { pendingActionId: result.pendingActionId });
-    return result;
-  },
+  (input, config) => proposeAppointmentActionService(input, actionContext(config)),
   {
     name: 'propose_appointment_action',
     description:
@@ -170,11 +154,7 @@ export const proposeAppointmentAction = tool(
 );
 
 export const bookAppointment = tool(
-  async (input, config) => {
-    const result = await bookAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) => bookAppointmentService(input, actionContext(config)),
   {
     name: 'book_appointment',
     description:
@@ -182,21 +162,16 @@ export const bookAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
         .optional()
         .describe(
-          'Optional. The server selects the latest valid pending booking in this conversation when omitted.'
+          'Signed proposal token returned by propose_appointment_action.'
         ),
     }),
   }
 );
 
 export const cancelAppointment = tool(
-  async (input, config) => {
-    const result = await cancelAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) => cancelAppointmentService(input, actionContext(config)),
   {
     name: 'cancel_appointment',
     description:
@@ -204,21 +179,16 @@ export const cancelAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
         .optional()
         .describe(
-          'Optional. The server selects the latest valid pending cancellation in this conversation when omitted.'
+          'Signed proposal token returned by propose_appointment_action.'
         ),
     }),
   }
 );
 
 export const rescheduleAppointment = tool(
-  async (input, config) => {
-    const result = await rescheduleAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) => rescheduleAppointmentService(input, actionContext(config)),
   {
     name: 'reschedule_appointment',
     description:
@@ -226,10 +196,9 @@ export const rescheduleAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
         .optional()
         .describe(
-          'Optional. The server selects the latest valid pending reschedule in this conversation when omitted.'
+          'Signed proposal token returned by propose_appointment_action.'
         ),
     }),
   }

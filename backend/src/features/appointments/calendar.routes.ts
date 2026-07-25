@@ -34,10 +34,22 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
 
   try {
     const query = `
-      SELECT a.id, a.start_time, a.end_time, a.visit_reason, a.patient_name, d.name as doctor_name, d.department 
-      FROM appointments a
-      JOIN doctors d ON a.doctor_id = d.id
-      WHERE a.id = $1 AND a.status = 'scheduled'
+      SELECT
+        booking.id,
+        booking.starts_at AS start_time,
+        booking.ends_at AS end_time,
+        booking.customer_note AS visit_reason,
+        booking.customer_name_snapshot AS patient_name,
+        person.display_name AS doctor_name,
+        COALESCE(person.professional_data->>'department', person.person_type) AS department,
+        profile.name AS business_name,
+        profile.phone AS business_phone,
+        profile.address_text,
+        profile.map_url
+      FROM scheduling.bookings AS booking
+      JOIN business.people AS person ON person.id = booking.person_id
+      JOIN business.profile AS profile ON profile.id = 1
+      WHERE booking.id = $1 AND booking.status = 'confirmed'
     `;
     const result = await pool.query(query, [id]);
 
@@ -73,15 +85,13 @@ export const getCalendarEvent = async (req: Request, res: Response) => {
     const cleanReason = (apt.visit_reason || '').replace(/[\r\n]+/g, ' ');
     const cleanPatient = (apt.patient_name || '').replace(/[\r\n]+/g, ' ');
     
-    let description = `Patient: ${cleanPatient}\\nDoctor: ${apt.doctor_name}\\nReason: ${cleanReason}\\n\\nClinic Contact: +966 12 555 0100\\nLocation: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
-    let locationStr = 'Building 45, Prince Sultan Road, Al Zahra District, Jeddah 23521, Saudi Arabia';
-    let hospitalName = 'East Jeddah General Hospital';
+    let description = `Patient: ${cleanPatient}\\nDoctor: ${apt.doctor_name}\\nReason: ${cleanReason}\\n\\nContact: ${apt.business_phone ?? ''}\\nMap: ${apt.map_url ?? ''}`;
+    const locationStr = apt.address_text ?? '';
+    const hospitalName = apt.business_name;
 
     if (lang === 'ar') {
       title = titleAr;
-      description = `المريض: ${cleanPatient}\\nالدكتور: ${apt.doctor_name}\\nالسبب: ${cleanReason}\\n\\nرقم المستشفى: +966 12 555 0100\\nالموقع: https://maps.google.com/?q=Building+45,+Prince+Sultan+Road,+Al+Zahra+District,+Jeddah`;
-      locationStr = 'مبنى 45، شارع الأمير سلطان، حي الزهراء، جدة 23521، المملكة العربية السعودية';
-      hospitalName = 'مستشفى شرق جدة العام';
+      description = `المريض: ${cleanPatient}\\nالدكتور: ${apt.doctor_name}\\nالسبب: ${cleanReason}\\n\\nرقم التواصل: ${apt.business_phone ?? ''}\\nالموقع: ${apt.map_url ?? ''}`;
     }
 
     const icsContent = [

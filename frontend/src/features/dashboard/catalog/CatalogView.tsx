@@ -2263,7 +2263,7 @@ function PriceHistory({
       </div>
       {service.priceVersions.length ? (
         <div className="overflow-x-auto">
-          <Table className="min-w-[1080px]">
+          <Table className="min-w-270">
             <TableHeader>
               <TableRow>
                 <TableHead>{t('catalog.version')}</TableHead>
@@ -2524,7 +2524,7 @@ export default function CatalogPage({
         {Array.from({ length: 5 }).map((_, index) => (
           <Skeleton key={index} className="h-28 rounded-xl" />
         ))}
-        <Skeleton className="h-[520px] rounded-xl sm:col-span-2 xl:col-span-5" />
+        <Skeleton className="h-130 rounded-xl sm:col-span-2 xl:col-span-5" />
       </div>
     );
   if (!data)

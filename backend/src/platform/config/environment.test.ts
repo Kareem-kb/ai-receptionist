@@ -7,7 +7,7 @@ const baseEnvironment = (): NodeJS.ProcessEnv => ({
   OPENAI_API_KEY: 'openai-test-key',
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_ANON_KEY: 'supabase-anon-key',
-  SUPABASE_DATABASE_KEY: 'postgresql://postgres:password@example.supabase.co:5432/postgres',
+  DATABASE_URL: 'postgresql://postgres:password@example.supabase.co:5432/postgres',
   CALENDAR_SIGNING_SECRET: secret,
   IDENTITY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   IDENTITY_HMAC_SECRET: secret,
@@ -43,11 +43,18 @@ describe('startup environment validation', () => {
   it('reports missing core variables without exposing configured values', () => {
     const env = baseEnvironment();
     delete env.OPENAI_API_KEY;
-    delete env.SUPABASE_DATABASE_KEY;
+    delete env.DATABASE_URL;
 
     expect(() => validateEnvironment(env)).toThrow(
-      'OPENAI_API_KEY is required.\n- SUPABASE_DATABASE_KEY is required.',
+      'OPENAI_API_KEY is required.\n- DATABASE_URL is required.',
     );
+  });
+
+  it('temporarily accepts the legacy database variable during cutover', () => {
+    const env = baseEnvironment();
+    env.SUPABASE_DATABASE_KEY = env.DATABASE_URL;
+    delete env.DATABASE_URL;
+    expect(() => validateEnvironment(env)).not.toThrow();
   });
 
   it('requires channel and action configuration in production', () => {
