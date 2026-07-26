@@ -1,7 +1,14 @@
-import { StateGraph, MessagesAnnotation, START, END } from '@langchain/langgraph';
+import {
+  StateGraph,
+  MessagesAnnotation,
+  START,
+  END,
+  type BaseCheckpointSaver,
+} from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { initChatModel } from 'langchain/chat_models/universal';
 import type { RunnableConfig } from '@langchain/core/runnables';
+import type { StructuredToolInterface } from '@langchain/core/tools';
 import {
   trimMessages,
   SystemMessage,
@@ -29,6 +36,7 @@ import {
   shouldForcePriceResolution,
 } from './price-grounding.js';
 import { hasServiceDiscoveryResult, shouldForceServiceDiscovery } from './service-discovery.js';
+import { toolFailure } from '@/features/receptionist/tools/tool-result.js';
 
 export const MODEL_NAME = 'gpt-5.4-mini';
 
@@ -65,118 +73,175 @@ const getCurrentSystemContext = (messages: readonly BaseMessage[]): string | und
   return context.length ? context.join('\n\n') : undefined;
 };
 
-const model = await initChatModel(MODEL_NAME, {
-  modelProvider: 'openai',
-  useResponsesApi: true,
-  reasoning: { effort: 'low' },
-  verbosity: 'low',
-});
-const modelWithTools = model.bindTools(agentTools);
-const modelWithRequiredPriceTool = model.bindTools(agentTools, { tool_choice: 'resolve_service' });
-const modelWithRequiredServiceListTool = model.bindTools(agentTools, {
-  tool_choice: 'list_services',
-});
-const modelWithToolsDisabled = model.bindTools(agentTools, { tool_choice: 'none' });
-const toolNode = new ToolNode(agentTools);
+type ReceptionistModel = Awaited<ReturnType<typeof initChatModel>>;
 
-const executeTools = async (state: typeof MessagesAnnotation.State, config: RunnableConfig) =>
-  toolNode.invoke(state, {
-    ...config,
-    configurable: {
-      ...config.configurable,
-      trustedContextualSalesFollowUp: isContextualSalesFollowUp(state.messages),
-    },
-  });
-
-async function agentNode(state: typeof MessagesAnnotation.State) {
-  const trimmed = await trimmer.invoke(state.messages);
-  const humanIndex = lastHumanIndex(trimmed);
-  const messages = trimmed.filter((message, index) => {
-    if (message instanceof SystemMessage) return false;
-    if (index >= humanIndex) return true;
-    if (message instanceof ToolMessage) return false;
-    return !(message instanceof AIMessage && message.tool_calls?.length);
-  });
-  const mustResolvePricing = shouldForcePriceResolution(state.messages);
-  const serviceListReady = hasServiceDiscoveryResult(state.messages);
-  const mustListServices = !mustResolvePricing && shouldForceServiceDiscovery(state.messages);
-  const contextualSalesFollowUp = isContextualSalesFollowUp(state.messages);
-  const serviceChoiceSalesFollowUp = isServiceChoiceSalesFollowUp(state.messages);
-  const serviceChoiceOfferFollowUp = isServiceChoiceOfferFollowUp(state.messages);
-  const system = new SystemMessage(
-    [
-      getAgentSystemPrompt(),
-      getCurrentSystemContext(state.messages),
-      mustResolvePricing
-        ? '[Deterministic Pricing Rule] Call resolve_service now with includePricing=true before answering.'
-        : undefined,
-      mustListServices
-        ? '[Deterministic Service Discovery Rule] Call list_services now before answering.'
-        : undefined,
-      mustResolvePricing && contextualSalesFollowUp
-        ? '[Deterministic Pricing Follow-up] The current message refines the immediately preceding price or offer request. Resolve the same service again, carry forward its service identity, and add the new doctor, rank, age, or payment detail from the current message.'
-        : undefined,
-      mustResolvePricing && serviceChoiceSalesFollowUp
-        ? '[Deterministic Pricing Clarification] The current message uniquely selects one of the service candidates from the preceding sales clarification. Resolve that selected service with includePricing=true before answering, and includeOffers=true when the preceding request asked about offers.'
-        : undefined,
-      `Clinic time: ${formatClinicDateTimeForPrompt()}.`,
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-  );
-  const activeModel = mustResolvePricing
-    ? modelWithRequiredPriceTool
-    : mustListServices
-      ? modelWithRequiredServiceListTool
-      : serviceListReady
-        ? modelWithToolsDisabled
-        : modelWithTools;
-  const response = await activeModel.invoke([system, ...messages]);
-  return {
-    messages: [
-      requirePriceResolutionToolArguments(response, mustResolvePricing, serviceChoiceOfferFollowUp),
-    ],
-  };
+export interface ReceptionistAgentDependencies {
+  model?: ReceptionistModel;
+  tools?: StructuredToolInterface[];
+  saver?: BaseCheckpointSaver;
+  systemPrompt?: () => string;
+  clinicTime?: () => string;
 }
 
-function finalizeNode(state: typeof MessagesAnnotation.State) {
-  const messages = state.messages;
-  const draft = messages.at(-1) as AIMessage;
-  const language = detectPatientLanguage(messages);
-  const humanIndex = lastHumanIndex(messages);
-  const latestHuman = humanIndex >= 0 ? messages[humanIndex] : undefined;
-  const latestText = typeof latestHuman?.content === 'string' ? latestHuman.content : '';
-  const hasPriorReply = messages
-    .slice(0, -1)
-    .some((message) => message instanceof AIMessage && !message.tool_calls?.length);
-  const content = groundPriceReply(extractTextContent(draft.content), messages, language);
-  const response = new AIMessage(
-    sanitizePatientOutput(
-      enforceGreetingPolicy(content, {
-        hasPriorAssistant: hasPriorReply,
-        latestUserSentIslamicGreeting: /(?:السلام عليكم|سلام عليكم|السّلام عليكم)/u.test(
-          latestText
+export const createReceptionistAgent = async (dependencies: ReceptionistAgentDependencies = {}) => {
+  const tools = dependencies.tools ?? agentTools;
+  const model =
+    dependencies.model ??
+    (await initChatModel(MODEL_NAME, {
+      modelProvider: 'openai',
+      useResponsesApi: true,
+      reasoning: { effort: 'low' },
+      verbosity: 'low',
+    }));
+  const strictToolOptions = { strict: true } as const;
+  const modelWithTools = model.bindTools(tools, strictToolOptions);
+  const modelWithRequiredPriceTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'resolve_service',
+  });
+  const modelWithRequiredServiceListTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'list_services',
+  });
+  const modelWithToolsDisabled = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'none',
+  });
+  const toolNode = new ToolNode(tools, { handleToolErrors: false });
+
+  const executeTools = async (state: typeof MessagesAnnotation.State, config: RunnableConfig) => {
+    try {
+      return await toolNode.invoke(state, {
+        ...config,
+        configurable: {
+          ...config.configurable,
+          trustedContextualSalesFollowUp: isContextualSalesFollowUp(state.messages),
+        },
+      });
+    } catch (error) {
+      const draft = state.messages.at(-1) as AIMessage;
+      console.error('[ReceptionistTool] input validation failed', {
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+      });
+      return {
+        messages: (draft.tool_calls ?? []).map(
+          (call) =>
+            new ToolMessage({
+              status: 'error',
+              name: call.name,
+              tool_call_id: call.id ?? '',
+              content: JSON.stringify(
+                toolFailure('invalid_tool_input', {
+                  message: 'The tool input was invalid. Correct the arguments and try once more.',
+                  retryable: true,
+                })
+              ),
+            })
         ),
-      }),
-      language
-    )
-  );
-  response.id = draft.id;
-  return { messages: [response] };
-}
+      };
+    }
+  };
 
-const routeAfterAgent = (state: typeof MessagesAnnotation.State) => {
-  const message = state.messages.at(-1) as AIMessage;
-  return message.tool_calls?.length ? 'tools' : 'finalize';
+  const agentNode = async (state: typeof MessagesAnnotation.State, config: RunnableConfig) => {
+    const trimmed = await trimmer.invoke(state.messages);
+    const humanIndex = lastHumanIndex(trimmed);
+    const messages = trimmed.filter((message, index) => {
+      if (message instanceof SystemMessage) return false;
+      if (index >= humanIndex) return true;
+      if (message instanceof ToolMessage) return false;
+      return !(message instanceof AIMessage && message.tool_calls?.length);
+    });
+    const mustResolvePricing = shouldForcePriceResolution(state.messages);
+    const serviceListReady = hasServiceDiscoveryResult(state.messages);
+    const mustListServices = !mustResolvePricing && shouldForceServiceDiscovery(state.messages);
+    const contextualSalesFollowUp = isContextualSalesFollowUp(state.messages);
+    const serviceChoiceSalesFollowUp = isServiceChoiceSalesFollowUp(state.messages);
+    const serviceChoiceOfferFollowUp = isServiceChoiceOfferFollowUp(state.messages);
+    const system = new SystemMessage(
+      [
+        (dependencies.systemPrompt ?? getAgentSystemPrompt)(),
+        getCurrentSystemContext(state.messages),
+        mustResolvePricing
+          ? '[Deterministic Pricing Rule] Call resolve_service now with includePricing=true before answering.'
+          : undefined,
+        mustListServices
+          ? '[Deterministic Service Discovery Rule] Call list_services now before answering.'
+          : undefined,
+        mustResolvePricing && contextualSalesFollowUp
+          ? '[Deterministic Pricing Follow-up] The current message asks for another catalog detail about the immediately preceding service. Resolve that same service again and fail closed for unsupported insurance, age, range, quote, or doctor-specific claims.'
+          : undefined,
+        mustResolvePricing && serviceChoiceSalesFollowUp
+          ? '[Deterministic Pricing Clarification] The current message uniquely selects one of the preceding service candidates. Resolve that selected service and include active promotions only when requested.'
+          : undefined,
+        `Clinic time: ${(dependencies.clinicTime ?? formatClinicDateTimeForPrompt)()}.`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+    const activeModel = mustResolvePricing
+      ? modelWithRequiredPriceTool
+      : mustListServices
+        ? modelWithRequiredServiceListTool
+        : serviceListReady
+          ? modelWithToolsDisabled
+          : modelWithTools;
+    const safetyIdentifier = config.configurable?.openaiSafetyIdentifier;
+    const response = await activeModel.invoke([system, ...messages], {
+      ...config,
+      ...(typeof safetyIdentifier === 'string' ? { safety_identifier: safetyIdentifier } : {}),
+    });
+    return {
+      messages: [
+        requirePriceResolutionToolArguments(
+          response,
+          mustResolvePricing,
+          serviceChoiceOfferFollowUp
+        ),
+      ],
+    };
+  };
+
+  const finalizeNode = (state: typeof MessagesAnnotation.State) => {
+    const messages = state.messages;
+    const draft = messages.at(-1) as AIMessage;
+    const language = detectPatientLanguage(messages);
+    const humanIndex = lastHumanIndex(messages);
+    const latestHuman = humanIndex >= 0 ? messages[humanIndex] : undefined;
+    const latestText = typeof latestHuman?.content === 'string' ? latestHuman.content : '';
+    const hasPriorReply = messages
+      .slice(0, -1)
+      .some((message) => message instanceof AIMessage && !message.tool_calls?.length);
+    const content = groundPriceReply(extractTextContent(draft.content), messages, language);
+    const response = new AIMessage(
+      sanitizePatientOutput(
+        enforceGreetingPolicy(content, {
+          hasPriorAssistant: hasPriorReply,
+          latestUserSentIslamicGreeting: /(?:السلام عليكم|سلام عليكم|السّلام عليكم)/u.test(
+            latestText
+          ),
+        }),
+        language
+      )
+    );
+    response.id = draft.id;
+    return { messages: [response] };
+  };
+
+  const routeAfterAgent = (state: typeof MessagesAnnotation.State) => {
+    const message = state.messages.at(-1) as AIMessage;
+    return message.tool_calls?.length ? 'tools' : 'finalize';
+  };
+
+  const workflow = new StateGraph(MessagesAnnotation)
+    .addNode('agent', agentNode)
+    .addNode('tools', executeTools)
+    .addNode('finalize', finalizeNode)
+    .addEdge(START, 'agent')
+    .addConditionalEdges('agent', routeAfterAgent)
+    .addEdge('tools', 'agent')
+    .addEdge('finalize', END);
+
+  return workflow.compile({ checkpointer: dependencies.saver ?? checkpointer });
 };
 
-const workflow = new StateGraph(MessagesAnnotation)
-  .addNode('agent', agentNode)
-  .addNode('tools', executeTools)
-  .addNode('finalize', finalizeNode)
-  .addEdge(START, 'agent')
-  .addConditionalEdges('agent', routeAfterAgent)
-  .addEdge('tools', 'agent')
-  .addEdge('finalize', END);
-
-export const agent = workflow.compile({ checkpointer });
+export const agent = await createReceptionistAgent();

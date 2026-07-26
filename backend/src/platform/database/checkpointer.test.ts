@@ -14,6 +14,7 @@ vi.mock('@langchain/langgraph-checkpoint-postgres', () => {
     PostgresSaver: class {
       setup = vi.fn<() => Promise<void>>();
       getTuple = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+      deleteThread = vi.fn<(...args: unknown[]) => Promise<void>>();
     },
   };
 });
@@ -27,7 +28,7 @@ describe('Checkpointer History Expiry Logic', () => {
   it('should return cleared=true and patientName when session is new or already cleared', async () => {
     // Mock getTuple to return null (meaning no existing session)
     vi.mocked(checkpointer.getTuple).mockResolvedValueOnce(undefined);
-    
+
     // Mock the DB returning a patient's name from a past appointment
     vi.mocked(pool.query).mockResolvedValueOnce({
       rows: [{ customer_name_snapshot: 'John Doe' }],
@@ -38,10 +39,9 @@ describe('Checkpointer History Expiry Logic', () => {
     expect(result.cleared).toBe(true);
     expect(result.patientName).toBe('John Doe');
     expect(pool.query).toHaveBeenCalledTimes(1);
-    expect(pool.query).toHaveBeenCalledWith(
-      expect.stringContaining('FROM scheduling.bookings'),
-      [expect.any(String)]
-    );
+    expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('FROM scheduling.bookings'), [
+      expect.any(String),
+    ]);
   });
 
   it('should return cleared=false when session is active and under the maxHours limit', async () => {
@@ -62,7 +62,7 @@ describe('Checkpointer History Expiry Logic', () => {
     // Mock getTuple to return an old checkpoint (48 hours ago)
     const oldDate = new Date();
     oldDate.setHours(oldDate.getHours() - 48);
-    
+
     vi.mocked(checkpointer.getTuple).mockResolvedValueOnce({
       checkpoint: { ts: oldDate.toISOString() },
     } as never);
@@ -76,9 +76,8 @@ describe('Checkpointer History Expiry Logic', () => {
 
     expect(result.cleared).toBe(true);
     expect(result.patientName).toBe('Jane Smith');
-    
-    // It should have called query 4 times: 3 DELETEs and 1 SELECT
-    expect(pool.query).toHaveBeenCalledTimes(4);
-    expect(pool.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM checkpoint_writes'), ['1234567890']);
+
+    expect(checkpointer.deleteThread).toHaveBeenCalledWith('1234567890');
+    expect(pool.query).toHaveBeenCalledTimes(1);
   });
 });

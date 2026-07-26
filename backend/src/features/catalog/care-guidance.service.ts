@@ -1,4 +1,3 @@
-import { pool } from '@/platform/database/pool.js';
 import type { Language } from './catalog-runtime.js';
 
 const emergencyPattern =
@@ -6,35 +5,38 @@ const emergencyPattern =
 const urgentPattern =
   /\b(?:high fever|severe pain|persistent vomiting)\b|حرارة\s+مرتفعة|ألم\s+شديد|قيء\s+مستمر/iu;
 
-export const getCareGuidance = async (input: {
-  patientMessage: string;
-  language: Language;
-}) => {
+export const getCareGuidance = async (input: { patientMessage: string; language: Language }) => {
   if (emergencyPattern.test(input.patientMessage)) {
+    const escalation =
+      input.language === 'ar'
+        ? 'اتصل بخدمات الطوارئ الآن أو توجّه إلى أقرب قسم طوارئ.'
+        : 'Contact emergency services now or go to the nearest emergency department.';
     return {
       ok: true,
       urgency: 'emergency',
-      guidance: input.language === 'ar'
-        ? 'اتصل بخدمات الطوارئ الآن.'
-        : 'Contact emergency services now.',
+      redFlagDetected: true,
+      suppressPricing: true,
+      suppressOffers: true,
+      escalation,
+      approvedGuidance: [],
+      guidance: escalation,
       rules: [],
     };
   }
-  const result = await pool.query(
-    `SELECT rule_id, service_id, rule_type, rule_text, rule_data
-       FROM clinical.approved_service_rules_v
-      WHERE rule_type IN ('warning', 'restriction', 'preparation', 'aftercare')
-        AND (
-          lower(COALESCE(rule_text, '')) LIKE '%' || lower($1) || '%'
-          OR lower($1) LIKE '%' || lower(COALESCE(rule_text, '')) || '%'
-        )
-      ORDER BY rule_type, rule_id
-      LIMIT 20`,
-    [input.patientMessage.trim()],
-  );
+  const urgent = urgentPattern.test(input.patientMessage);
+  const guidance = urgent
+    ? input.language === 'ar'
+      ? 'اطلب تقييماً طبياً عاجلاً اليوم. إذا ساءت الأعراض أو ظهرت صعوبة في التنفس فتوجّه للطوارئ فوراً.'
+      : 'Seek urgent medical assessment today. If symptoms worsen or breathing becomes difficult, seek emergency care immediately.'
+    : undefined;
   return {
     ok: true,
-    urgency: urgentPattern.test(input.patientMessage) ? 'urgent' : 'routine',
-    rules: result.rows,
+    urgency: urgent ? 'urgent' : 'routine',
+    redFlagDetected: false,
+    suppressPricing: false,
+    suppressOffers: false,
+    approvedGuidance: guidance ? [guidance] : [],
+    ...(guidance ? { guidance } : {}),
+    rules: [],
   };
 };

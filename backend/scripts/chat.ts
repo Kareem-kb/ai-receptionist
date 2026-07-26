@@ -4,7 +4,7 @@ import { initializeCheckpointer } from '@/platform/database/checkpointer.js';
 import { closePool, pool } from '@/platform/database/pool.js';
 import type { AIMessage } from '@langchain/core/messages';
 import { extractTextContent } from '@/features/receptionist/agent/formatting.js';
-import { assertReceptionistV2CatalogReady } from '@/features/catalog/catalog-runtime.js';
+import { assertCatalogReady } from '@/features/catalog/catalog-runtime.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -41,9 +41,7 @@ async function startChat() {
   console.log('⏳ Initializing database connection...');
   await initializeCheckpointer();
   await pool.query('SELECT 1');
-  if (process.env.RECEPTIONIST_V2_ENABLED === 'true') {
-    await assertReceptionistV2CatalogReady();
-  }
+  await assertCatalogReady();
   const { streamReceptionistTurn } = await import(
     '@/features/receptionist/receptionist.service.js'
   );

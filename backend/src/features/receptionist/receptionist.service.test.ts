@@ -7,15 +7,13 @@ const mocks = vi.hoisted(() => ({
   clearHistory: vi.fn(),
   getOrCreateIdentity: vi.fn(),
   getPrincipal: vi.fn(),
-  recordInbound: vi.fn(),
+  recordInboundMessages: vi.fn(),
   getOrCreateConversation: vi.fn(),
   createAiRun: vi.fn(),
   completeAiRun: vi.fn(),
   markInbound: vi.fn(),
   recordOutbound: vi.fn(),
-  recordModelUsage: vi.fn(),
-  recordToolStarted: vi.fn(),
-  recordToolCompleted: vi.fn(),
+  estimateModelUsageCost: vi.fn(),
 }));
 
 vi.mock('./agent/graph.js', () => ({ agent: { stream: mocks.stream } }));
@@ -40,18 +38,17 @@ vi.mock('@/platform/observability/telemetry.js', () => ({
   detectLanguage: () => 'en',
   emptyModelUsage: () => ({
     inputTokens: 0,
+    cachedInputTokens: 0,
     outputTokens: 0,
     calls: 0,
     estimatedCostMicrousd: 0,
   }),
+  estimateModelUsageCost: mocks.estimateModelUsageCost,
   getOrCreateConversation: mocks.getOrCreateConversation,
   inferIntentFromTools: () => 'information',
   markInboundMessagesProcessed: mocks.markInbound,
-  recordInboundMessage: mocks.recordInbound,
-  recordModelUsage: mocks.recordModelUsage,
+  recordInboundMessages: mocks.recordInboundMessages,
   recordOutboundMessage: mocks.recordOutbound,
-  recordToolCompleted: mocks.recordToolCompleted,
-  recordToolStarted: mocks.recordToolStarted,
 }));
 
 import { processChannelMessages, streamReceptionistTurn } from './receptionist.service.js';
@@ -70,15 +67,15 @@ beforeEach(() => {
     patientPhone: '+966500000000',
     customerId: 'customer-1',
   });
-  mocks.recordInbound.mockReset().mockResolvedValue(true);
+  mocks.recordInboundMessages
+    .mockReset()
+    .mockImplementation(async (input) => input.providerMessageIds);
   mocks.getOrCreateConversation.mockReset().mockResolvedValue('conversation-1');
   mocks.createAiRun.mockReset().mockResolvedValue('run-1');
   mocks.completeAiRun.mockReset().mockResolvedValue(undefined);
   mocks.markInbound.mockReset().mockResolvedValue(undefined);
   mocks.recordOutbound.mockReset().mockResolvedValue(undefined);
-  mocks.recordModelUsage.mockReset().mockResolvedValue(0);
-  mocks.recordToolStarted.mockReset().mockResolvedValue(undefined);
-  mocks.recordToolCompleted.mockReset().mockResolvedValue(undefined);
+  mocks.estimateModelUsageCost.mockReset().mockReturnValue(0);
 });
 
 describe('receptionist turn parity', () => {
@@ -163,5 +160,66 @@ describe('receptionist turn parity', () => {
     expect(result.reply).toBe(groundedFinal.content);
     expect(sendText).toHaveBeenCalledWith('external-1', groundedFinal.content);
     expect(sendText).not.toHaveBeenCalledWith('external-1', rawDraft.content);
+  });
+
+  it('reuses one conversation for clarification, proposal, and later explicit confirmation', async () => {
+    let turn = 0;
+    mocks.stream.mockImplementation(async () => ({
+      async *[Symbol.asyncIterator]() {
+        turn += 1;
+        yield {
+          messages: [
+            new AIMessage(
+              turn === 1
+                ? 'Which cleaning service do you mean?'
+                : turn === 2
+                  ? 'Your appointment proposal is ready. Please confirm in a new message.'
+                  : 'The fixture appointment is confirmed.'
+            ),
+          ],
+        };
+      },
+    }));
+    const sendText = vi.fn().mockResolvedValue({ providerMessageId: 'outbound' });
+    const common = {
+      channel: 'website' as const,
+      channelAccountId: 'account-1',
+      externalUserId: 'external-1',
+      verifiedByChannel: false,
+      sendText,
+    };
+
+    await processChannelMessages({
+      ...common,
+      providerMessageIds: ['inbound-1'],
+      texts: ['I want cleaning'],
+    });
+    await processChannelMessages({
+      ...common,
+      providerMessageIds: ['inbound-2'],
+      texts: ['Deep cleaning'],
+    });
+    await processChannelMessages({
+      ...common,
+      providerMessageIds: ['inbound-3'],
+      texts: ['Yes, confirm it'],
+    });
+
+    expect(mocks.getOrCreateConversation).toHaveBeenCalledTimes(3);
+    expect(mocks.clearHistory).toHaveBeenNthCalledWith(1, 'conversation-1', 24, 'customer-1');
+    expect(mocks.clearHistory).toHaveBeenNthCalledWith(2, 'conversation-1', 24, 'customer-1');
+    expect(mocks.clearHistory).toHaveBeenNthCalledWith(3, 'conversation-1', 24, 'customer-1');
+    expect(mocks.stream.mock.calls[0]?.[1].configurable.thread_id).toBe('conversation-1');
+    expect(mocks.stream.mock.calls[1]?.[1].configurable.thread_id).toBe('conversation-1');
+    expect(mocks.stream.mock.calls[2]?.[1].configurable.thread_id).toBe('conversation-1');
+    expect(mocks.stream.mock.calls[0]?.[1].configurable.openaiSafetyIdentifier).toMatch(
+      /^[a-f0-9]{64}$/u
+    );
+    expect(mocks.stream.mock.calls[1]?.[1].configurable.openaiSafetyIdentifier).toBe(
+      mocks.stream.mock.calls[0]?.[1].configurable.openaiSafetyIdentifier
+    );
+    expect(mocks.stream.mock.calls[2]?.[1].configurable.openaiSafetyIdentifier).toBe(
+      mocks.stream.mock.calls[0]?.[1].configurable.openaiSafetyIdentifier
+    );
   });
 });

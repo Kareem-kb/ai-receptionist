@@ -8,8 +8,14 @@ export interface InsightsRange {
 
 const channelExpression = `COALESCE(run.input_payload->>'channel', 'whatsapp')`;
 
+export const getBillingMarkupPercent = (env: NodeJS.ProcessEnv = process.env): number => {
+  const parsed = Number(env.BILLING_MARKUP_PERCENT ?? '15');
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000 ? parsed : 15;
+};
+
 export const getDashboardInsights = async (range: InsightsRange) => {
   const values = [range.from, range.to, range.channel];
+  const costValues = [...values, getBillingMarkupPercent()];
   const [
     aiResult,
     bookingResult,
@@ -92,15 +98,29 @@ export const getDashboardInsights = async (range: InsightsRange) => {
          COALESCE(sum(run.input_tokens), 0)::bigint AS input_tokens,
          COALESCE(sum(run.output_tokens), 0)::bigint AS output_tokens,
          COALESCE(sum(
-           (run.output_payload#>>'{usage,estimatedCostMicrousd}')::bigint
+           COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+           + COALESCE((
+             SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+             FROM jsonb_array_elements(
+               COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+             ) AS external(value)
+           ), 0)
          ), 0)::bigint AS actual_cost_microusd,
          COALESCE(sum(
-           (run.output_payload#>>'{usage,estimatedCostMicrousd}')::bigint
+           round((
+             COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+             + COALESCE((
+               SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+               FROM jsonb_array_elements(
+                 COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+               ) AS external(value)
+             ), 0)
+           ) * (1 + $4::numeric / 100))
          ), 0)::bigint AS billable_cost_microusd
        FROM runs AS run
        CROSS JOIN inbound
        GROUP BY inbound.count`,
-      values,
+      costValues
     ),
     pool.query(
       `WITH filtered AS (
@@ -168,7 +188,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
        CROSS JOIN repeat_customers
        CROSS JOIN reminder
        GROUP BY repeat_customers.count, reminder.delivered, reminder.sent`,
-      values,
+      values
     ),
     pool.query(
       `WITH days AS (
@@ -215,7 +235,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
        LEFT JOIN messages USING (day)
        LEFT JOIN bookings USING (day)
        ORDER BY days.day`,
-      values,
+      values
     ),
     pool.query(
       `WITH channels(channel) AS (
@@ -223,8 +243,19 @@ export const getDashboardInsights = async (range: InsightsRange) => {
        ),
        runs AS (
          SELECT
-           run.*,
-           ${channelExpression} AS channel
+           run.id,
+           run.conversation_id,
+           run.tool_calls,
+           ${channelExpression} AS channel,
+           (
+             COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+             + COALESCE((
+               SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+               FROM jsonb_array_elements(
+                 COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+               ) AS external(value)
+             ), 0)
+           ) AS provider_cost_microusd
          FROM automation.ai_runs AS run
          JOIN business.profile AS profile ON profile.id = 1
          WHERE (run.started_at AT TIME ZONE profile.timezone)::date
@@ -236,29 +267,40 @@ export const getDashboardInsights = async (range: InsightsRange) => {
          CROSS JOIN LATERAL jsonb_array_elements(
            COALESCE(run.tool_calls, '[]'::jsonb)
          ) AS event(value)
+       ),
+       run_summary AS (
+         SELECT
+           channel,
+           count(DISTINCT conversation_id)::int AS conversations,
+           COALESCE(sum(provider_cost_microusd), 0)::bigint AS actual_cost_microusd,
+           COALESCE(sum(
+             round(provider_cost_microusd * (1 + $3::numeric / 100))
+           ), 0)::bigint AS billable_cost_microusd
+         FROM runs
+         GROUP BY channel
+       ),
+       booking_summary AS (
+         SELECT
+           channel,
+           count(DISTINCT ai_run_id) FILTER (
+             WHERE value->>'event' = 'completed'
+               AND value->>'toolName' = 'book_appointment'
+               AND COALESCE((value->>'failed')::boolean, false) = false
+           )::int AS bookings
+         FROM tool_events
+         GROUP BY channel
        )
        SELECT
          channels.channel,
-         count(DISTINCT runs.conversation_id)::int AS conversations,
-         count(DISTINCT tool_events.ai_run_id) FILTER (
-           WHERE tool_events.value->>'event' = 'completed'
-             AND tool_events.value->>'toolName' = 'book_appointment'
-             AND COALESCE((tool_events.value->>'failed')::boolean, false) = false
-         )::int AS bookings,
-         COALESCE(sum(
-           (runs.output_payload#>>'{usage,estimatedCostMicrousd}')::bigint
-         ), 0)::bigint AS actual_cost_microusd,
-         COALESCE(sum(
-           (runs.output_payload#>>'{usage,estimatedCostMicrousd}')::bigint
-         ), 0)::bigint AS billable_cost_microusd
+         COALESCE(run_summary.conversations, 0)::int AS conversations,
+         COALESCE(booking_summary.bookings, 0)::int AS bookings,
+         COALESCE(run_summary.actual_cost_microusd, 0)::bigint AS actual_cost_microusd,
+         COALESCE(run_summary.billable_cost_microusd, 0)::bigint AS billable_cost_microusd
        FROM channels
-       LEFT JOIN runs ON runs.channel = channels.channel
-       LEFT JOIN tool_events
-         ON tool_events.channel = channels.channel
-        AND tool_events.ai_run_id = runs.id
-       GROUP BY channels.channel
+       LEFT JOIN run_summary ON run_summary.channel = channels.channel
+       LEFT JOIN booking_summary ON booking_summary.channel = channels.channel
        ORDER BY channels.channel`,
-      [range.from, range.to],
+      [range.from, range.to, getBillingMarkupPercent()]
     ),
     pool.query(
       `SELECT
@@ -271,7 +313,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
          AND ($3 = 'all' OR ${channelExpression} = $3)
        GROUP BY 1
        ORDER BY runs DESC, intent`,
-      values,
+      values
     ),
     pool.query(
       `SELECT event.value->>'toolName' AS tool_name, count(*)::int AS calls
@@ -286,7 +328,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
          AND event.value->>'event' = 'started'
        GROUP BY event.value->>'toolName'
        ORDER BY calls DESC, tool_name`,
-      values,
+      values
     ),
     pool.query(
       `SELECT
@@ -299,7 +341,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
        WHERE person.is_bookable
        GROUP BY 1
        ORDER BY appointments DESC, department`,
-      [range.from, range.to],
+      [range.from, range.to]
     ),
     pool.query(
       `SELECT
@@ -315,7 +357,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
            FROM engagement.messages
            WHERE status = 'failed' AND updated_at > now() - interval '24 hours'
          ) AS failed_messages_24h,
-         pg_database_size(current_database())::bigint AS database_bytes`,
+         pg_database_size(current_database())::bigint AS database_bytes`
     ),
   ]);
 
@@ -325,9 +367,7 @@ export const getDashboardInsights = async (range: InsightsRange) => {
     range,
     ai: {
       ...ai,
-      resolved_rate: ai.ai_runs
-        ? Math.round((ai.successful_runs / ai.ai_runs) * 100)
-        : 0,
+      resolved_rate: ai.ai_runs ? Math.round((ai.successful_runs / ai.ai_runs) * 100) : 0,
       action_success_rate: ai.total_actions
         ? Math.round((ai.successful_actions / ai.total_actions) * 100)
         : 0,

@@ -29,12 +29,13 @@ describe('lean receptionist graph', () => {
     ]);
   });
 
-  it('makes every registered tool and its capability visible to the model', () => {
+  it('keeps tool-specific invocation guidance in concise tool descriptions', () => {
     const prompt = getAgentSystemPrompt();
     for (const tool of agentTools) {
       expect(tool.description.trim().length, tool.name).toBeGreaterThan(30);
-      expect(prompt, tool.name).toContain(tool.name);
     }
+    expect(prompt).toContain('Authoritative tool results');
+    expect(prompt).not.toContain('start_phone_verification:');
   });
 
   it('defines grounded patient-facing response and fallback rules', () => {
@@ -42,7 +43,7 @@ describe('lean receptionist graph', () => {
     expect(prompt).toContain('Present choices as numbered lines');
     expect(prompt).toContain('If resolve_service finds no match');
     expect(prompt).toContain(
-      'Never answer a service, procedure, package, offer, insurance, or price question from memory'
+      'Never answer a service, procedure, package, promotion, insurance, or price question from memory'
     );
     expect(prompt).toContain(
       'Never claim that an action succeeded unless the corresponding tool explicitly returned success'
@@ -61,12 +62,12 @@ describe('lean receptionist graph', () => {
     const graph = readFileSync(new URL('./graph.ts', import.meta.url), 'utf8');
     expect(graph).toContain("MODEL_NAME = 'gpt-5.4-mini'");
     expect(graph).toContain('useResponsesApi: true');
-    expect(graph).toContain('model.bindTools(agentTools)');
+    expect(graph).toContain('bindTools(tools');
     expect(graph).toContain("tool_choice: 'list_services'");
     expect(graph).toContain('shouldForceServiceDiscovery(state.messages)');
     expect(graph).toContain("tool_choice: 'none'");
     expect(graph).toContain('hasServiceDiscoveryResult(state.messages)');
-    expect(graph).toContain('new ToolNode(agentTools)');
+    expect(graph).toContain('new ToolNode(tools');
     expect(graph).not.toMatch(/ChatGoogleGenerativeAI|responderModel|responderNode/);
     expect(graph.match(/initChatModel\(/g)).toHaveLength(1);
   });

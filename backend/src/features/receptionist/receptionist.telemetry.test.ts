@@ -12,30 +12,52 @@ describe('receptionist telemetry mapping', () => {
       extractSafeCatalogMetadata(
         'resolve_service',
         JSON.stringify({
-          matchStatus: 'priced',
-          tracking: { serviceId: 'service-1', priceVersionId: 'price-1' },
-          internalNote: 'do not record',
+          ok: true,
+          status: 'matched',
+          data: {
+            matchStatus: 'matched',
+            service: { serviceId: 'service-1', title: 'Consultation', price: 200 },
+            promotions: [{ promotionId: 'promotion-1', title: 'Offer' }],
+            clinicalRules: [{ ruleType: 'preparation', ruleText: 'Approved rule' }],
+            internalNote: 'do not record',
+          },
         })
       )
     ).toEqual(
       expect.objectContaining({
         source_authority: 'resolve_service',
         service_id: 'service-1',
-        price_version_id: 'price-1',
+        promotion_ids: ['promotion-1'],
+        clinical_rule_types: ['preparation'],
+        match_status: 'matched',
       })
     );
-  });
-
-  it('keeps all globally resolved offer ids for offer-only audit tracing', () => {
     expect(
       extractSafeCatalogMetadata(
         'resolve_service',
         JSON.stringify({
-          matchStatus: 'offers',
-          tracking: { offerIds: ['offer-1', 'offer-2'] },
+          ok: true,
+          status: 'matched',
+          data: { matchStatus: 'matched', internalNote: 'secret' },
         })
       )
-    ).toEqual(expect.objectContaining({ offer_ids: ['offer-1', 'offer-2'] }));
+    ).not.toHaveProperty('internalNote');
+  });
+
+  it('keeps all resolved promotion ids for promotion audit tracing', () => {
+    expect(
+      extractSafeCatalogMetadata(
+        'resolve_service',
+        JSON.stringify({
+          ok: true,
+          status: 'matched',
+          data: {
+            matchStatus: 'matched',
+            promotions: [{ promotionId: 'promotion-1' }, { promotionId: 'promotion-2' }],
+          },
+        })
+      )
+    ).toEqual(expect.objectContaining({ promotion_ids: ['promotion-1', 'promotion-2'] }));
   });
 
   it('normalizes provider metadata and usage variants', () => {
@@ -44,17 +66,43 @@ describe('receptionist telemetry mapping', () => {
     );
     expect(getUsage({ usage_metadata: { inputTokens: 12, output_tokens: 4 } })).toEqual({
       inputTokens: 12,
+      cachedInputTokens: 0,
       outputTokens: 4,
     });
+    expect(
+      getUsage({
+        usage_metadata: {
+          input_tokens: 100,
+          output_tokens: 10,
+          input_token_details: { cache_read: 80 },
+        },
+      })
+    ).toEqual({ inputTokens: 100, cachedInputTokens: 80, outputTokens: 10 });
   });
 
   it('extracts appointment identifiers only from successful mutation tools', () => {
     const id = '1f2fbb6e-b74a-48bf-9f4e-5b9f0870809d';
     expect(
-      extractAppointmentId('book_appointment', JSON.stringify({ appointmentId: id }), false)
+      extractAppointmentId(
+        'book_appointment',
+        JSON.stringify({
+          ok: true,
+          status: 'booked',
+          data: { appointmentId: id },
+        }),
+        false
+      )
     ).toBe(id);
     expect(
-      extractAppointmentId('book_appointment', JSON.stringify({ appointmentId: id }), true)
+      extractAppointmentId(
+        'book_appointment',
+        JSON.stringify({
+          ok: true,
+          status: 'booked',
+          data: { appointmentId: id },
+        }),
+        true
+      )
     ).toBeUndefined();
   });
 });

@@ -16,7 +16,7 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
     const threadId = phone || "default-local-session";
 
     console.log(`[Session ${threadId}] Processing incoming message...`);
-    
+
     // Clear conversation state if 24 hours have passed, and fetch patient name
     const { cleared, patientName } = await clearThreadHistoryIfExpired(threadId, 24);
 

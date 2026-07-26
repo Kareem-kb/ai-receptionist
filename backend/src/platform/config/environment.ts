@@ -57,9 +57,10 @@ const hasValidEncryptionKey = (value: string): boolean => {
 
 export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void => {
   const issues: string[] = [];
-  const requiredVariables = env.NODE_ENV === 'production'
-    ? [...baseRequiredVariables, ...productionRequiredVariables]
-    : baseRequiredVariables;
+  const requiredVariables =
+    env.NODE_ENV === 'production'
+      ? [...baseRequiredVariables, ...productionRequiredVariables]
+      : baseRequiredVariables;
 
   for (const name of requiredVariables) {
     if (!isConfigured(env[name])) issues.push(`${name} is required.`);
@@ -75,42 +76,61 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
     issues.push('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
   }
   const databaseUrl = env.DATABASE_URL ?? env.SUPABASE_DATABASE_KEY;
-  if (isConfigured(databaseUrl)
-    && !/^postgres(?:ql)?:\/\//i.test(databaseUrl)) {
+  if (isConfigured(databaseUrl) && !/^postgres(?:ql)?:\/\//i.test(databaseUrl)) {
     issues.push('DATABASE_URL must be a PostgreSQL connection string.');
   }
   if (isConfigured(env.BASE_URL) && !isValidUrl(env.BASE_URL)) {
     issues.push('BASE_URL must be a valid HTTP or HTTPS URL.');
   }
   if (isConfigured(env.WEBSITE_CHAT_ALLOWED_ORIGINS)) {
-    const origins = env.WEBSITE_CHAT_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean);
+    const origins = env.WEBSITE_CHAT_ALLOWED_ORIGINS.split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
     if (!origins.length || origins.some((origin) => !isValidUrl(origin))) {
-      issues.push('WEBSITE_CHAT_ALLOWED_ORIGINS must contain valid comma-separated HTTP or HTTPS URLs.');
+      issues.push(
+        'WEBSITE_CHAT_ALLOWED_ORIGINS must contain valid comma-separated HTTP or HTTPS URLs.'
+      );
     }
   }
-  if (isConfigured(env.IDENTITY_ENCRYPTION_KEY) && !hasValidEncryptionKey(env.IDENTITY_ENCRYPTION_KEY)) {
-    issues.push('IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value or 64 hexadecimal characters.');
+  if (
+    isConfigured(env.IDENTITY_ENCRYPTION_KEY) &&
+    !hasValidEncryptionKey(env.IDENTITY_ENCRYPTION_KEY)
+  ) {
+    issues.push(
+      'IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value or 64 hexadecimal characters.'
+    );
   }
   for (const name of strongSecretVariables) {
     if (isConfigured(env[name]) && env[name].length < 32) {
       issues.push(`${name} must contain at least 32 characters.`);
     }
   }
-  if (isConfigured(env.DB_POOL_MAX)
-    && (!/^\d+$/.test(env.DB_POOL_MAX) || Number(env.DB_POOL_MAX) < 1)) {
+  if (
+    isConfigured(env.DB_POOL_MAX) &&
+    (!/^\d+$/.test(env.DB_POOL_MAX) || Number(env.DB_POOL_MAX) < 1)
+  ) {
     issues.push('DB_POOL_MAX must be a positive integer.');
   }
-  if (isConfigured(env.RECEPTIONIST_V2_ENABLED)
-    && !['true', 'false'].includes(env.RECEPTIONIST_V2_ENABLED)) {
-    issues.push('RECEPTIONIST_V2_ENABLED must be true or false.');
+  if (
+    isConfigured(env.BILLING_MARKUP_PERCENT) &&
+    (!/^\d+(?:\.\d+)?$/u.test(env.BILLING_MARKUP_PERCENT) ||
+      Number(env.BILLING_MARKUP_PERCENT) > 1000)
+  ) {
+    issues.push('BILLING_MARKUP_PERCENT must be a number between 0 and 1000.');
   }
-  if (isConfigured(env.WHATSAPP_AUTH_ENABLED)
-    && !['true', 'false'].includes(env.WHATSAPP_AUTH_ENABLED)) {
+  if (
+    isConfigured(env.WHATSAPP_AUTH_ENABLED) &&
+    !['true', 'false'].includes(env.WHATSAPP_AUTH_ENABLED)
+  ) {
     issues.push('WHATSAPP_AUTH_ENABLED must be true or false.');
   }
   if (env.WHATSAPP_AUTH_ENABLED === 'true') {
-    for (const name of ['WHATSAPP_AUTH_TEMPLATE_NAME', 'WHATSAPP_AUTH_TEMPLATE_LANGUAGE'] as const) {
-      if (!isConfigured(env[name])) issues.push(`${name} is required when WHATSAPP_AUTH_ENABLED is true.`);
+    for (const name of [
+      'WHATSAPP_AUTH_TEMPLATE_NAME',
+      'WHATSAPP_AUTH_TEMPLATE_LANGUAGE',
+    ] as const) {
+      if (!isConfigured(env[name]))
+        issues.push(`${name} is required when WHATSAPP_AUTH_ENABLED is true.`);
     }
   }
 

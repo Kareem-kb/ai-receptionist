@@ -6,17 +6,31 @@ export const AGENT_VERSION = 'langgraph-single-model-v4';
 
 export interface ModelUsageTotals {
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
   calls: number;
   estimatedCostMicrousd: number;
 }
 
-const PRICING: Record<string, { input: number; output: number }> = {
-  'gpt-5.4-mini': { input: 0.75, output: 4.50 },
+export interface AiRunToolEvent {
+  event: 'started' | 'completed';
+  providerToolCallId?: string;
+  ordinal?: number;
+  toolName?: string;
+  failed?: boolean;
+  outcomeCode?: string;
+  bookingId?: string;
+  metadata?: Record<string, unknown>;
+  at: string;
+}
+
+const PRICING: Record<string, { input: number; cachedInput: number; output: number }> = {
+  'gpt-5.4-mini': { input: 0.75, cachedInput: 0.075, output: 4.5 },
 };
 
 export const emptyModelUsage = (): ModelUsageTotals => ({
   inputTokens: 0,
+  cachedInputTokens: 0,
   outputTokens: 0,
   calls: 0,
   estimatedCostMicrousd: 0,
@@ -24,15 +38,14 @@ export const emptyModelUsage = (): ModelUsageTotals => ({
 
 export const getOrCreateConversation = async (
   customerId: string,
-  _channel: Channel,
+  _channel: Channel
 ): Promise<string> => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(
-      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-      [`conversation:${customerId}`],
-    );
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `conversation:${customerId}`,
+    ]);
     const active = await client.query<{ id: string }>(
       `SELECT id
        FROM engagement.conversations
@@ -42,12 +55,12 @@ export const getOrCreateConversation = async (
        ORDER BY last_activity_at DESC
        LIMIT 1
        FOR UPDATE`,
-      [customerId],
+      [customerId]
     );
     if (active.rowCount) {
       await client.query(
         `UPDATE engagement.conversations SET last_activity_at = now() WHERE id = $1`,
-        [active.rows[0].id],
+        [active.rows[0].id]
       );
       await client.query('COMMIT');
       return active.rows[0].id;
@@ -57,13 +70,13 @@ export const getOrCreateConversation = async (
       `UPDATE engagement.conversations
        SET status = 'expired', closed_at = COALESCE(closed_at, now())
        WHERE customer_id = $1 AND status = 'open'`,
-      [customerId],
+      [customerId]
     );
     const created = await client.query<{ id: string }>(
       `INSERT INTO engagement.conversations (customer_id)
        VALUES ($1)
        RETURNING id`,
-      [customerId],
+      [customerId]
     );
     await client.query('COMMIT');
     return created.rows[0].id;
@@ -75,14 +88,15 @@ export const getOrCreateConversation = async (
   }
 };
 
-export const recordInboundMessage = async (params: {
+export const recordInboundMessages = async (params: {
   conversationId: string;
   channelIdentityId: string;
   channel: Channel;
-  providerMessageId: string;
+  providerMessageIds: string[];
   receivedAt: Date;
-}): Promise<boolean> => {
-  const created = await pool.query<{ id: string }>(
+}): Promise<string[]> => {
+  if (!params.providerMessageIds.length) return [];
+  const created = await pool.query<{ provider_message_id: string }>(
     `INSERT INTO engagement.messages (
        conversation_id,
        direction,
@@ -91,20 +105,28 @@ export const recordInboundMessage = async (params: {
        status,
        provider_payload,
        created_at
-     ) VALUES ($1, 'inbound', 'customer_message', $2, 'received', $3::jsonb, $4)
+     )
+     SELECT $1,
+            'inbound',
+            'customer_message',
+            provider_message_id,
+            'received',
+            $2::jsonb,
+            $3
+     FROM unnest($4::text[]) AS input(provider_message_id)
      ON CONFLICT (provider_message_id) DO NOTHING
-     RETURNING id`,
+     RETURNING provider_message_id`,
     [
       params.conversationId,
-      params.providerMessageId,
       JSON.stringify({
         channel: params.channel,
         customerId: params.channelIdentityId,
       }),
       params.receivedAt,
-    ],
+      params.providerMessageIds,
+    ]
   );
-  return Boolean(created.rowCount);
+  return created.rows.map((row) => row.provider_message_id);
 };
 
 export const createAiRun = async (params: {
@@ -127,7 +149,7 @@ export const createAiRun = async (params: {
         promptVersion: PROMPT_VERSION,
         agentVersion: AGENT_VERSION,
       }),
-    ],
+    ]
   );
   return created.rows[0].id;
 };
@@ -135,7 +157,7 @@ export const createAiRun = async (params: {
 export const markInboundMessagesProcessed = async (
   _channel: Channel,
   providerMessageIds: string[],
-  status: 'processed' | 'failed',
+  status: 'processed' | 'failed'
 ) => {
   if (!providerMessageIds.length) return;
   await pool.query(
@@ -144,86 +166,33 @@ export const markInboundMessagesProcessed = async (
          failure_code = CASE WHEN $2 = 'failed' THEN 'channel_processing_failed' ELSE NULL END,
          updated_at = now()
      WHERE provider_message_id = ANY($1::text[])`,
-    [providerMessageIds, status],
+    [providerMessageIds, status]
   );
 };
 
-export const recordToolStarted = async (params: {
-  aiRunId: string;
-  providerToolCallId?: string;
-  ordinal: number;
-  toolName: string;
-}): Promise<void> => {
-  await pool.query(
-    `UPDATE automation.ai_runs
-     SET tool_calls = COALESCE(tool_calls, '[]'::jsonb) || $2::jsonb
-     WHERE id = $1`,
-    [
-      params.aiRunId,
-      JSON.stringify([{
-        event: 'started',
-        providerToolCallId: params.providerToolCallId,
-        ordinal: params.ordinal,
-        toolName: params.toolName,
-        at: new Date().toISOString(),
-      }]),
-    ],
-  );
-};
-
-export const recordToolCompleted = async (params: {
-  aiRunId: string;
-  providerToolCallId?: string;
-  toolName?: string;
-  failed: boolean;
-  outcomeCode: string;
-  appointmentId?: string;
-  safeMetadata?: Record<string, unknown>;
-}): Promise<void> => {
-  await pool.query(
-    `UPDATE automation.ai_runs
-     SET tool_calls = COALESCE(tool_calls, '[]'::jsonb) || $2::jsonb
-     WHERE id = $1`,
-    [
-      params.aiRunId,
-      JSON.stringify([{
-        event: 'completed',
-        providerToolCallId: params.providerToolCallId,
-        toolName: params.toolName,
-        failed: params.failed,
-        outcomeCode: params.outcomeCode,
-        bookingId: params.appointmentId,
-        metadata: params.safeMetadata ?? {},
-        at: new Date().toISOString(),
-      }]),
-    ],
-  );
-};
-
-export const recordModelUsage = async (params: {
-  aiRunId: string;
+export const estimateModelUsageCost = (params: {
   model: string;
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
-}): Promise<number> => {
+}): number => {
   const exact = PRICING[params.model];
   const fallbackKey = Object.keys(PRICING).find((key) => params.model.startsWith(key));
   const pricing = exact ?? (fallbackKey ? PRICING[fallbackKey] : undefined);
-  const cost = pricing
-    ? Math.max(0, Math.round(
-      params.inputTokens * pricing.input + params.outputTokens * pricing.output,
-    ))
-    : 0;
-
-  await pool.query(
-    `UPDATE automation.ai_runs
-     SET model_name = COALESCE(model_name, $2),
-         input_tokens = COALESCE(input_tokens, 0) + $3,
-         output_tokens = COALESCE(output_tokens, 0) + $4
-     WHERE id = $1`,
-    [params.aiRunId, params.model, params.inputTokens, params.outputTokens],
+  if (!pricing) return 0;
+  const cachedInputTokens = Math.min(
+    Math.max(0, params.cachedInputTokens),
+    Math.max(0, params.inputTokens)
   );
-  return cost;
+  const uncachedInputTokens = Math.max(0, params.inputTokens - cachedInputTokens);
+  return Math.max(
+    0,
+    Math.round(
+      uncachedInputTokens * pricing.input +
+        cachedInputTokens * pricing.cachedInput +
+        Math.max(0, params.outputTokens) * pricing.output
+    )
+  );
 };
 
 export const recordExternalUsageCost = async (params: {
@@ -247,15 +216,17 @@ export const recordExternalUsageCost = async (params: {
      WHERE id = $1`,
     [
       params.aiRunId,
-      JSON.stringify([{
-        provider: params.provider,
-        service: params.service,
-        pricingVersion: params.pricingVersion,
-        quantity: params.quantity,
-        unit: params.unit,
-        actualCostMicrousd: Math.max(0, Math.round(params.actualCostMicrousd)),
-      }]),
-    ],
+      JSON.stringify([
+        {
+          provider: params.provider,
+          service: params.service,
+          pricingVersion: params.pricingVersion,
+          quantity: params.quantity,
+          unit: params.unit,
+          actualCostMicrousd: Math.max(0, Math.round(params.actualCostMicrousd)),
+        },
+      ]),
+    ]
   );
 };
 
@@ -295,7 +266,7 @@ export const recordOutboundMessage = async (params: {
         customerId: params.channelIdentityId,
       }),
       params.failureCode ?? null,
-    ],
+    ]
   );
   return created.rows[0].id;
 };
@@ -317,7 +288,7 @@ export const updateMessageDelivery = async (params: {
          read_at = CASE WHEN $2 = 'read' THEN COALESCE(read_at, now()) ELSE read_at END,
          updated_at = now()
      WHERE provider_message_id = $1`,
-    [params.providerMessageId, params.status, params.failureCode ?? null],
+    [params.providerMessageId, params.status, params.failureCode ?? null]
   );
 };
 
@@ -329,6 +300,8 @@ export const completeAiRun = async (params: {
   resolution: string;
   language: 'en' | 'ar' | 'unknown';
   usage: ModelUsageTotals;
+  modelName?: string;
+  toolEvents?: AiRunToolEvent[];
   errorCode?: string;
   catalogMetadata?: Record<string, unknown>;
 }) => {
@@ -336,6 +309,10 @@ export const completeAiRun = async (params: {
     `UPDATE automation.ai_runs
      SET status = $2,
          output_payload = COALESCE(output_payload, '{}'::jsonb) || $3::jsonb,
+         model_name = COALESCE(model_name, $4),
+         input_tokens = $5,
+         output_tokens = $6,
+         tool_calls = $7::jsonb,
          completed_at = now()
      WHERE id = $1`,
     [
@@ -351,7 +328,11 @@ export const completeAiRun = async (params: {
         promptVersion: PROMPT_VERSION,
         agentVersion: AGENT_VERSION,
       }),
-    ],
+      params.modelName ?? null,
+      params.usage.inputTokens,
+      params.usage.outputTokens,
+      JSON.stringify(params.toolEvents ?? []),
+    ]
   );
   await pool.query(
     `UPDATE engagement.conversations
@@ -359,10 +340,10 @@ export const completeAiRun = async (params: {
          customer_language = COALESCE(customer_language, $3),
          resolution_status = $4,
          last_activity_at = now(),
-         status = CASE WHEN $4 = 'unresolved' THEN status ELSE 'resolved' END,
-         closed_at = CASE WHEN $4 = 'unresolved' THEN closed_at ELSE COALESCE(closed_at, now()) END
+         status = 'open',
+         closed_at = NULL
      WHERE id = $1`,
-    [params.conversationId, params.intent, params.language, params.resolution],
+    [params.conversationId, params.intent, params.language, params.resolution]
   );
 };
 
@@ -372,12 +353,13 @@ export const inferIntentFromTools = (toolNames: string[]): string => {
   if (toolNames.includes('cancel_appointment')) return 'cancellation';
   if (toolNames.includes('check_availability')) return 'availability';
   if (toolNames.includes('resolve_service')) return 'service';
-  if (toolNames.includes('get_service_sales_options')) return 'pricing';
-  if (toolNames.includes('get_care_guidance')) return 'care_guidance';
   if (toolNames.includes('find_qualified_doctors')) return 'doctor_routing';
-  if (toolNames.includes('get_doctor_routing_options')) return 'doctor_routing';
   if (toolNames.includes('get_patient_bookings')) return 'booking_management';
-  if (toolNames.includes('start_phone_verification') || toolNames.includes('confirm_phone_verification')) return 'identity_verification';
+  if (
+    toolNames.includes('start_phone_verification') ||
+    toolNames.includes('confirm_phone_verification')
+  )
+    return 'identity_verification';
   if (toolNames.includes('search_clinic_knowledge_base')) return 'information';
   return 'other';
 };

@@ -1,6 +1,5 @@
 import { pool } from '@/platform/database/pool.js';
-import { canonicalDoctorRank } from './doctor-ranks.js';
-import type { AgeGroup, Language, PaymentType } from './catalog-runtime.js';
+import type { Language } from './catalog-runtime.js';
 
 interface DiscoveryRow {
   service_id: string;
@@ -21,20 +20,26 @@ interface ServiceDetailRow {
   duration_minutes: number;
   buffer_before_minutes: number;
   buffer_after_minutes: number;
-}
-
-export interface PriceCandidate {
-  id: string;
-  amount_min?: number | null;
-  amount_max?: number | null;
-  currency?: string;
-  [key: string]: unknown;
-}
-
-export interface OfferRecord {
-  id: string;
-  eligibility?: Record<string, unknown>;
-  [key: string]: unknown;
+  promotions: Array<{
+    promotionId: string;
+    title: string;
+    description: string | null;
+    discountType: 'percentage' | 'fixed';
+    discountValue: number | string;
+    startsAt: string | null;
+    endsAt: string | null;
+  }>;
+  package_components: Array<{
+    serviceId: string;
+    title: string;
+    quantity: number | string;
+  }>;
+  clinical_rules: Array<{
+    ruleId: string;
+    ruleType: 'preparation' | 'eligibility' | 'restriction' | 'aftercare' | 'warning';
+    ruleText: string | null;
+    ruleData: Record<string, unknown>;
+  }>;
 }
 
 export interface ServiceResolutionQuery {
@@ -42,24 +47,9 @@ export interface ServiceResolutionQuery {
   language: Language;
   serviceId?: string;
   department?: string;
-  doctorName?: string;
-  doctorRank?: string;
-  ageGroup?: AgeGroup;
-  ageYears?: number;
-  paymentType?: PaymentType;
   includePricing?: boolean;
   includeOffers?: boolean;
 }
-
-export type ServiceSalesQuery = Omit<
-  ServiceResolutionQuery,
-  'includePricing' | 'includeOffers'
->;
-
-export const inferConsultationRank = (
-  query: string,
-  explicitRank?: string,
-): string | undefined => canonicalDoctorRank(explicitRank ?? query);
 
 export const inferDepartmentFromText = (query: string): string | undefined => {
   const normalized = query.toLocaleLowerCase();
@@ -78,7 +68,7 @@ export const inferDepartmentFromText = (query: string): string | undefined => {
 export const inferCategoryFromText = inferDepartmentFromText;
 
 export const resolveCatalogDepartmentFromText = async (
-  query: string,
+  query: string
 ): Promise<string | undefined> => {
   const result = await pool.query<{ name: string; relevance: number }>(
     `SELECT name,
@@ -93,7 +83,7 @@ export const resolveCatalogDepartmentFromText = async (
          OR lower($1) LIKE '%' || lower(name) || '%'
       ORDER BY relevance, name
       LIMIT 2`,
-    [query.trim()],
+    [query.trim()]
   );
   if (result.rows.length !== 1) return undefined;
   return result.rows[0].name;
@@ -110,7 +100,7 @@ export const listCatalogServices = async (_input: { language: Language }) => {
             (array_agg(title ORDER BY title))[1:3] AS examples
        FROM catalog.service_discovery_v
       GROUP BY category_name
-      ORDER BY category_name`,
+      ORDER BY category_name`
   );
   return {
     ok: true,
@@ -126,6 +116,7 @@ export const listCatalogServices = async (_input: { language: Language }) => {
 const findServices = async (
   query: string,
   serviceId?: string,
+  department?: string
 ): Promise<DiscoveryRow[]> => {
   const result = await pool.query<DiscoveryRow>(
     `SELECT service_id, title, category_name, keywords,
@@ -145,61 +136,91 @@ const findServices = async (
               ELSE 5
             END AS relevance
        FROM catalog.service_discovery_v
-      WHERE ($2::uuid IS NOT NULL AND service_id = $2::uuid)
-         OR lower(title) = lower($1)
-         OR lower(title) LIKE '%' || lower($1) || '%'
-         OR lower($1) LIKE '%' || lower(title) || '%'
-         OR EXISTS (
-              SELECT 1 FROM unnest(keywords) keyword
-              WHERE lower(keyword) = lower($1)
-                 OR lower(keyword) LIKE '%' || lower($1) || '%'
-                 OR lower($1) LIKE '%' || lower(keyword) || '%'
+      WHERE (
+              ($2::uuid IS NOT NULL AND service_id = $2::uuid)
+              OR lower(title) = lower($1)
+              OR lower(title) LIKE '%' || lower($1) || '%'
+              OR lower($1) LIKE '%' || lower(title) || '%'
+              OR EXISTS (
+                   SELECT 1 FROM unnest(keywords) keyword
+                   WHERE lower(keyword) = lower($1)
+                      OR lower(keyword) LIKE '%' || lower($1) || '%'
+                      OR lower($1) LIKE '%' || lower(keyword) || '%'
+                 )
             )
+        AND ($3::text IS NULL OR lower(category_name) = lower($3))
       ORDER BY relevance, title, service_id
       LIMIT 8`,
-    [query.trim(), serviceId ?? null],
+    [query.trim(), serviceId ?? null, department ?? null]
   );
   return result.rows;
 };
 
 const loadDetails = async (serviceId: string): Promise<ServiceDetailRow | undefined> => {
   const result = await pool.query<ServiceDetailRow>(
-    `SELECT * FROM catalog.approved_service_details(ARRAY[$1::uuid])`,
-    [serviceId],
+    `SELECT
+       details.service_id,
+       details.title,
+       details.description,
+       details.category_name,
+       details.keywords,
+       details.price,
+       details.currency,
+       details.duration_minutes,
+       details.buffer_before_minutes,
+       details.buffer_after_minutes,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'promotionId', promotion.promotion_id,
+             'title', promotion.title,
+             'description', promotion.description,
+             'discountType', promotion.discount_type,
+             'discountValue', promotion.discount_value,
+             'startsAt', promotion.starts_at,
+             'endsAt', promotion.ends_at
+           )
+           ORDER BY promotion.discount_value DESC, promotion.promotion_id
+         )
+         FROM catalog.approved_promotions_v AS promotion
+         WHERE promotion.service_id = details.service_id
+       ), '[]'::jsonb) AS promotions,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'serviceId', component.component_service_id,
+             'title', component_service.title,
+             'quantity', component.quantity
+           )
+           ORDER BY component_service.title, component_service.id
+         )
+         FROM catalog.service_components AS component
+         JOIN catalog.services AS component_service
+           ON component_service.id = component.component_service_id
+         WHERE component.package_service_id = details.service_id
+           AND component_service.publication_status = 'approved'
+       ), '[]'::jsonb) AS package_components,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'ruleId', rule.rule_id,
+             'ruleType', rule.rule_type,
+             'ruleText', rule.rule_text,
+             'ruleData', rule.rule_data
+           )
+           ORDER BY rule.rule_type, rule.rule_id
+         )
+         FROM clinical.approved_service_rules_v AS rule
+         WHERE rule.service_id = details.service_id
+       ), '[]'::jsonb) AS clinical_rules
+     FROM catalog.approved_service_details(ARRAY[$1::uuid]) AS details`,
+    [serviceId]
   );
   return result.rows[0];
 };
 
-const loadPromotions = async (serviceId: string) => {
-  const result = await pool.query(
-    `SELECT promotion_id, title, description, discount_type, discount_value,
-            starts_at, ends_at
-       FROM catalog.approved_promotions_v
-      WHERE service_id = $1
-      ORDER BY discount_value DESC, promotion_id`,
-    [serviceId],
-  );
-  return result.rows;
-};
-
-const loadComponents = async (serviceId: string) => {
-  const result = await pool.query(
-    `SELECT component.component_service_id AS service_id,
-            service.title,
-            component.quantity
-       FROM catalog.service_components AS component
-       JOIN catalog.services AS service
-         ON service.id = component.component_service_id
-      WHERE component.package_service_id = $1
-        AND service.publication_status = 'approved'
-      ORDER BY service.title, service.id`,
-    [serviceId],
-  );
-  return result.rows;
-};
-
 export const resolveService = async (input: ServiceResolutionQuery) => {
-  const matches = await findServices(input.query, input.serviceId);
+  const matches = await findServices(input.query, input.serviceId, input.department);
   if (!matches.length) {
     return { ok: true, matchStatus: 'not_found', candidates: [] };
   }
@@ -220,10 +241,6 @@ export const resolveService = async (input: ServiceResolutionQuery) => {
 
   const details = await loadDetails(best.service_id);
   if (!details) return { ok: true, matchStatus: 'not_found', candidates: [] };
-  const [promotions, components] = await Promise.all([
-    input.includeOffers ? loadPromotions(best.service_id) : Promise.resolve([]),
-    loadComponents(best.service_id),
-  ]);
   return {
     ok: true,
     matchStatus: 'matched',
@@ -236,31 +253,18 @@ export const resolveService = async (input: ServiceResolutionQuery) => {
       durationMinutes: details.duration_minutes,
       bufferBeforeMinutes: details.buffer_before_minutes,
       bufferAfterMinutes: details.buffer_after_minutes,
-      ...(input.includePricing
-        ? { price: Number(details.price), currency: details.currency }
-        : {}),
+      ...(input.includePricing ? { price: Number(details.price), currency: details.currency } : {}),
     },
-    packageComponents: components,
-    promotions,
+    packageComponents: details.package_components.map((component) => ({
+      ...component,
+      quantity: Number(component.quantity),
+    })),
+    promotions: input.includeOffers
+      ? details.promotions.map((promotion) => ({
+          ...promotion,
+          discountValue: Number(promotion.discountValue),
+        }))
+      : [],
+    clinicalRules: details.clinical_rules,
   };
 };
-
-export const getServiceSalesOptions = async (input: ServiceSalesQuery) =>
-  resolveService({ ...input, includePricing: true, includeOffers: true });
-
-export const selectPriceCandidates = (
-  candidates: PriceCandidate[],
-  _context: Record<string, unknown>,
-) => ({ selected: candidates[0] });
-
-export const evaluateOfferEligibility = (
-  _offer: OfferRecord,
-  _paymentType: PaymentType,
-  _price?: PriceCandidate,
-) => ({ status: 'eligible' as const, missingFields: [] as [] });
-
-export const offerIsEligible = (
-  offer: OfferRecord,
-  paymentType: PaymentType,
-  price?: PriceCandidate,
-): boolean => evaluateOfferEligibility(offer, paymentType, price).status === 'eligible';

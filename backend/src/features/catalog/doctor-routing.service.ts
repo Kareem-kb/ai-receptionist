@@ -1,5 +1,5 @@
 import { pool } from '@/platform/database/pool.js';
-import type { AgeGroup, Language } from './catalog-runtime.js';
+import type { Language } from './catalog-runtime.js';
 import {
   inferDepartmentFromText,
   resolveCatalogDepartmentFromText,
@@ -12,43 +12,56 @@ export const normalizeDoctorName = (value: string): string =>
     .toLocaleLowerCase();
 
 export interface DoctorResolutionQuery {
-  mode?: 'match_need' | 'by_name' | 'by_department' | 'by_language';
+  mode?: 'match_need' | 'by_name' | 'by_department' | 'by_language' | 'by_rank';
   patientNeed?: string;
   symptoms?: string;
   doctorName?: string;
+  doctorRank?: string;
   spokenLanguage?: string;
   language: Language;
   department?: string;
-  ageGroup?: AgeGroup;
-  ageYears?: number;
   serviceIds?: string[];
 }
 
 interface PersonRow {
   id: string;
   display_name: string;
+  display_name_ar: string | null;
   description: string | null;
   spoken_languages: string[];
-  professional_data: Record<string, unknown>;
+  department: string | null;
+  specialty: string | null;
+  doctor_rank: string | null;
+  expertise_en: string[] | null;
+  expertise_ar: string[] | null;
   service_ids: string[];
 }
+
+const stringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 export const getDoctorRoutingOptions = async (input: DoctorResolutionQuery) => {
   const need = input.patientNeed ?? input.symptoms ?? input.department ?? '';
   const category = input.department
-    ? (
-      inferDepartmentFromText(input.department)
-      ?? await resolveCatalogDepartmentFromText(input.department)
-      ?? input.department
-    )
-    : (inferDepartmentFromText(need) ?? await resolveCatalogDepartmentFromText(need));
+    ? (inferDepartmentFromText(input.department) ??
+      (await resolveCatalogDepartmentFromText(input.department)) ??
+      input.department)
+    : (inferDepartmentFromText(need) ?? (await resolveCatalogDepartmentFromText(need)));
   const normalizedName = input.doctorName ? normalizeDoctorName(input.doctorName) : null;
   const result = await pool.query<PersonRow>(
     `SELECT person.id,
             person.display_name,
+            person.professional_data->>'display_name_ar' AS display_name_ar,
             person.description,
             person.spoken_languages,
-            person.professional_data,
+            COALESCE(
+              person.professional_data->>'department',
+              person.professional_data->>'specialty'
+            ) AS department,
+            person.professional_data->>'specialty' AS specialty,
+            person.professional_data->>'rank' AS doctor_rank,
+            person.professional_data->'expertise_en' AS expertise_en,
+            person.professional_data->'expertise_ar' AS expertise_ar,
             COALESCE(
               array_agg(qualification.service_id ORDER BY qualification.service_id)
                 FILTER (WHERE qualification.service_id IS NOT NULL),
@@ -66,10 +79,12 @@ export const getDoctorRoutingOptions = async (input: DoctorResolutionQuery) => {
         AND (
           $1::text IS NULL
           OR lower(person.display_name) LIKE '%' || $1 || '%'
+          OR lower(person.professional_data->>'display_name_ar') LIKE '%' || $1 || '%'
         )
         AND (
           $2::text IS NULL
           OR lower(category.name) = lower($2)
+          OR lower(person.professional_data->>'department') = lower($2)
           OR lower(person.professional_data->>'specialty') = lower($2)
         )
         AND (
@@ -92,6 +107,10 @@ export const getDoctorRoutingOptions = async (input: DoctorResolutionQuery) => {
             )
           )
         )
+        AND (
+          $5::text IS NULL
+          OR lower(person.professional_data->>'rank') = lower($5)
+        )
       GROUP BY person.id
       ORDER BY person.display_name, person.id
       LIMIT 20`,
@@ -100,17 +119,27 @@ export const getDoctorRoutingOptions = async (input: DoctorResolutionQuery) => {
       category ?? null,
       input.spokenLanguage ?? null,
       input.serviceIds ?? [],
-    ],
+      input.doctorRank ?? null,
+    ]
   );
   return {
     ok: true,
     matchStatus: result.rows.length ? 'matched' : 'not_found',
     doctors: result.rows.map((person) => ({
       doctorId: person.id,
-      name: person.display_name,
+      name:
+        input.language === 'ar' && person.display_name_ar
+          ? person.display_name_ar
+          : person.display_name,
       description: person.description,
       spokenLanguages: person.spoken_languages,
-      professionalData: person.professional_data,
+      department: person.department,
+      specialty: person.specialty,
+      rank: person.doctor_rank,
+      expertise:
+        input.language === 'ar'
+          ? stringArray(person.expertise_ar)
+          : stringArray(person.expertise_en),
       serviceIds: person.service_ids,
     })),
   };

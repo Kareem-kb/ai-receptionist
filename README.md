@@ -5,16 +5,20 @@ An AI-powered clinic coordinator that serves WhatsApp and Instagram Direct Messa
 This project serves as a digital front desk, bypassing rigid forms and long phone queues to deliver instant, automated scheduling via the official Meta WhatsApp Cloud API.
 
 ## ✨ Features
+
 - **Conversational Booking:** Patients interact via natural language to find doctors and book slots.
 - **RAG-Powered Q&A:** Retrieves explanatory clinic policies and location information from PostgreSQL/pgvector. Structured Supabase catalog tables—not RAG—are authoritative for prices and offers.
-- **Structured Sales & Care:** Quotes approved outpatient prices exactly, separates inclusions and add-ons, applies eligible offers, routes symptoms to structured doctor expertise, and gates medical comfort guidance behind clinician approval.
+- **Structured Sales & Care:** Quotes approved fixed outpatient prices exactly, renders active percentage or fixed-value promotions and package components, routes symptoms to whitelisted doctor expertise, and loads clinician-approved rules only after service resolution.
 - **Automated Availability:** Uses LangChain tool-calling to read/write real-time doctor availability in Supabase.
 - **Webhook Integration:** Securely receives and processes incoming messages via Meta's WhatsApp Cloud API.
 - **Multi-channel Identity:** Links Instagram and website users to a verified WhatsApp identity before protected appointment actions.
 - **Owner Insights:** Reports content-free AI activity, channel conversion, model usage, delivery health, and actual cost plus markup.
 - **Dockerized:** Fully containerized for easy deployment to private servers.
 
+Owner Insights labels provider spend as a usage-based estimate. GPT-5.4-mini is calculated at the standard rates of $0.75 per 1M uncached input tokens, $0.075 per 1M cached input tokens, and $4.50 per 1M output tokens. Configured external-message costs are included, then `BILLING_MARKUP_PERCENT` is applied; the default is 15.
+
 ## 🛠️ Technology Stack
+
 - **Language:** TypeScript
 - **Runtime:** Node.js (Express.js)
 - **AI Orchestration:** LangChain (`@langchain/core`, `@langchain/openai`)
@@ -74,11 +78,10 @@ PORT=3000
 BASE_URL=http://localhost:3000
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY
-SUPABASE_DATABASE_KEY=YOUR_FULL_POSTGRES_CONNECTION_STRING
+DATABASE_URL=YOUR_FULL_POSTGRES_CONNECTION_STRING
 OPENAI_API_KEY=YOUR_OPENAI_API_KEY
 WEBSITE_CHAT_ALLOWED_ORIGINS=http://localhost:5173
-RECEPTIONIST_V2_ENABLED=false
-CATALOG_IMPORTED_BY=local-setup
+BILLING_MARKUP_PERCENT=15
 ```
 
 Generate separate secrets locally. Do not reuse one output for multiple settings:
@@ -227,7 +230,7 @@ The TSV files will no longer be needed after all of the following are complete:
 
 At that point, remove the TSV/XLSX bundle, its loader and importer, the `catalog:validate` and `catalog:import` scripts, and their dedicated tests. Until those replacements exist, deleting the files would break database reset, initial catalog import, and catalog validation tests.
 
-Keep `RECEPTIONIST_V2_ENABLED=false` until clinic administration approves prices and offers, a clinician approves any care-guidance cards, and bilingual evaluations pass. Only clinician-approved guidance may augment the conservative built-in emergency screen. After bootstrap, manage catalog records in the dashboard rather than maintaining the TSV snapshot.
+Only approved catalog records and clinician-approved service rules are available to the receptionist. After bootstrap, manage catalog records in the dashboard rather than maintaining the TSV snapshot. `DATABASE_URL` is the primary PostgreSQL connection setting; `SUPABASE_DATABASE_KEY` remains a temporary compatibility fallback for existing deployments.
 
 Authorized users can maintain the imported data at `/dashboard/catalog`. Admins manage services, immutable price versions, offers, package components, and doctor-routing profiles. Clinicians can review the same catalog and approve or retire care-guidance cards; an admin receives that clinical action only when `app_metadata.clinical_approver` is explicitly `true`. Every dashboard mutation is validated transactionally and recorded in append-only audit history.
 
@@ -281,19 +284,25 @@ See [docs/FRONTEND_PRODUCTION_REVIEW.md](docs/FRONTEND_PRODUCTION_REVIEW.md) for
 We follow the **Testing Pyramid** industry standard to ensure high-quality, maintainable code:
 
 ### 1. Unit & Integration Testing (Vitest)
+
 We use `vitest` for extremely fast, isolated testing of our code logic.
+
 - **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment. Run with `pnpm --filter @ai-mind/backend test`.
 - **Frontend:** Integrated through `frontend/vite.config.ts` with jsdom and Testing Library. Run with `pnpm --filter @ai-mind/frontend test`.
 
 ### 2. End-to-End (E2E) Testing (Playwright)
+
 We use Playwright to simulate real user behavior inside actual browser engines (Chromium, Firefox, WebKit).
+
 - **Location:** The `e2e/` folder contains our overarching tests.
 - **Authentication:** Browser-specific setup fixtures log into Supabase and store isolated sessions under `playwright-.auth/`, preventing a logout test in one browser from invalidating the other browser projects.
-- **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites. 
+- **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites.
 - **Execution:** Run `pnpm test:e2e` for headless execution, or `pnpm --filter @ai-mind/e2e test:ui` for the trace viewer.
 
 ### 3. Continuous Integration (CI)
+
 We use GitHub Actions to enforce code quality and stability on every pull request and push to the main branch.
+
 - **Core CI:** The `.github/workflows/ci.yml` pipeline runs the backend and frontend builds, lints the codebase (ignoring generated artifacts), and executes all Vitest unit suites.
 - **Playwright CI:** The `.github/workflows/playwright.yml` pipeline sets up the environment, installs browser binaries, and executes the full E2E dashboard suite against the local servers.
 
@@ -305,4 +314,5 @@ We use GitHub Actions to enforce code quality and stability on every pull reques
 - Dependencies flow `app → features → platform/shared`; platform and shared code must not import product features. Tests stay beside the code they verify, and code moves to shared only after it has at least two real consumers.
 
 ## 📖 Project Guidelines
+
 For strict architectural constraints, MVP goals, and the execution roadmap, see [docs/PROJECT_GUIDELINES.md](docs/PROJECT_GUIDELINES.md).

@@ -2,7 +2,6 @@ import { pool } from '@/platform/database/pool.js';
 import {
   addDaysToYmd,
   formatClinicTime,
-  getClinicDateParts,
   getClinicYmd,
   parseClinicExactTimeToMinutes,
   resolveClinicDateInput,
@@ -25,10 +24,20 @@ export interface CheckAvailabilityInput {
 interface AvailabilityRow {
   start_time: Date | string;
   end_time: Date | string;
+  slot_minute: number;
   doctor_id: string;
   doctor_name: string;
   department: string;
   doctor_rank: string | null;
+}
+
+interface AvailabilitySummaryRow {
+  doctor_id: string;
+  doctor_name: string;
+  department: string;
+  doctor_rank: string | null;
+  slot_count: number | string;
+  windows: Array<{ start: string; end: string }>;
 }
 
 interface ServiceSchedule {
@@ -46,7 +55,7 @@ const getServiceSchedule = async (serviceId: string): Promise<ServiceSchedule | 
     `SELECT duration_minutes, buffer_before_minutes, buffer_after_minutes
      FROM catalog.services
      WHERE id = $1 AND publication_status = 'approved'`,
-    [serviceId],
+    [serviceId]
   );
   if (!result.rowCount) return null;
   return {
@@ -56,16 +65,7 @@ const getServiceSchedule = async (serviceId: string): Promise<ServiceSchedule | 
   };
 };
 
-const minuteOfDay = (value: Date | string): number => {
-  const parts = getClinicDateParts(new Date(value));
-  return parts.hour * 60 + parts.minute;
-};
-
-const publicSlot = (
-  row: AvailabilityRow,
-  service: ServiceSchedule,
-  serviceId: string,
-) => ({
+const publicSlot = (row: AvailabilityRow, service: ServiceSchedule, serviceId: string) => ({
   doctorId: row.doctor_id,
   doctorName: row.doctor_name,
   doctorRank: row.doctor_rank,
@@ -123,9 +123,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         choices: [],
       };
     }
-    const searchEnd = input.mode === 'earliest' && !resolvedDate
-      ? horizonDate
-      : targetDate;
+    const searchEnd = input.mode === 'earliest' && !resolvedDate ? horizonDate : targetDate;
 
     const namedDoctors = input.doctorName
       ? await findDoctorRowsForName(input.doctorName)
@@ -147,9 +145,71 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
     const personFilter = personIds.length ? personIds : null;
     const department = resolveDepartmentName(input.department) ?? null;
 
-    const result = await pool.query<AvailabilityRow>(
+    const availabilityProjection =
+      input.mode === 'earliest'
+        ? `SELECT start_time, end_time, slot_minute, doctor_id,
+                  doctor_name, department, doctor_rank
+             FROM valid_slots
+            ORDER BY start_time, doctor_name
+            LIMIT 3`
+        : input.mode === 'exact_time'
+          ? `SELECT start_time, end_time, slot_minute, doctor_id,
+                    doctor_name, department, doctor_rank
+                FROM valid_slots
+               ORDER BY
+                 (slot_minute = $11::int) DESC,
+                 abs(slot_minute - $11::int),
+                 start_time,
+                 doctor_name
+               LIMIT 3`
+          : `, marked_slots AS (
+               SELECT valid_slots.*,
+                      CASE
+                        WHEN lag(end_time) OVER (
+                          PARTITION BY doctor_id
+                          ORDER BY start_time
+                        ) >= start_time THEN 0
+                        ELSE 1
+                      END AS starts_window
+                 FROM valid_slots
+             ),
+             windowed_slots AS (
+               SELECT marked_slots.*,
+                      sum(starts_window) OVER (
+                        PARTITION BY doctor_id
+                        ORDER BY start_time
+                      ) AS window_id
+                 FROM marked_slots
+             ),
+             availability_windows AS (
+               SELECT doctor_id,
+                      doctor_name,
+                      department,
+                      doctor_rank,
+                      window_id,
+                      min(start_time) AS start_time,
+                      max(end_time) AS end_time,
+                      count(*)::int AS slot_count
+                 FROM windowed_slots
+                GROUP BY doctor_id, doctor_name, department, doctor_rank, window_id
+             )
+             SELECT doctor_id,
+                    doctor_name,
+                    department,
+                    doctor_rank,
+                    sum(slot_count)::int AS slot_count,
+                    jsonb_agg(
+                      jsonb_build_object('start', start_time, 'end', end_time)
+                      ORDER BY start_time
+                    ) AS windows
+               FROM availability_windows
+              GROUP BY doctor_id, doctor_name, department, doctor_rank
+              ORDER BY min(start_time), doctor_name
+              LIMIT 3`;
+
+    const result = await pool.query<AvailabilityRow | AvailabilitySummaryRow>(
       `WITH profile AS (
-         SELECT timezone, slot_interval_minutes
+         SELECT timezone, slot_interval_minutes, $11::int AS requested_minute
          FROM business.profile
          WHERE id = 1
        ),
@@ -161,10 +221,15 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
          ) AS slot_time,
          profile.timezone
          FROM profile
-       )
+       ),
+       valid_slots AS (
        SELECT
          slot.slot_time AS start_time,
          slot.slot_time + ($3 * interval '1 minute') AS end_time,
+         (
+           EXTRACT(hour FROM slot.slot_time AT TIME ZONE slot.timezone) * 60
+           + EXTRACT(minute FROM slot.slot_time AT TIME ZONE slot.timezone)
+         )::int AS slot_minute,
          person.id AS doctor_id,
          person.display_name AS doctor_name,
          COALESCE(person.professional_data->>'department', person.person_type) AS department,
@@ -236,7 +301,8 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
                  '[)'
                )
          )
-       ORDER BY slot.slot_time, person.display_name`,
+       )
+       ${availabilityProjection}`,
       [
         targetDate,
         searchEnd,
@@ -248,7 +314,8 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         input.timeOfDay ?? null,
         service.bufferBeforeMinutes,
         service.bufferAfterMinutes,
-      ],
+        exactMinutes,
+      ]
     );
 
     const base = {
@@ -266,25 +333,17 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
     }
 
     if (input.mode === 'earliest') {
+      const rows = result.rows as AvailabilityRow[];
       return {
         ...base,
         status: 'available',
-        choices: result.rows
-          .slice(0, 3)
-          .map((row) => publicSlot(row, service, input.serviceId!)),
+        choices: rows.map((row) => publicSlot(row, service, input.serviceId!)),
       };
     }
     if (input.mode === 'exact_time') {
-      const exact = result.rows.filter((row) => minuteOfDay(row.start_time) === exactMinutes);
-      const choices = (
-        exact.length
-          ? exact
-          : [...result.rows].sort(
-            (left, right) =>
-              Math.abs(minuteOfDay(left.start_time) - (exactMinutes ?? 0))
-              - Math.abs(minuteOfDay(right.start_time) - (exactMinutes ?? 0)),
-          )
-      )
+      const rows = result.rows as AvailabilityRow[];
+      const exact = rows.filter((row) => Number(row.slot_minute) === exactMinutes);
+      const choices = (exact.length ? exact : rows)
         .slice(0, 3)
         .map((row) => publicSlot(row, service, input.serviceId!));
       return {
@@ -295,41 +354,17 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       };
     }
 
-    const byPerson = new Map<
-      string,
-      { doctorName: string; doctorRank: string | null; department: string; rows: AvailabilityRow[] }
-    >();
-    for (const row of result.rows) {
-      const existing = byPerson.get(row.doctor_id) ?? {
-        doctorName: row.doctor_name,
-        doctorRank: row.doctor_rank,
-        department: row.department,
-        rows: [],
-      };
-      existing.rows.push(row);
-      byPerson.set(row.doctor_id, existing);
-    }
-    const choices = [...byPerson.values()].slice(0, 3).map((person) => {
-      const windows: Array<{ start: string; end: string }> = [];
-      for (const row of person.rows) {
-        const last = windows.at(-1);
-        const start = new Date(row.start_time);
-        const end = new Date(row.end_time);
-        if (last && new Date(last.end).getTime() === start.getTime()) {
-          last.end = end.toISOString();
-        } else {
-          windows.push({ start: start.toISOString(), end: end.toISOString() });
-        }
-      }
-      return {
-        doctorName: person.doctorName,
-        doctorRank: person.doctorRank,
-        department: person.department,
-        date: targetDate,
-        slotCount: person.rows.length,
-        windows,
-      };
-    });
+    const choices = (result.rows as AvailabilitySummaryRow[]).map((person) => ({
+      doctorName: person.doctor_name,
+      doctorRank: person.doctor_rank,
+      department: person.department,
+      date: targetDate,
+      slotCount: Number(person.slot_count),
+      windows: person.windows.map((window) => ({
+        start: new Date(window.start).toISOString(),
+        end: new Date(window.end).toISOString(),
+      })),
+    }));
     return { ...base, status: 'available', choices };
   } catch (error) {
     console.error('Error checking availability:', error);

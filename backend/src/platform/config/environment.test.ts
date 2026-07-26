@@ -46,7 +46,7 @@ describe('startup environment validation', () => {
     delete env.DATABASE_URL;
 
     expect(() => validateEnvironment(env)).toThrow(
-      'OPENAI_API_KEY is required.\n- DATABASE_URL is required.',
+      'OPENAI_API_KEY is required.\n- DATABASE_URL is required.'
     );
   });
 
@@ -72,10 +72,10 @@ describe('startup environment validation', () => {
     const env = { ...productionEnvironment(), WHATSAPP_AUTH_ENABLED: 'true' };
 
     expect(() => validateEnvironment(env)).toThrow(
-      'WHATSAPP_AUTH_TEMPLATE_NAME is required when WHATSAPP_AUTH_ENABLED is true.',
+      'WHATSAPP_AUTH_TEMPLATE_NAME is required when WHATSAPP_AUTH_ENABLED is true.'
     );
     expect(() => validateEnvironment(env)).toThrow(
-      'WHATSAPP_AUTH_TEMPLATE_LANGUAGE is required when WHATSAPP_AUTH_ENABLED is true.',
+      'WHATSAPP_AUTH_TEMPLATE_LANGUAGE is required when WHATSAPP_AUTH_ENABLED is true.'
     );
   });
 
@@ -87,8 +87,21 @@ describe('startup environment validation', () => {
       DB_POOL_MAX: '0',
     };
 
-    expect(() => validateEnvironment(env)).toThrow('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
-    expect(() => validateEnvironment(env)).toThrow('IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value');
+    expect(() => validateEnvironment(env)).toThrow(
+      'SUPABASE_URL must be a valid HTTP or HTTPS URL.'
+    );
+    expect(() => validateEnvironment(env)).toThrow(
+      'IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value'
+    );
     expect(() => validateEnvironment(env)).toThrow('DB_POOL_MAX must be a positive integer.');
+  });
+
+  it('accepts the default billing markup and rejects out-of-range values', () => {
+    expect(() =>
+      validateEnvironment({ ...baseEnvironment(), BILLING_MARKUP_PERCENT: '15' })
+    ).not.toThrow();
+    expect(() =>
+      validateEnvironment({ ...baseEnvironment(), BILLING_MARKUP_PERCENT: '1001' })
+    ).toThrow('BILLING_MARKUP_PERCENT must be a number between 0 and 1000.');
   });
 });

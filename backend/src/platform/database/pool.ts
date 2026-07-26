@@ -1,23 +1,22 @@
-import pg from "pg";
-import * as dotenv from "dotenv";
+import pg from 'pg';
+import * as dotenv from 'dotenv';
 import { readFileSync } from 'node:fs';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import * as schema from './schema.js';
 
 dotenv.config();
 
 const { Pool } = pg;
 
-const databaseSsl = process.env.NODE_ENV === 'production'
-  ? {
-      ca: readFileSync(
-        process.env.DB_SSL_CA_PATH
-          ?? new URL('../../../certs/supabase-prod-ca-2021.crt', import.meta.url),
-        'utf8',
-      ),
-      rejectUnauthorized: true,
-    }
-  : undefined;
+const databaseSsl =
+  process.env.NODE_ENV === 'production'
+    ? {
+        ca: readFileSync(
+          process.env.DB_SSL_CA_PATH ??
+            new URL('../../../certs/supabase-prod-ca-2021.crt', import.meta.url),
+          'utf8'
+        ),
+        rejectUnauthorized: true,
+      }
+    : undefined;
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL ?? process.env.SUPABASE_DATABASE_KEY,
@@ -28,10 +27,6 @@ export const pool = new Pool({
   statement_timeout: 15000,
   ssl: databaseSsl,
 });
-
-// Drizzle shares the existing pool. Raw SQL remains available for advanced
-// Postgres operations such as advisory locks, analytics CTEs, and triggers.
-export const db = drizzle(pool, { schema });
 
 const requiredDatabaseObjects = [
   'business.profile',
@@ -59,7 +54,7 @@ export const assertDatabaseReady = async (): Promise<void> => {
               ELSE to_regclass(object_name) IS NOT NULL
             END AS present
        FROM unnest($1::text[]) AS required(object_name)`,
-    [requiredDatabaseObjects],
+    [requiredDatabaseObjects]
   );
   const missing = result.rows.filter((row) => !row.present).map((row) => row.object_name);
   if (missing.length) {

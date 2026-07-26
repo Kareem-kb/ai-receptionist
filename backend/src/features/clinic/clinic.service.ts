@@ -8,27 +8,59 @@ export type ClinicOperationsTopic =
   | 'booking_policy';
 
 export const getClinicSettings = async () => {
-  const [profile, openingHours, closures] = await Promise.all([
-    pool.query('SELECT * FROM business.profile WHERE id = 1'),
-    pool.query(
-      `SELECT day_of_week, start_local, end_local
-         FROM scheduling.opening_hours
-        ORDER BY day_of_week, start_local`,
-    ),
-    pool.query(
-      `SELECT closed_on, reason
-         FROM scheduling.closures
-        WHERE closed_on >= CURRENT_DATE
-        ORDER BY closed_on
-        LIMIT 30`,
-    ),
-  ]);
+  const profile = await pool.query(
+    `SELECT
+       profile.business_type,
+       profile.name,
+       profile.currency,
+       profile.default_language,
+       profile.timezone,
+       profile.phone,
+       profile.whatsapp_account_id,
+       profile.address_text,
+       profile.map_url,
+       profile.parking_text,
+       profile.booking_horizon_days,
+       profile.slot_interval_minutes,
+       profile.updated_at,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'day_of_week', hours.day_of_week,
+             'start_local', hours.start_local,
+             'end_local', hours.end_local
+           )
+           ORDER BY hours.day_of_week, hours.start_local
+         )
+         FROM scheduling.opening_hours AS hours
+       ), '[]'::jsonb) AS opening_hours,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'closed_on', closure.closed_on,
+             'reason', closure.reason
+           )
+           ORDER BY closure.closed_on
+         )
+         FROM (
+           SELECT closed_on, reason
+           FROM scheduling.closures
+           WHERE closed_on >= CURRENT_DATE
+           ORDER BY closed_on
+           LIMIT 30
+         ) AS closure
+       ), '[]'::jsonb) AS upcoming_closures
+     FROM business.profile AS profile
+     WHERE profile.id = 1`
+  );
   if (!profile.rowCount) throw new Error('business.profile is not configured.');
+  const { opening_hours: openingHours, upcoming_closures: upcomingClosures, ...settings } =
+    profile.rows[0];
   return {
     settings: {
-      ...profile.rows[0],
-      openingHours: openingHours.rows,
-      upcomingClosures: closures.rows,
+      ...settings,
+      openingHours,
+      upcomingClosures,
     },
     source: 'database' as const,
   };

@@ -11,12 +11,19 @@ import {
   startPhoneVerification,
 } from '@/features/identity/identity.service.js';
 import { pool } from '@/platform/database/pool.js';
+import { executeReceptionistTool, toolFailure } from './tool-result.js';
 
 const getContext = (config: unknown) => {
-  const configurable = (config as { configurable?: Record<string, unknown> } | undefined)?.configurable;
-  const channelIdentityId = typeof configurable?.channelIdentityId === 'string' ? configurable.channelIdentityId : undefined;
-  const conversationId = typeof configurable?.thread_id === 'string' ? configurable.thread_id : undefined;
-  const aiRunId = typeof configurable?.analyticsRunId === 'string' ? configurable.analyticsRunId : undefined;
+  const configurable = (config as { configurable?: Record<string, unknown> } | undefined)
+    ?.configurable;
+  const channelIdentityId =
+    typeof configurable?.channelIdentityId === 'string'
+      ? configurable.channelIdentityId
+      : undefined;
+  const conversationId =
+    typeof configurable?.thread_id === 'string' ? configurable.thread_id : undefined;
+  const aiRunId =
+    typeof configurable?.analyticsRunId === 'string' ? configurable.analyticsRunId : undefined;
   const channel = configurable?.channel as Channel | undefined;
   if (!channelIdentityId || !conversationId || !channel) {
     throw new Error('Phone verification is available only in a configured customer channel.');
@@ -30,40 +37,44 @@ const getConversationLanguage = async (conversationId: string): Promise<'en' | '
      FROM engagement.conversations
      WHERE id = $1
      LIMIT 1`,
-    [conversationId],
+    [conversationId]
   );
   return result.rows[0]?.customer_language === 'ar' ? 'ar' : 'en';
 };
 
-const getVerificationUnavailableMessage = (language: 'en' | 'ar') => language === 'ar'
-  ? 'عذراً، التحقق من رقم الهاتف غير مُعدّ حالياً. يرجى المحاولة لاحقاً.'
-  : 'Sorry, phone verification is not set up yet. Please try again later.';
+const getVerificationUnavailableMessage = (language: 'en' | 'ar') =>
+  language === 'ar'
+    ? 'عذراً، التحقق من رقم الهاتف غير مُعدّ حالياً. يرجى المحاولة لاحقاً.'
+    : 'Sorry, phone verification is not set up yet. Please try again later.';
 
 export const startPhoneVerificationTool = tool(
-  async ({ phone }, config) => {
-    try {
+  async ({ phone }, config) =>
+    executeReceptionistTool('start_phone_verification', async () => {
       const context = getContext(config);
-      if (context.channel === 'whatsapp') return JSON.stringify({ ok: true, status: 'already_verified', resumeOriginalAction: true });
+      if (context.channel === 'whatsapp')
+        return { ok: true, status: 'already_verified', resumeOriginalAction: true };
       const principal = await getIdentityPrincipal(context.channelIdentityId);
-      if (principal.verified) return JSON.stringify({ ok: true, status: 'already_verified', resumeOriginalAction: true });
+      if (principal.verified)
+        return { ok: true, status: 'already_verified', resumeOriginalAction: true };
 
       const language = await getConversationLanguage(context.conversationId);
       const whatsapp = await import('@/features/messaging/channels/whatsapp.js');
       if (!whatsapp.isWhatsAppAuthenticationConfigured(language)) {
         const message = getVerificationUnavailableMessage(language);
-        return JSON.stringify({
-          ok: false,
-          status: 'verification_not_configured',
-          retryable: false,
+        return toolFailure('verification_not_configured', {
           message,
-          reason: message,
+          retryable: false,
         });
       }
       let providerMessageId: string | undefined;
-      const result = await startPhoneVerification(context.channelIdentityId, phone, async (destination, code) => {
-        const delivery = await whatsapp.sendWhatsAppVerificationCode(destination, code, language);
-        providerMessageId = delivery.providerMessageId;
-      });
+      const result = await startPhoneVerification(
+        context.channelIdentityId,
+        phone,
+        async (destination, code) => {
+          const delivery = await whatsapp.sendWhatsAppVerificationCode(destination, code, language);
+          providerMessageId = delivery.providerMessageId;
+        }
+      );
       const channelMessageId = await recordOutboundMessage({
         conversationId: context.conversationId,
         aiRunId: context.aiRunId,
@@ -86,53 +97,54 @@ export const startPhoneVerificationTool = tool(
           actualCostMicrousd: configuredCost,
         });
       }
-      return JSON.stringify({ ok: true, status: 'code_sent', expiresAt: result.expiresAt });
-    } catch (error) {
-      return JSON.stringify({ ok: false, status: 'verification_start_failed', reason: error instanceof Error ? error.message : String(error) });
-    }
-  },
+      return { ok: true, status: 'code_sent', expiresAt: result.expiresAt };
+    }),
   {
     name: 'start_phone_verification',
-    description: 'Send a six-digit WhatsApp verification code before protected appointment actions on Instagram or website chat. If the tool returns verification_not_configured, relay its message to the user and do not retry or continue the protected action.',
+    description:
+      'Send a six-digit WhatsApp verification code before protected appointment actions on Instagram or website chat. If the tool returns verification_not_configured, relay its message to the user and do not retry or continue the protected action.',
     schema: z.object({
-      phone: z.string().min(8).max(24).describe('The phone number provided by the user, including country code.'),
+      phone: z
+        .string()
+        .min(8)
+        .max(24)
+        .describe('The phone number provided by the user, including country code.'),
     }),
-  },
+  }
 );
 
 export const confirmPhoneVerificationTool = tool(
-  async ({ code }, config) => {
-    try {
+  async ({ code }, config) =>
+    executeReceptionistTool('confirm_phone_verification', async () => {
       const context = getContext(config);
       if (context.channel !== 'whatsapp') {
         const language = await getConversationLanguage(context.conversationId);
-        const { isWhatsAppAuthenticationConfigured } = await import('@/features/messaging/channels/whatsapp.js');
+        const { isWhatsAppAuthenticationConfigured } =
+          await import('@/features/messaging/channels/whatsapp.js');
         if (!isWhatsAppAuthenticationConfigured(language)) {
           const message = getVerificationUnavailableMessage(language);
-          return JSON.stringify({
-            ok: false,
-            status: 'verification_not_configured',
-            retryable: false,
+          return toolFailure('verification_not_configured', {
             message,
-            reason: message,
+            retryable: false,
           });
         }
       }
       await confirmPhoneVerification(context.channelIdentityId, code);
-      return JSON.stringify({
+      return {
         ok: true,
         status: 'verified',
         resumeOriginalAction: true,
-      });
-    } catch (error) {
-      return JSON.stringify({ ok: false, status: 'verification_failed', reason: error instanceof Error ? error.message : String(error) });
-    }
-  },
+      };
+    }),
   {
     name: 'confirm_phone_verification',
-    description: 'Verify the six-digit code sent to WhatsApp and link the current Instagram or website identity. If the tool returns verification_not_configured, relay its message to the user and do not retry.',
+    description:
+      'Verify the six-digit code sent to WhatsApp and link the current Instagram or website identity. If the tool returns verification_not_configured, relay its message to the user and do not retry.',
     schema: z.object({
-      code: z.string().regex(/^\d{6}$/).describe('The six-digit verification code the user received on WhatsApp.'),
+      code: z
+        .string()
+        .regex(/^\d{6}$/)
+        .describe('The six-digit verification code the user received on WhatsApp.'),
     }),
-  },
+  }
 );

@@ -82,15 +82,27 @@ const ingest = async () => {
         `DELETE FROM knowledge.document_chunks WHERE document_id = $1`,
         [documentId],
       );
-      for (let index = 0; index < chunks.length; index += 1) {
+      if (chunks.length) {
         await client.query(
           `INSERT INTO knowledge.document_chunks (
              document_id,
              ordinal,
              content,
              embedding
-           ) VALUES ($1, $2, $3, $4::extensions.vector)`,
-          [documentId, index + 1, chunks[index], `[${embeddings[index].join(',')}]`],
+           )
+           SELECT $1,
+                  input.ordinality::integer,
+                  input.content,
+                  input.embedding::extensions.vector
+           FROM unnest(
+             $2::text[],
+             $3::text[]
+           ) WITH ORDINALITY AS input(content, embedding, ordinality)`,
+          [
+            documentId,
+            chunks,
+            embeddings.map((embedding) => `[${embedding.join(',')}]`),
+          ],
         );
       }
       await client.query('COMMIT');

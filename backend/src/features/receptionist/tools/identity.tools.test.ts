@@ -65,7 +65,7 @@ describe('optional WhatsApp phone verification tools', () => {
     expect(result).toEqual({
       ok: true,
       status: 'already_verified',
-      resumeOriginalAction: true,
+      data: { resumeOriginalAction: true },
     });
     expect(mocks.getIdentityPrincipal).not.toHaveBeenCalled();
     expect(mocks.startPhoneVerification).not.toHaveBeenCalled();
@@ -80,9 +80,11 @@ describe('optional WhatsApp phone verification tools', () => {
     expect(result).toEqual({
       ok: false,
       status: 'verification_not_configured',
-      retryable: false,
-      message: 'Sorry, phone verification is not set up yet. Please try again later.',
-      reason: 'Sorry, phone verification is not set up yet. Please try again later.',
+      error: {
+        code: 'verification_not_configured',
+        retryable: false,
+        message: 'Sorry, phone verification is not set up yet. Please try again later.',
+      },
     });
     expect(mocks.startPhoneVerification).not.toHaveBeenCalled();
     expect(mocks.sendWhatsAppVerificationCode).not.toHaveBeenCalled();
@@ -96,7 +98,7 @@ describe('optional WhatsApp phone verification tools', () => {
     );
 
     expect(result.status).toBe('verification_not_configured');
-    expect(result.message).toBe(
+    expect(result.error.message).toBe(
       'عذراً، التحقق من رقم الهاتف غير مُعدّ حالياً. يرجى المحاولة لاحقاً.'
     );
   });
@@ -120,7 +122,7 @@ describe('optional WhatsApp phone verification tools', () => {
     expect(result).toEqual({
       ok: true,
       status: 'verified',
-      resumeOriginalAction: true,
+      data: { resumeOriginalAction: true },
     });
   });
 });
