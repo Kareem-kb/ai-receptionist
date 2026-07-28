@@ -2,6 +2,7 @@ import type { AIMessage, BaseMessage } from '@langchain/core/messages';
 import type { PatientLanguage } from './formatting.js';
 import {
   getEffectiveSalesIntent,
+  hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
@@ -12,12 +13,19 @@ import {
 } from './pricing-intent.js';
 import {
   getLatestCarePreflight,
+  getLatestActivePromotionList,
   getLatestServiceResolution,
+  hasCurrentActivePromotionListResult,
   hasCurrentResolveServiceResult,
 } from './pricing-results.js';
-import { renderGroundedSalesReply, renderSafetyReply } from './pricing-renderer.js';
+import {
+  renderActivePromotionsReply,
+  renderGroundedSalesReply,
+  renderSafetyReply,
+} from './pricing-renderer.js';
 
 export {
+  hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
@@ -25,6 +33,19 @@ export {
   isServiceChoiceOfferFollowUp,
   isServiceChoicePriceFollowUp,
   isServiceChoiceSalesFollowUp,
+};
+
+export const shouldForceActivePromotionList = (messages: readonly BaseMessage[]): boolean => {
+  const intent = getEffectiveSalesIntent(messages);
+  if (!intent.offer || !intent.broadOffer) return false;
+  const preflight = getLatestCarePreflight(messages);
+  if (
+    preflight?.suppressPricing === true ||
+    preflight?.suppressOffers === true ||
+    preflight?.urgency === 'emergency'
+  )
+    return false;
+  return !hasCurrentActivePromotionListResult(messages);
 };
 
 export const requirePriceResolutionToolArguments = (
@@ -49,6 +70,7 @@ export const requirePriceResolutionToolArguments = (
 export const shouldForcePriceResolution = (messages: readonly BaseMessage[]): boolean => {
   const intent = getEffectiveSalesIntent(messages);
   if (!intent.price && !intent.offer) return false;
+  if (intent.offer && intent.broadOffer) return false;
   const preflight = getLatestCarePreflight(messages);
   if (preflight?.suppressPricing === true || preflight?.urgency === 'emergency') return false;
   return !hasCurrentResolveServiceResult(messages);
@@ -69,10 +91,17 @@ export const groundPriceReply = (
   const intent = getEffectiveSalesIntent(messages);
   if (!intent.price && !intent.offer) return safetyReply ?? draft;
 
-  const grounded = renderGroundedSalesReply({
-    resolution: getLatestServiceResolution(messages),
-    intent,
-    language: localizedLanguage,
-  });
+  const grounded =
+    intent.offer && intent.broadOffer
+      ? renderActivePromotionsReply({
+          result: getLatestActivePromotionList(messages),
+          intent,
+          language: localizedLanguage,
+        })
+      : renderGroundedSalesReply({
+          resolution: getLatestServiceResolution(messages),
+          intent,
+          language: localizedLanguage,
+        });
   return safetyReply ? `${safetyReply}\n\n${grounded}` : grounded;
 };

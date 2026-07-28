@@ -61,7 +61,9 @@ export const checkAvailability = tool(
         date: z
           .string()
           .nullable()
-          .describe('Requested date in Jeddah time. Required for date_summary and exact_time.'),
+          .describe(
+            'Requested date in the clinic timezone returned by clinic operations. Required for date_summary and exact_time.'
+          ),
         timeOfDay: z
           .enum(['morning', 'afternoon', 'evening'])
           .nullable()

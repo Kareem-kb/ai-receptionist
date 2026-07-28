@@ -104,63 +104,93 @@ VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY
 
 `backend/.env.example` remains the complete reference for optional LangSmith, WhatsApp, Instagram, reminder-template, pricing, and production settings.
 
-### 4. Build a new database and load starter data
+### 4. Deploy the demo database
 
-Warning: the reset command drops or truncates application data. Run it only against a brand-new Supabase project or a disposable local/test database. Confirm that `SUPABASE_DATABASE_KEY` does not point to an existing staging or production database.
+The demo uses a dedicated hosted Supabase project. Open that project's
+**SQL Editor** and run the complete `backend/supabase/seed.sql` file. The seed
+refuses to replace a profile belonging to a different business.
 
-From the repository root:
+It creates a fictional Jeddah clinic, four doctors, realistic SAR services, a
+package, promotions, hours, clinical rules, knowledge, and an initial dashboard
+user. It does not create fake patients, appointments, conversations, messages,
+or AI runs. Immediately change the initial password in
+**Authentication → Users** after loading a hosted demo.
+
+Never apply the demo seed to a live clinic, customer, staging, or production
+database.
+
+For an optional disposable local database, install Docker Desktop and the
+Supabase CLI, then run these commands from `backend/`:
 
 ```bash
-pnpm --filter @ai-mind/backend catalog:validate
-pnpm --filter @ai-mind/backend reset
-pnpm --filter @ai-mind/backend ingest
+cd backend
+supabase start
+supabase db reset --local
 ```
 
-These commands perform the complete current bootstrap:
+Run `supabase status -o env` and copy its local values into the application
+environment files:
 
-- `catalog:validate` checks the temporary TSV catalog before any database write.
-- `reset` creates the base schema, applies the appointment, security, analytics, and catalog SQL, seeds doctors, and imports the outpatient catalog.
-- `ingest` embeds the explanatory Markdown knowledge into `clinic_documents` using `text-embedding-3-large`.
+```text
+backend/.env
+  SUPABASE_URL=<API_URL>
+  SUPABASE_ANON_KEY=<ANON_KEY>
+  DATABASE_URL=<DB_URL>
 
-The reset script must finish with `Database reset, doctors, and outpatient catalog seeded successfully.` The ingestion script must finish with `Ingestion complete.` If either message is missing, treat setup as failed and inspect the preceding error.
+frontend/.env
+  VITE_SUPABASE_URL=<API_URL>
+  VITE_SUPABASE_ANON_KEY=<ANON_KEY>
+```
 
-This repository does not yet contain a complete Supabase CLI migration history or `supabase/config.toml`; the older base schema still lives in `backend/supabase/bootstrap/`. Therefore, `supabase start`, `supabase db reset`, and `supabase db push` are not currently substitutes for the project reset command. For an existing staging or production database, never run the reset command. Back up the database and apply reviewed forward migrations through the deployment process instead.
+Keep the other backend secrets and the OpenAI key already configured in
+`backend/.env`. Restart both applications after changing these values.
+
+The reset rebuilds the optional local database from the committed migration
+and then loads `backend/supabase/seed.sql`.
+
+The reset command is destructive to the local Supabase database. Never add
+`--linked`, never run it against staging or production, and never apply the
+demo seed to a hosted production project.
 
 ### 5. Create a dashboard user
 
 This is an invite/admin-created application. In Supabase **Authentication → General Configuration**, turn off **Allow new users to sign up** and **Allow anonymous sign-ins**. Disabling the first setting ensures that only existing users can sign in even if someone calls the public Auth API directly; hiding a registration page is not a security boundary. See Supabase's [general Auth configuration](https://supabase.com/docs/guides/auth/general-configuration).
 
-Create the user under **Supabase Dashboard → Authentication → Users**. Then run the following in the Supabase SQL Editor, replacing the email address:
+The seed creates this initial login:
 
-```sql
-update auth.users
-set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
-  || '{"role":"admin"}'::jsonb
-where email = 'admin@example.com';
+```text
+Email: owner@naseem-clinic.test
+Password: DemoJeddah2026!
 ```
 
-Supported dashboard roles are `admin`, `staff`, and `clinician`. Authorization belongs in `app_metadata`/`raw_app_meta_data`, not user-editable `user_metadata`. To allow an admin to perform delegated clinical approvals, add `"clinical_approver": true` to that user's app metadata only after the clinic grants that responsibility.
+For a hosted demo, rotate this initial password immediately in
+**Supabase Dashboard → Authentication → Users**. Dashboard authorization comes
+from the linked `business.people.person_type`; `GET /api/dashboard/me` supplies
+the resulting role to the frontend. Administrators can also add other
+administrators from the **Admin users** page.
 
 Password recovery requires email delivery. Configure a production SMTP provider and test the reset email before launch; Supabase describes its built-in sender as best-effort and recommends custom SMTP for production in the [password Auth guide](https://supabase.com/docs/guides/auth/passwords#email-sending).
 
 ### 6. Run and verify the project
 
-Start the backend and frontend together:
+You can start everything together:
 
 ```bash
 pnpm dev
 ```
 
-The frontend is available at `http://localhost:5173`, the backend at `http://localhost:3000`, and the dashboard at `http://localhost:5173/dashboard`. The administration frontend intentionally does not expose a website chat page; the backend widget API remains available for a future standalone client integration.
-
-In a second terminal, verify the backend and test the receptionist directly:
+Or use three terminals from the repository root:
 
 ```bash
-curl http://localhost:3000/
+pnpm --filter @ai-mind/backend dev
+pnpm --filter @ai-mind/frontend dev
 pnpm --filter @ai-mind/backend chat
 ```
 
-The health request should return a JSON response with `"status":"ok"`. Exit the terminal receptionist with `exit` or `quit`.
+The frontend is available at `http://localhost:5173`, the backend at
+`http://localhost:3000`, and the dashboard at
+`http://localhost:5173/dashboard`. Exit the terminal receptionist with `exit`
+or `quit`.
 
 ### 7. Enable external messaging channels when needed
 
@@ -188,7 +218,7 @@ https://g.page/r/Cf5mZFGUt07oEBM/review
 الرابط: https://g.page/r/Cf5mZFGUt07oEBM/review
 ```
 
-After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in Jeddah time (UTC+3); failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
+After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE`, and `WHATSAPP_REVIEW_TEMPLATE_LANGUAGE_AR` in `backend/.env`. The backend claims newly completed appointments and sends at 11:00 and 20:00 in the timezone stored in `business.profile` (`Asia/Riyadh` for the Jeddah demo); failed deliveries are released for the next run, while appointments completed before the migration are not back-messaged.
 
 ### 8. Run quality checks
 
@@ -206,33 +236,28 @@ The E2E suite requires working backend and frontend environment files plus a val
 
 Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. A future website widget integration requires a signing secret and an explicit comma-separated origin allowlist; no widget UI is shipped in the administration frontend. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
 
-Database changes are forward-only and live under `backend/supabase/migrations/`. Supabase is the operational source of truth for services, prices, offers, packages, doctor profiles, care guidance, schedules, customers, and appointments. After setting identity secrets, run `pnpm --filter @ai-mind/backend backfill:customers` to link legacy appointments. Run `pnpm --filter @ai-mind/backend ingest` to populate explanatory knowledge, but do not use RAG for prices, provider eligibility, live availability, or clinic operations.
+Database changes are forward-only and live under
+`backend/supabase/migrations/`. Supabase is the operational source of truth
+for services, fixed prices, promotions, packages, doctor profiles, approved
+clinical rules, schedules, customers, and appointments. Knowledge ingestion
+may add approved explanatory content, but RAG is not authoritative for prices,
+provider eligibility, live availability, or clinic operations.
 
-### Database authority and temporary seed data
+### Database authority and demo seed data
 
-Seed data is starter data used to create a usable database in a new, local, or test environment. It is not a second production database and it is not read by the receptionist during normal conversations.
+`backend/supabase/seed.sql` is starter data for a dedicated demonstration
+database. It is not a production database and is not read as a file
+during normal conversations. After the seed is loaded, the receptionist reads
+the resulting approved records from PostgreSQL like any other runtime data.
 
-The TSV files and review workbook under `backend/catalog/` are currently temporary bootstrap assets. They are still used for:
-
-- validating the original catalog snapshot;
-- importing that snapshot into a new or empty database;
-- rebuilding local and test databases; and
-- providing a reproducible fixture while the reset and catalog tests are being migrated.
-
-Supabase is authoritative after the initial import. Routine production changes must be made through the authorized catalog dashboard and stored in Supabase. Do not edit the TSV files as a parallel catalog, and do not rerun an old snapshot against production: the importer treats a bundle as a complete snapshot and may retire records that are absent from it.
-
-The TSV files will no longer be needed after all of the following are complete:
-
-- local and test resets use isolated database fixtures or a sanitized SQL seed;
-- catalog validation tests create their own fixtures;
-- new environments can bootstrap from the maintained database migration and seed process; and
-- Supabase backups or approved exports cover disaster recovery.
-
-At that point, remove the TSV/XLSX bundle, its loader and importer, the `catalog:validate` and `catalog:import` scripts, and their dedicated tests. Until those replacements exist, deleting the files would break database reset, initial catalog import, and catalog validation tests.
+Supabase remains authoritative. Routine business changes must be made through
+the authorized catalog dashboard and stored in the database. Production data
+must be created through the deployment and administration process, never by
+running the local demo seed.
 
 Only approved catalog records and clinician-approved service rules are available to the receptionist. After bootstrap, manage catalog records in the dashboard rather than maintaining the TSV snapshot. `DATABASE_URL` is the primary PostgreSQL connection setting; `SUPABASE_DATABASE_KEY` remains a temporary compatibility fallback for existing deployments.
 
-Authorized users can maintain the imported data at `/dashboard/catalog`. Admins manage services, immutable price versions, offers, package components, and doctor-routing profiles. Clinicians can review the same catalog and approve or retire care-guidance cards; an admin receives that clinical action only when `app_metadata.clinical_approver` is explicitly `true`. Every dashboard mutation is validated transactionally and recorded in append-only audit history.
+Authenticated users linked to `business.people` can maintain the current declarative catalog at `/dashboard/catalog`. The page manages clinic hours, fixed-price services, package components, percentage or fixed promotions, supported professional routing fields, clinical service rules, and knowledge documents. Unsupported legacy price ranges, insurance rules, and age eligibility are not shown or inferred. Writes are validated and transactional, and no catalog screen changes the database schema.
 
 ### Building for Production (Docker)
 
@@ -310,7 +335,7 @@ We use GitHub Actions to enforce code quality and stability on every pull reques
 
 - `frontend/src/features/` owns user-facing behavior, API access, types, and feature-only UI. Authenticated screens are grouped under `features/dashboard/`; `frontend/src/shared/` is reserved for primitives used across features.
 - `backend/src/features/` owns product modules, including receptionist orchestration and its tool adapters. `backend/src/platform/` contains infrastructure, `backend/src/shared/` contains stable cross-feature contracts, and `backend/src/app/` composes routes and jobs.
-- Operational entry points live in `backend/scripts/`, legacy clean-database SQL in `backend/supabase/bootstrap/`, and forward migrations in `backend/supabase/migrations/`.
+- Operational entry points live in `backend/scripts/`. Declarative database files live in `backend/supabase/schemas/`, forward migrations in `backend/supabase/migrations/`, and disposable demo data in `backend/supabase/seed.sql`.
 - Dependencies flow `app → features → platform/shared`; platform and shared code must not import product features. Tests stay beside the code they verify, and code moves to shared only after it has at least two real consumers.
 
 ## 📖 Project Guidelines

@@ -1,6 +1,6 @@
 import cron from 'node-cron';
 import { pool } from '@/platform/database/pool.js';
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { decryptExternalId } from '@/features/identity/identity-crypto.js';
 import { recordOutboundMessage } from '@/platform/observability/telemetry.js';
 import {
@@ -122,7 +122,8 @@ export const runReviewRequestCycle = async (): Promise<void> => {
   }
 };
 
-export const startReviewRequestService = () => {
+export const startReviewRequestService = async () => {
+  const clinic = await getClinicIdentity();
   cron.schedule(
     '0 11,20 * * *',
     () => {
@@ -135,7 +136,7 @@ export const startReviewRequestService = () => {
     },
     {
       name: 'booking-review-requests',
-      timezone: CLINIC_TIME_ZONE,
+      timezone: clinic.timezone,
       noOverlap: true,
     },
   );

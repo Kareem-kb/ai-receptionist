@@ -36,7 +36,7 @@ describe('dependency-injected receptionist agent factory', () => {
     });
 
     expect(compiled).toBeDefined();
-    expect(bindTools).toHaveBeenCalledTimes(4);
+    expect(bindTools).toHaveBeenCalledTimes(5);
     for (const call of bindTools.mock.calls) {
       expect(call[1]).toEqual(expect.objectContaining({ strict: true }));
     }

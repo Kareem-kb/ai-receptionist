@@ -8,6 +8,7 @@ import {
   getIdentityPrincipal,
 } from '@/features/identity/identity.service.js';
 import { getCareGuidance } from '@/features/catalog/care-guidance.service.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { getActiveCatalogVersion } from '@/features/catalog/catalog-runtime.js';
 import {
   completeAiRun,
@@ -62,10 +63,13 @@ export const streamReceptionistTurn = async (input: ReceptionistTurnInput) => {
   const initialMessages: (HumanMessage | SystemMessage)[] = [];
   if (input.trustedContext) initialMessages.push(new SystemMessage(input.trustedContext));
   // Run the deterministic conservative screen before every model turn.
-  const carePreflight = await getCareGuidance({
-    patientMessage: input.text,
-    language: detectLanguage(input.text) === 'ar' ? 'ar' : 'en',
-  });
+  const [carePreflight, clinic] = await Promise.all([
+    getCareGuidance({
+      patientMessage: input.text,
+      language: detectLanguage(input.text) === 'ar' ? 'ar' : 'en',
+    }),
+    getClinicIdentity(),
+  ]);
   initialMessages.push(
     new SystemMessage(`[Deterministic Care Preflight] ${JSON.stringify(carePreflight)}`)
   );
@@ -85,6 +89,8 @@ export const streamReceptionistTurn = async (input: ReceptionistTurnInput) => {
         ...input.configurable,
         thread_id: input.threadId,
         currentUserText: input.text,
+        clinicName: clinic.name,
+        clinicTimeZone: clinic.timezone,
       },
       tags: input.tags,
       metadata: input.metadata,

@@ -45,4 +45,26 @@ describe('requestJson digit validation', () => {
       headers: expect.objectContaining({ Authorization: 'Bearer refreshed-token' }),
     }));
   });
+
+  it('reads structured backend errors and preserves the request ID', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        error: {
+          code: 'conflict',
+          message: 'The change conflicts with current data.',
+          requestId: 'request-123',
+        },
+      }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ));
+
+    await expect(requestJson('/api/dashboard/catalog', 'token')).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      requestId: 'request-123',
+      message: 'The change conflicts with current data.',
+    } satisfies Partial<HttpError>);
+  });
 });

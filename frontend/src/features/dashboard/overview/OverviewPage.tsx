@@ -8,9 +8,13 @@ import OverviewView from './OverviewView';
 import { getOverview } from './overview.api';
 import ResourceErrorState from '@/features/dashboard/ResourceErrorState';
 
-interface OverviewPageProps { session: Session; onUpdated: (date: Date) => void }
+interface OverviewPageProps {
+  session: Session;
+  onUpdated: (date: Date) => void;
+  timeZone: string;
+}
 
-export default function OverviewPage({ session, onUpdated }: OverviewPageProps) {
+export default function OverviewPage({ session, onUpdated, timeZone }: OverviewPageProps) {
   const { t } = useTranslation();
   const load = useCallback((bypassCache: boolean) => getOverview(session.access_token, bypassCache), [session.access_token]);
   const resource = usePollingResource(load, onUpdated);
@@ -21,5 +25,5 @@ export default function OverviewPage({ session, onUpdated }: OverviewPageProps) 
   if (!resource.loading && resource.error && !resource.data) {
     return <ResourceErrorState title={t('overview.unavailable')} description={t('overview.unavailableDescription')} onRetry={() => void resource.reload(true, true)} />;
   }
-  return <OverviewView data={{ kpis: resource.data?.kpis ?? null, recentAppointments: resource.data?.recentAppointments ?? [], doctorStats: resource.data?.doctorStats ?? [], loading: resource.loading, hasError: resource.error, errors: resource.error ? ['errors.overview'] : [] }} onStatusChange={onStatusChange} />;
+  return <OverviewView data={{ kpis: resource.data?.kpis ?? null, recentAppointments: resource.data?.recentAppointments ?? [], doctorStats: resource.data?.doctorStats ?? [], loading: resource.loading, hasError: resource.error, errors: resource.error ? ['errors.overview'] : [] }} onStatusChange={onStatusChange} timeZone={timeZone} />;
 }

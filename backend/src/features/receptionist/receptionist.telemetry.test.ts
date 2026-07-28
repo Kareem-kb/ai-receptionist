@@ -60,6 +60,30 @@ describe('receptionist telemetry mapping', () => {
     ).toEqual(expect.objectContaining({ promotion_ids: ['promotion-1', 'promotion-2'] }));
   });
 
+  it('keeps promotion ids from the broad active-promotion list', () => {
+    expect(
+      extractSafeCatalogMetadata(
+        'list_active_promotions',
+        JSON.stringify({
+          ok: true,
+          status: 'available',
+          data: {
+            promotions: [
+              { promotionId: 'promotion-1', title: 'Offer 1' },
+              { promotionId: 'promotion-2', title: 'Offer 2' },
+            ],
+          },
+        })
+      )
+    ).toEqual(
+      expect.objectContaining({
+        source_authority: 'list_active_promotions',
+        promotion_ids: ['promotion-1', 'promotion-2'],
+        choices_returned: 2,
+      })
+    );
+  });
+
   it('normalizes provider metadata and usage variants', () => {
     expect(getModelName({ response_metadata: { model_name: 'gpt-5.4-mini-2026-01-01' } })).toBe(
       'gpt-5.4-mini'

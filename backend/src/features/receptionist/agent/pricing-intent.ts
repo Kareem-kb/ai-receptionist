@@ -10,7 +10,20 @@ const arabicImplicitPriceIntent =
   /(?:^|[\s،؛؟?])كم\s+(?:التنظيف|تنظيف|الكشف|كشف|الاستشارة|الاستشاره|استشارة|استشاره|الفحص|فحص|التحليل|تحليل|الأشعة|الاشعة|أشعة|اشعة)(?=$|[\s،؛؟?])|(?:التنظيف|تنظيف|الكشف|كشف|الاستشارة|الاستشاره|استشارة|استشاره|الفحص|فحص|التحليل|تحليل|الأشعة|الاشعة|أشعة|اشعة)\s+كم(?=$|[\s،؛؟?])/u;
 const englishOfferIntent =
   /\b(?:offer|offers|promotion|promotions|promo|promos|discount|discounts|deal|deals)\b/iu;
-const arabicOfferIntent = /(?:^|[\s،؛؟?])(?:عرض|عروض|خصم|خصومات|تخفيض|تخفيضات)(?=$|[\s،؛؟?])/u;
+const arabicOfferIntent =
+  /(?:^|[\s،؛؟?])(?:ال)?(?:عرض|عروض|خصم|خصومات|تخفيض|تخفيضات)(?=$|[\s،؛؟?])/u;
+const englishBroadOfferIntent =
+  /\b(?:what|which)\s+(?:(?:current|active|available)\s+)?(?:offers?|promotions?|promos?|discounts?|deals?)\b|\b(?:do|have)\s+(?:you|i|we)\s+(?:have|get|qualify\s+for|receive|use)\s+(?:(?:any|an?)\s+)?(?:offers?|promotions?|promos?|discounts?|deals?)\b|\b(?:are|is)\s+there\s+(?:(?:any|an?)\s+)?(?:offers?|promotions?|promos?|discounts?|deals?)\b|\b(?:any|current|active|available)\s+(?:offers?|promotions?|promos?|discounts?|deals?)\b|^\s*(?:offers?|promotions?|promos?|discounts?|deals?)\s*[?!.]*\s*$/iu;
+const englishServiceSpecificOffer =
+  /\b(?:offers?|promotions?|promos?|discounts?|deals?)(?:\s+(?:are|is)\s+(?:there|active|available|current))?\s+(?:for|on|with)\s+(?!(?:me|us|you|today|now|currently)\b)[\p{L}\p{N}]/iu;
+const arabicBroadOfferIntent =
+  /(?:ما|ماذا|وش|ايش|إيش)\s+(?:هي\s+)?(?:العروض|الخصومات|التخفيضات)|هل\s+(?:لديكم|عندكم|يوجد|توجد|فيه|عندي|لي)\s+(?:أي\s+)?(?:عرض|عروض|خصم|خصومات|تخفيض|تخفيضات)|(?:العروض|الخصومات|التخفيضات)\s+(?:الحالية|المتاحة|النشطة)/u;
+const arabicServiceSpecificOffer =
+  /(?:عرض|عروض|خصم|خصومات|تخفيض|تخفيضات)\s+(?:على|ل|للـ?|لخدمة)\s*[\p{L}\p{N}]/u;
+const englishPersonalOfferIntent =
+  /\b(?:do|can|would)\s+i\s+(?:have|get|qualify\s+for|receive|use)\b.{0,40}\b(?:offers?|promotions?|promos?|discounts?|deals?)\b|\b(?:offers?|promotions?|promos?|discounts?|deals?)\s+for\s+me\b/iu;
+const arabicPersonalOfferIntent =
+  /هل\s+(?:لي|عندي|أستحق|استحق|يمكنني|أقدر|اقدر)\s+.{0,30}(?:عرض|خصم|تخفيض)|(?:عرض|خصم|تخفيض)\s+لي/u;
 const englishCoverageQuestionIntent =
   /\b(?:is|are|was|were)\b.{0,80}\bcovered\b.{0,40}\b(?:insurance|policy)\b|\b(?:does|will|would|can)\b.{0,30}\b(?:my\s+)?insurance\b.{0,30}\bcover\b|\b(?:what|how\s+much)\b.{0,30}\b(?:coverage|copay|co-pay)\b/iu;
 const arabicCoverageQuestionIntent =
@@ -69,6 +82,16 @@ export const hasOfferIntent = (value: string): boolean =>
   !hasServiceDiscoveryIntent(value) &&
   (englishOfferIntent.test(value) || arabicOfferIntent.test(value));
 
+export const hasBroadOfferIntent = (value: string): boolean =>
+  hasOfferIntent(value) &&
+  (englishBroadOfferIntent.test(value) || arabicBroadOfferIntent.test(value)) &&
+  !englishServiceSpecificOffer.test(value) &&
+  !arabicServiceSpecificOffer.test(value);
+
+export const hasPersonalOfferIntent = (value: string): boolean =>
+  hasOfferIntent(value) &&
+  (englishPersonalOfferIntent.test(value) || arabicPersonalOfferIntent.test(value));
+
 export const hasContextualSalesModifier = (value: string): boolean => {
   const text = value.trim();
   return Boolean(text && text.length <= 180 && contextualCatalogDetail.test(text));
@@ -113,13 +136,17 @@ const normalizeChoice = (value: string): string =>
 export interface SalesIntent {
   price: boolean;
   offer: boolean;
+  broadOffer: boolean;
+  personalOffer: boolean;
   insurance: boolean;
   inclusions: boolean;
   ageSpecific: boolean;
   doctorSpecific: boolean;
 }
 
-const detailedSalesIntent = (text: string): Omit<SalesIntent, 'price' | 'offer'> => ({
+const detailedSalesIntent = (
+  text: string
+): Omit<SalesIntent, 'price' | 'offer' | 'broadOffer' | 'personalOffer'> => ({
   insurance:
     /\b(?:insurance|insured|coverage|copay|co-pay|covered)\b|تأمين|التأمين|تغطية|التحمل|مغط/u.test(
       text
@@ -146,6 +173,8 @@ const serviceChoiceSalesIntent = (messages: readonly BaseMessage[]): SalesIntent
   const intent = {
     price: hasPriceIntent(previousText),
     offer: hasOfferIntent(previousText),
+    broadOffer: hasBroadOfferIntent(previousText),
+    personalOffer: hasPersonalOfferIntent(previousText),
     ...detailedSalesIntent(previousText),
   };
   if (!intent.price && !intent.offer) return undefined;
@@ -187,6 +216,8 @@ export const getEffectiveSalesIntent = (messages: readonly BaseMessage[]): Sales
     return {
       price: false,
       offer: false,
+      broadOffer: false,
+      personalOffer: false,
       insurance: false,
       inclusions: false,
       ageSpecific: false,
@@ -201,12 +232,16 @@ export const getEffectiveSalesIntent = (messages: readonly BaseMessage[]): Sales
     return {
       price: hasPriceIntent(previous),
       offer: hasOfferIntent(previous),
+      broadOffer: hasBroadOfferIntent(previous),
+      personalOffer: hasPersonalOfferIntent(`${previous} ${current}`),
       ...detailedSalesIntent(`${previous} ${current}`),
     };
   }
   return {
     price: hasPriceIntent(current),
     offer: hasOfferIntent(current),
+    broadOffer: hasBroadOfferIntent(current),
+    personalOffer: hasPersonalOfferIntent(current),
     ...detailedSalesIntent(current),
   };
 };

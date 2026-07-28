@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const database = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('@/platform/database/pool.js', () => ({ pool: { query: database.query } }));
 
-import { resolveService } from './service-resolution.service.js';
+import { listActivePromotions, resolveService } from './service-resolution.service.js';
 
 const discovery = {
   service_id: '00000000-0000-0000-0000-000000000101',
@@ -66,6 +66,60 @@ beforeEach(() => {
 });
 
 describe('authoritative service resolution contract', () => {
+  it('lists active promotions and their approved services in one round trip', async () => {
+    database.query.mockResolvedValueOnce({
+      rows: [
+        {
+          promotion_id: 'promotion-1',
+          title: 'Welcome offer',
+          description: 'SAR 50 off selected consultations.',
+          discount_type: 'fixed',
+          discount_value: '50',
+          currency: 'SAR',
+          services: [
+            { serviceId: 'service-1', title: 'Family Medicine Consultation' },
+            { serviceId: 'service-2', title: 'Pediatric Consultation' },
+          ],
+        },
+      ],
+      rowCount: 1,
+    });
+
+    await expect(listActivePromotions({ language: 'en' })).resolves.toEqual({
+      ok: true,
+      status: 'available',
+      currency: 'SAR',
+      promotions: [
+        {
+          promotionId: 'promotion-1',
+          title: 'Welcome offer',
+          description: 'SAR 50 off selected consultations.',
+          discountType: 'fixed',
+          discountValue: 50,
+          services: [
+            { serviceId: 'service-1', title: 'Family Medicine Consultation' },
+            { serviceId: 'service-2', title: 'Pediatric Consultation' },
+          ],
+        },
+      ],
+    });
+    expect(database.query).toHaveBeenCalledTimes(1);
+    expect(database.query.mock.calls[0]?.[0]).toContain('approved_promotions_v');
+    expect(database.query.mock.calls[0]?.[0]).toContain('LIMIT 3');
+  });
+
+  it('returns an authoritative empty active-promotion list', async () => {
+    database.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+    await expect(listActivePromotions({ language: 'ar' })).resolves.toEqual({
+      ok: true,
+      status: 'none',
+      currency: 'SAR',
+      promotions: [],
+    });
+    expect(database.query).toHaveBeenCalledTimes(1);
+  });
+
   it('uses exactly two round trips for a matched service and returns current capabilities', async () => {
     database.query
       .mockResolvedValueOnce({ rows: [discovery], rowCount: 1 })

@@ -3,7 +3,9 @@ import { toAsciiDigits } from '@/platform/validation/ascii-digits.js';
 export const CLINIC_CITY = 'Jeddah';
 // IANA does not define Asia/Jeddah; Saudi Arabia's canonical zone is Asia/Riyadh.
 export const JEDDAH_IANA_TIME_ZONE = 'Asia/Riyadh';
-export const CLINIC_TIME_ZONE = JEDDAH_IANA_TIME_ZONE;
+export const DEFAULT_CLINIC_TIME_ZONE = JEDDAH_IANA_TIME_ZONE;
+// Compatibility alias for callers that intentionally use the Jeddah default.
+export const CLINIC_TIME_ZONE = DEFAULT_CLINIC_TIME_ZONE;
 export const CLINIC_UTC_OFFSET = '+03:00';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening';
@@ -55,9 +57,12 @@ export const normalizeArabicText = (value: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const getClinicDateParts = (date: Date = new Date()): ClinicDateParts => {
+export const getClinicDateParts = (
+  date: Date = new Date(),
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
+): ClinicDateParts => {
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: CLINIC_TIME_ZONE,
+    timeZone,
     weekday: 'long',
     year: 'numeric',
     month: '2-digit',
@@ -86,8 +91,11 @@ export const getClinicDateParts = (date: Date = new Date()): ClinicDateParts => 
 export const formatYmd = (year: number, month: number, day: number): string =>
   `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-export const getClinicYmd = (date: Date = new Date()): string => {
-  const parts = getClinicDateParts(date);
+export const getClinicYmd = (
+  date: Date = new Date(),
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
+): string => {
+  const parts = getClinicDateParts(date, timeZone);
   return formatYmd(parts.year, parts.month, parts.day);
 };
 
@@ -106,7 +114,8 @@ const daysUntilWeekday = (currentDow: number, targetDow: number, includeToday: b
 
 export const resolveClinicDateInput = (
   dateInput?: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
 ): string | undefined => {
   if (!dateInput) return undefined;
 
@@ -114,8 +123,8 @@ export const resolveClinicDateInput = (
   const isoMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoMatch) return isoMatch[0];
 
-  const today = getClinicYmd(now);
-  const currentParts = getClinicDateParts(now);
+  const today = getClinicYmd(now, timeZone);
+  const currentParts = getClinicDateParts(now, timeZone);
 
   if (
     /\bday after tomorrow\b/.test(normalized) ||
@@ -222,17 +231,23 @@ export const parseClinicExactTimeToMinutes = (
   return hour * 60 + minute;
 };
 
-export const formatClinicTime = (value: string | Date): string =>
+export const formatClinicTime = (
+  value: string | Date,
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
+): string =>
   new Date(value).toLocaleTimeString('en-US', {
-    timeZone: CLINIC_TIME_ZONE,
+    timeZone,
     hour: '2-digit',
     minute: '2-digit',
   });
 
-export const formatClinicDateTimeForPrompt = (date: Date = new Date()): string => {
-  const parts = getClinicDateParts(date);
+export const formatClinicDateTimeForPrompt = (
+  date: Date = new Date(),
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
+): string => {
+  const parts = getClinicDateParts(date, timeZone);
   const ymd = formatYmd(parts.year, parts.month, parts.day);
-  const time = formatClinicTime(date);
+  const time = formatClinicTime(date, timeZone);
 
-  return `${parts.weekday}, ${ymd}, ${time} ${CLINIC_CITY} time (UTC${CLINIC_UTC_OFFSET})`;
+  return `${parts.weekday}, ${ymd}, ${time} ${CLINIC_CITY} time (${timeZone})`;
 };

@@ -28,9 +28,9 @@ export const normalizeDoctorLanguageList = (values: string[]) => {
   );
 };
 
-const dateTimeParts = (date: Date) => {
+const dateTimeParts = (date: Date, timeZone: string) => {
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: clinicTimeZone,
+    timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -51,23 +51,29 @@ const dateTimeParts = (date: Date) => {
   };
 };
 
-export const clinicDateTimeInputValue = (value: string | null | undefined) => {
+export const clinicDateTimeInputValue = (
+  value: string | null | undefined,
+  timeZone = clinicTimeZone
+) => {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  const parts = dateTimeParts(date);
+  const parts = dateTimeParts(date, timeZone);
   const pad = (part: number) => String(part).padStart(2, '0');
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 };
 
-export const clinicDateTimeToIso = (value: string): string => {
+export const clinicDateTimeToIso = (
+  value: string,
+  timeZone = clinicTimeZone
+): string => {
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
   if (!match) throw new RangeError('Invalid clinic date and time.');
   const [, year, month, day, hour, minute] = match.map(Number);
   const desiredUtc = Date.UTC(year, month - 1, day, hour, minute);
   let instant = desiredUtc;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const represented = dateTimeParts(new Date(instant));
+    const represented = dateTimeParts(new Date(instant), timeZone);
     const representedUtc = Date.UTC(
       represented.year,
       represented.month - 1,
@@ -81,11 +87,15 @@ export const clinicDateTimeToIso = (value: string): string => {
   return new Date(instant).toISOString();
 };
 
-export const formatClinicDateTime = (value: string, language: 'ar' | 'en') => {
+export const formatClinicDateTime = (
+  value: string,
+  language: 'ar' | 'en',
+  timeZone = clinicTimeZone
+) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat(getFormattingLocale(language), {
-    timeZone: clinicTimeZone,
+    timeZone,
     year: 'numeric',
     month: 'short',
     day: 'numeric',

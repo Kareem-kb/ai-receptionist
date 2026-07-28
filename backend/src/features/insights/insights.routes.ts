@@ -4,7 +4,7 @@ import {
   getDashboardInsights,
   type InsightsRange,
 } from './insights.repository.js';
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 
 export const insightsDashboardRouter = Router();
 
@@ -20,11 +20,14 @@ const rangeSchema = z.object({
   channel: z.enum(['all', 'whatsapp', 'instagram', 'website']).default('all'),
 });
 
-const resolveRange = (query: z.infer<typeof rangeSchema>): InsightsRange => {
+const resolveRange = (
+  query: z.infer<typeof rangeSchema>,
+  timeZone: string
+): InsightsRange => {
   const to =
     query.to ??
     new Intl.DateTimeFormat('en-CA', {
-      timeZone: CLINIC_TIME_ZONE,
+      timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -47,9 +50,10 @@ insightsDashboardRouter.get('/insights', async (req: Request, res: Response) => 
   const parsed = rangeSchema.safeParse(req.query);
   if (!parsed.success) return void badQuery(res, parsed.error);
   try {
+    const clinic = await getClinicIdentity();
     res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=15');
     res.set('Vary', 'Authorization');
-    res.json(await getDashboardInsights(resolveRange(parsed.data)));
+    res.json(await getDashboardInsights(resolveRange(parsed.data, clinic.timezone)));
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Date range')) {
       return void res.status(400).json({ error: error.message });

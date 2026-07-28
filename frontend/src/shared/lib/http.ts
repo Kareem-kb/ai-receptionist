@@ -3,14 +3,27 @@ import { supabase } from '@/shared/lib/supabase';
 
 export class HttpError extends Error {
   readonly status: number;
+  readonly code?: string;
+  readonly requestId?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string, requestId?: string) {
     super(message);
+    this.name = 'HttpError';
     this.status = status;
+    this.code = code;
+    this.requestId = requestId;
   }
 }
 
 const requestTimeoutMs = 15_000;
+type ErrorBody = {
+  error?: string | {
+    code?: string;
+    message?: string;
+    requestId?: string;
+  };
+  issues?: Array<{ detail?: string }>;
+};
 
 export async function requestJson<T>(
   url: string,
@@ -27,11 +40,13 @@ export async function requestJson<T>(
   if (init.signal?.aborted) controller.abort();
 
   try {
+    const requestId = crypto.randomUUID();
     const send = (token: string) => fetch(url, {
         ...init,
         signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`,
+          'X-Request-Id': requestId,
           ...(init.body ? { 'Content-Type': 'application/json' } : {}),
           ...init.headers,
         },
@@ -42,9 +57,21 @@ export async function requestJson<T>(
       const refreshedToken = data.session?.access_token;
       if (!error && refreshedToken) response = await send(refreshedToken);
     }
-    const body = await response.json().catch(() => null) as (T & { error?: string; issues?: Array<{ detail?: string }> }) | null;
+    const body = await response.json().catch(() => null) as (T & ErrorBody) | null;
     if (!response.ok || body === null) {
-      throw new HttpError(body?.issues?.[0]?.detail ?? body?.error ?? `Request failed with status ${response.status}`, response.status);
+      const structuredError =
+        body?.error && typeof body.error === 'object' ? body.error : undefined;
+      const message =
+        body?.issues?.[0]?.detail ??
+        structuredError?.message ??
+        (typeof body?.error === 'string' ? body.error : undefined) ??
+        `Request failed with status ${response.status}`;
+      throw new HttpError(
+        message,
+        response.status,
+        structuredError?.code,
+        structuredError?.requestId ?? response.headers.get('x-request-id') ?? undefined,
+      );
     }
     return body;
   } catch (error) {

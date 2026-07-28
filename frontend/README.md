@@ -16,7 +16,13 @@ For local frontend development against a deployed backend, set `BACKEND_PROXY_TA
 
 ## Authentication
 
-The dashboard intentionally has no public registration flow. Existing administrators can create additional administrators from **Admin users** in the dashboard. Supabase generates the user ID, stores the new account without a password, and assigns `app_metadata.role = "admin"`; the privileged `SUPABASE_SECRET_KEY` must remain server-only. The new user sets their password through **Forgot password?** on the login page. Add the deployed `/reset-password` URL to Supabase Auth's allowed redirect URLs and configure production SMTP for password-reset delivery. Keep both new-user sign-ups and anonymous sign-ins disabled in Supabase Auth General Configuration.
+The dashboard intentionally has no public registration flow. Access and roles come from the authenticated user's linked `business.people` record through `GET /api/dashboard/me`; the frontend does not trust editable user metadata for authorization. Existing administrators can create additional administrators from **Admin users**. The privileged `SUPABASE_SECRET_KEY` remains server-only. New users set their password through **Forgot password?**. Add the deployed `/reset-password` URL to Supabase Auth's allowed redirect URLs and configure production SMTP for password-reset delivery. Keep both new-user sign-ups and anonymous sign-ins disabled.
+
+## Current catalog
+
+`/dashboard/catalog` edits the current declarative database contract: business details, opening hours, closures, categories, fixed-price services, package components, percentage or fixed promotions, people and their working hours, clinical service rules, and knowledge documents. Approved records are authoritative for the AI. The dashboard deliberately does not offer legacy price ranges, starting prices, insurance rules, age eligibility, or doctor-specific pricing because those capabilities are not modeled by the current schema.
+
+The provider-cost values in Insights are usage-based estimates. Billable cost adds the backend's configured billing markup; the frontend does not assume a fixed percentage.
 
 ## Production image
 

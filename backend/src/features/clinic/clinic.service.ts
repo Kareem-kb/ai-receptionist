@@ -7,6 +7,19 @@ export type ClinicOperationsTopic =
   | 'parking'
   | 'booking_policy';
 
+export const getClinicIdentity = async () => {
+  const profile = await pool.query<{ name: string; timezone: string }>(
+    `SELECT name, timezone
+     FROM business.profile
+     WHERE id = 1`
+  );
+  if (!profile.rowCount) throw new Error('business.profile is not configured.');
+  return {
+    name: profile.rows[0].name,
+    timezone: profile.rows[0].timezone,
+  };
+};
+
 export const getClinicSettings = async () => {
   const profile = await pool.query(
     `SELECT

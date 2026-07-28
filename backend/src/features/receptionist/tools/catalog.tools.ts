@@ -2,6 +2,7 @@ import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { getDoctorRoutingOptions } from '@/features/catalog/doctor-routing.service.js';
 import {
+  listActivePromotions,
   listCatalogServices,
   resolveService,
 } from '@/features/catalog/service-resolution.service.js';
@@ -60,6 +61,17 @@ export const listServicesTool = tool(
     name: 'list_services',
     description:
       'List the approved service categories and a few real service examples. Use only for broad questions about the clinic’s services or departments; it does not return prices.',
+    schema: z.object({ language: z.enum(['en', 'ar']) }),
+  }
+);
+
+export const listActivePromotionsTool = tool(
+  async (input) =>
+    executeReceptionistTool('list_active_promotions', () => listActivePromotions(input)),
+  {
+    name: 'list_active_promotions',
+    description:
+      'List up to three currently active approved promotions and their approved services. Use for broad questions about current offers, discounts, or promotions when the patient has not named a service. It does not verify individual eligibility.',
     schema: z.object({ language: z.enum(['en', 'ar']) }),
   }
 );

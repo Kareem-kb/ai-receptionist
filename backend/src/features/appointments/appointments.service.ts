@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '@/platform/database/pool.js';
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { getIdentityPrincipal } from '@/features/identity/identity.service.js';
 import {
   encryptExternalId,
@@ -371,6 +371,7 @@ export const getPatientBookings = async (
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
   try {
+    const clinic = await getClinicIdentity();
     const result = await pool.query<{
       id: string;
       start_time: Date;
@@ -397,7 +398,7 @@ export const getPatientBookings = async (
     return {
       ok: true,
       status: result.rows.length ? 'appointments_found' : 'no_active_appointments',
-      timezone: CLINIC_TIME_ZONE,
+      timezone: clinic.timezone,
       appointments: result.rows.map((row) => ({
         appointmentId: row.id,
         status: 'scheduled',

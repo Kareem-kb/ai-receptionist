@@ -65,13 +65,18 @@ const getServiceSchedule = async (serviceId: string): Promise<ServiceSchedule | 
   };
 };
 
-const publicSlot = (row: AvailabilityRow, service: ServiceSchedule, serviceId: string) => ({
+const publicSlot = (
+  row: AvailabilityRow,
+  service: ServiceSchedule,
+  serviceId: string,
+  timeZone: string
+) => ({
   doctorId: row.doctor_id,
   doctorName: row.doctor_name,
   doctorRank: row.doctor_rank,
   department: row.department,
-  date: getClinicYmd(new Date(row.start_time)),
-  time: formatClinicTime(row.start_time),
+  date: getClinicYmd(new Date(row.start_time), timeZone),
+  time: formatClinicTime(row.start_time, timeZone),
   startTime: new Date(row.start_time).toISOString(),
   durationMinutes: service.durationMinutes,
   slotToken: createSlotToken({
@@ -98,21 +103,23 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
     if (input.mode === 'exact_time' && (!input.date || !input.exactTime)) {
       return { ok: false, status: 'missing_date_or_time', requiredFields: ['date', 'exactTime'] };
     }
+    const { settings } = await getClinicSettings();
     const exactMinutes = input.exactTime
       ? parseClinicExactTimeToMinutes(input.exactTime, input.timeOfDay)
       : null;
     if (input.exactTime && exactMinutes === null) {
       return { ok: false, status: 'invalid_time' };
     }
-    const resolvedDate = input.date ? resolveClinicDateInput(input.date) : undefined;
+    const resolvedDate = input.date
+      ? resolveClinicDateInput(input.date, new Date(), settings.timezone)
+      : undefined;
     if (input.date && !resolvedDate) return { ok: false, status: 'invalid_date' };
 
     const service = await getServiceSchedule(input.serviceId);
     if (!service) {
       return { ok: false, status: 'service_not_approved', choices: [] };
     }
-    const { settings } = await getClinicSettings();
-    const today = getClinicYmd();
+    const today = getClinicYmd(new Date(), settings.timezone);
     const horizonDate = addDaysToYmd(today, settings.booking_horizon_days);
     const targetDate = resolvedDate ?? today;
     if (targetDate > horizonDate) {
@@ -337,7 +344,9 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       return {
         ...base,
         status: 'available',
-        choices: rows.map((row) => publicSlot(row, service, input.serviceId!)),
+        choices: rows.map((row) =>
+          publicSlot(row, service, input.serviceId!, settings.timezone)
+        ),
       };
     }
     if (input.mode === 'exact_time') {
@@ -345,7 +354,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       const exact = rows.filter((row) => Number(row.slot_minute) === exactMinutes);
       const choices = (exact.length ? exact : rows)
         .slice(0, 3)
-        .map((row) => publicSlot(row, service, input.serviceId!));
+        .map((row) => publicSlot(row, service, input.serviceId!, settings.timezone));
       return {
         ...base,
         ok: exact.length > 0,

@@ -42,6 +42,19 @@ interface ServiceDetailRow {
   }>;
 }
 
+interface ActivePromotionRow {
+  promotion_id: string;
+  title: string;
+  description: string | null;
+  discount_type: 'percentage' | 'fixed';
+  discount_value: number | string;
+  currency: string;
+  services: Array<{
+    serviceId: string;
+    title: string;
+  }>;
+}
+
 export interface ServiceResolutionQuery {
   query: string;
   language: Language;
@@ -109,6 +122,51 @@ export const listCatalogServices = async (_input: { language: Language }) => {
       name: row.category_name,
       serviceCount: Number(row.service_count),
       examples: row.examples,
+    })),
+  };
+};
+
+export const listActivePromotions = async (_input: { language: Language }) => {
+  const result = await pool.query<ActivePromotionRow>(
+    `SELECT
+       promotion.promotion_id,
+       promotion.title,
+       promotion.description,
+       promotion.discount_type,
+       promotion.discount_value,
+       profile.currency,
+       jsonb_agg(
+         jsonb_build_object(
+           'serviceId', service.id,
+           'title', service.title
+         )
+         ORDER BY service.title, service.id
+       ) AS services
+     FROM catalog.approved_promotions_v AS promotion
+     JOIN catalog.services AS service
+       ON service.id = promotion.service_id
+     CROSS JOIN business.profile AS profile
+     GROUP BY
+       promotion.promotion_id,
+       promotion.title,
+       promotion.description,
+       promotion.discount_type,
+       promotion.discount_value,
+       profile.currency
+     ORDER BY promotion.title, promotion.promotion_id
+     LIMIT 3`
+  );
+  return {
+    ok: true,
+    status: result.rows.length ? 'available' : 'none',
+    currency: result.rows[0]?.currency ?? 'SAR',
+    promotions: result.rows.map((promotion) => ({
+      promotionId: promotion.promotion_id,
+      title: promotion.title,
+      description: promotion.description,
+      discountType: promotion.discount_type,
+      discountValue: Number(promotion.discount_value),
+      services: promotion.services,
     })),
   };
 };

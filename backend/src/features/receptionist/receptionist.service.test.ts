@@ -14,11 +14,15 @@ const mocks = vi.hoisted(() => ({
   markInbound: vi.fn(),
   recordOutbound: vi.fn(),
   estimateModelUsageCost: vi.fn(),
+  getClinicIdentity: vi.fn(),
 }));
 
 vi.mock('./agent/graph.js', () => ({ agent: { stream: mocks.stream } }));
 vi.mock('@/features/catalog/care-guidance.service.js', () => ({
   getCareGuidance: mocks.care,
+}));
+vi.mock('@/features/clinic/clinic.service.js', () => ({
+  getClinicIdentity: mocks.getClinicIdentity,
 }));
 vi.mock('@/platform/database/checkpointer.js', () => ({
   clearThreadHistoryIfExpired: mocks.clearHistory,
@@ -60,6 +64,10 @@ beforeEach(() => {
     },
   });
   mocks.care.mockReset().mockResolvedValue({ ok: true, safetyLevel: 'routine' });
+  mocks.getClinicIdentity.mockReset().mockResolvedValue({
+    name: 'Naseem Jeddah Medical Center',
+    timezone: 'Asia/Riyadh',
+  });
   mocks.clearHistory.mockReset().mockResolvedValue({ cleared: false, patientName: null });
   mocks.getOrCreateIdentity.mockReset().mockResolvedValue({ id: 'identity-1' });
   mocks.getPrincipal.mockReset().mockResolvedValue({
@@ -121,6 +129,8 @@ describe('receptionist turn parity', () => {
       expect.objectContaining({
         thread_id: 'local-thread',
         currentUserText: 'I have pain',
+        clinicName: 'Naseem Jeddah Medical Center',
+        clinicTimeZone: 'Asia/Riyadh',
       })
     );
     expect(channelConfig.configurable).toEqual(
@@ -128,6 +138,8 @@ describe('receptionist turn parity', () => {
         thread_id: 'channel-thread',
         currentUserText: 'I have pain',
         channel: 'website',
+        clinicName: 'Naseem Jeddah Medical Center',
+        clinicTimeZone: 'Asia/Riyadh',
       })
     );
   });

@@ -107,17 +107,15 @@ describe("translation punctuation", () => {
     );
   });
 
-  it("labels offer times as Jeddah time without exposing the technical timezone identifier", () => {
+  it("labels offer times using the configured clinic timezone", () => {
     expect(englishMessages.catalog.startsAtClinic).toBe(
-      "Starts at (Jeddah time)",
+      "Starts at (clinic time)",
     );
     expect(arabicMessages.catalog.startsAtClinic).toBe(
-      "يبدأ في (بتوقيت جدة)",
+      "يبدأ في (بتوقيت العيادة)",
     );
-    expect(englishMessages.catalog.clinicTimeZoneHelp).toContain("Jeddah");
-    expect(arabicMessages.catalog.clinicTimeZoneHelp).toContain("جدة");
-    expect(englishMessages.catalog.clinicTimeZoneHelp).not.toContain("Riyadh");
-    expect(arabicMessages.catalog.clinicTimeZoneHelp).not.toContain("الرياض");
+    expect(englishMessages.catalog.clinicTimeZoneHelp).toContain("business profile");
+    expect(arabicMessages.catalog.clinicTimeZoneHelp).toContain("ملف المنشأة");
   });
 
   it("keeps reviewed English and Arabic action copy", () => {

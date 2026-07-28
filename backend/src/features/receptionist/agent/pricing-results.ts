@@ -52,6 +52,21 @@ export interface ServiceResolution {
   }>;
 }
 
+export interface ActivePromotionList {
+  currency?: string;
+  promotions?: Array<{
+    promotionId?: string;
+    title: string;
+    description?: string | null;
+    discountType: 'percentage' | 'fixed';
+    discountValue: number;
+    services?: Array<{
+      serviceId?: string;
+      title: string;
+    }>;
+  }>;
+}
+
 const carePreflightPrefix = '[Deterministic Care Preflight] ';
 
 const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
@@ -81,6 +96,17 @@ export const unwrapServiceResolution = (value: string): ServiceResolution | unde
   }
 };
 
+export const unwrapActivePromotionList = (value: string): ActivePromotionList | undefined => {
+  try {
+    const parsed = recordValue(JSON.parse(value));
+    if (!parsed || parsed.ok === false) return undefined;
+    const data = recordValue(parsed.data) ?? parsed;
+    return data as ActivePromotionList;
+  } catch {
+    return undefined;
+  }
+};
+
 export const getLatestCarePreflight = (
   messages: readonly BaseMessage[]
 ): CarePreflight | undefined => {
@@ -104,9 +130,18 @@ const isResolveServiceMessage = (message: BaseMessage): message is ToolMessage =
   (message instanceof ToolMessage || message._getType() === 'tool') &&
   (message as ToolMessage & { name?: string }).name === 'resolve_service';
 
+const isActivePromotionListMessage = (message: BaseMessage): message is ToolMessage =>
+  (message instanceof ToolMessage || message._getType() === 'tool') &&
+  (message as ToolMessage & { name?: string }).name === 'list_active_promotions';
+
 export const hasCurrentResolveServiceResult = (messages: readonly BaseMessage[]): boolean => {
   const humanIndex = latestHumanIndex(messages);
   return humanIndex >= 0 && messages.slice(humanIndex + 1).some(isResolveServiceMessage);
+};
+
+export const hasCurrentActivePromotionListResult = (messages: readonly BaseMessage[]): boolean => {
+  const humanIndex = latestHumanIndex(messages);
+  return humanIndex >= 0 && messages.slice(humanIndex + 1).some(isActivePromotionListMessage);
 };
 
 export const getLatestServiceResolution = (
@@ -134,6 +169,35 @@ export const getLatestServiceResolution = (
     const callId = (message as ToolMessage & { tool_call_id?: string }).tool_call_id;
     if (!callId || !callIds.has(callId)) continue;
     return unwrapServiceResolution(messageText(message));
+  }
+  return undefined;
+};
+
+export const getLatestActivePromotionList = (
+  messages: readonly BaseMessage[]
+): ActivePromotionList | undefined => {
+  const humanIndex = latestHumanIndex(messages);
+  let callIds = new Set<string>();
+  let callIndex = -1;
+  for (let index = messages.length - 1; index > humanIndex; index -= 1) {
+    const message = messages[index];
+    if (!(message instanceof AIMessage) && message._getType() !== 'ai') continue;
+    const calls = ((message as AIMessage).tool_calls ?? []).filter(
+      (call) => call.name === 'list_active_promotions' && typeof call.id === 'string'
+    );
+    if (!calls.length) continue;
+    callIds = new Set(calls.map((call) => call.id as string));
+    callIndex = index;
+    break;
+  }
+  if (callIndex < 0) return undefined;
+
+  for (let index = callIndex + 1; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!isActivePromotionListMessage(message)) continue;
+    const callId = (message as ToolMessage & { tool_call_id?: string }).tool_call_id;
+    if (!callId || !callIds.has(callId)) continue;
+    return unwrapActivePromotionList(messageText(message));
   }
   return undefined;
 };

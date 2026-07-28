@@ -16,9 +16,10 @@ import { Skeleton } from '@/shared/ui/skeleton';
 interface OverviewPageProps {
   data: DashboardData;
   onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>) => Promise<void>;
+  timeZone: string;
 }
 
-export default function OverviewPage({ data, onStatusChange }: OverviewPageProps) {
+export default function OverviewPage({ data, onStatusChange, timeZone }: OverviewPageProps) {
   const { t, i18n } = useTranslation();
   const formatNumber = (value: number) => new Intl.NumberFormat(getFormattingLocale(i18n.language)).format(value);
 
@@ -66,7 +67,11 @@ export default function OverviewPage({ data, onStatusChange }: OverviewPageProps
 
       <DoctorWorkloadChart data={data.doctorStats} />
 
-      <RecentAppointmentsTable appointments={data.recentAppointments} onStatusChange={onStatusChange} />
+      <RecentAppointmentsTable
+        appointments={data.recentAppointments}
+        onStatusChange={onStatusChange}
+        timeZone={timeZone}
+      />
     </div>
   );
 }

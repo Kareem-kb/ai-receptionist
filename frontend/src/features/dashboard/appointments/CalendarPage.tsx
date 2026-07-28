@@ -9,9 +9,13 @@ import ResourceErrorState from '@/features/dashboard/ResourceErrorState';
 import { Card, CardContent } from '@/shared/ui/card';
 import { Skeleton } from '@/shared/ui/skeleton';
 
-interface CalendarPageProps { session: Session; onUpdated: (date: Date) => void }
+interface CalendarPageProps {
+  session: Session;
+  onUpdated: (date: Date) => void;
+  timeZone: string;
+}
 
-export default function CalendarPage({ session, onUpdated }: CalendarPageProps) {
+export default function CalendarPage({ session, onUpdated, timeZone }: CalendarPageProps) {
   const { t } = useTranslation();
   const load = useCallback((bypassCache: boolean) => getCalendar(session.access_token, bypassCache), [session.access_token]);
   const resource = usePollingResource(load, onUpdated);
@@ -29,6 +33,7 @@ export default function CalendarPage({ session, onUpdated }: CalendarPageProps) 
       <CalendarView
         appointments={resource.data?.appointments ?? []}
         doctors={resource.data?.doctors ?? []}
+        timeZone={timeZone}
         onCreate={(input: CreateAppointmentInput) => withStatus(() => createAppointment(session.access_token, input))}
         onReschedule={(id, input) => withStatus(() => rescheduleAppointment(session.access_token, id, input))}
         onStatusChange={(id, status) => withStatus(() => updateAppointmentStatus(session.access_token, id, status)).then(() => undefined)}

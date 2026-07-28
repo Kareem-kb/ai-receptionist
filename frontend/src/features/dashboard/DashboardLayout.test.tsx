@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -18,15 +18,18 @@ vi.mock('@/features/dashboard/overview/OverviewView', () => ({ default: () => <d
 vi.mock('@/features/dashboard/appointments/CalendarView', () => ({ default: () => <div>Calendar</div> }));
 vi.mock('@/features/dashboard/insights/InsightsView', () => ({ default: () => <div>Insights</div> }));
 vi.mock('@/features/dashboard/catalog/CatalogView', () => ({ default: () => <div>Catalog</div> }));
+vi.mock('@/features/dashboard/admin-users/AdminUsersPage', () => ({ default: () => <div>Admin users page</div> }));
 
 const session = {
   access_token: 'test-access-token',
   user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } },
 } as unknown as Session;
 const responseFor = (url: string) => {
+  if (url.includes('/me')) return { id: 'person-1', displayName: 'Admin', personType: 'administrator', role: 'admin' };
+  if (url.includes('/context')) return { businessName: 'Naseem Jeddah Medical Center', timeZone: 'Asia/Riyadh' };
   if (url.includes('/overview')) return { kpis: {}, recentAppointments: [], doctorStats: [] };
   if (url.includes('/calendar')) return { appointments: [], doctors: [] };
-  if (url.includes('/catalog')) return { access: {}, summary: {}, services: [], offers: [], doctorProfiles: [], careGuidance: [], recentChanges: [] };
+  if (url.includes('/catalog')) return { profile: null, openingHours: [], closures: [], categories: [], services: [], promotions: [], promotionServices: [], serviceComponents: [], people: [], personServices: [], personWorkingHours: [], knowledgeDocuments: [], clinicalRules: [] };
   return { range: {}, ai: {}, funnel: {}, cost: {}, appointments: {}, daily_activity: [], channel_breakdown: [], intent_breakdown: [], tool_breakdown: [], department_activity: [], health: {} };
 };
 
@@ -60,13 +63,30 @@ describe('Dashboard request scheduling', () => {
     );
 
     await act(async () => { await vi.dynamicImportSettled(); });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
     expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining(endpoint), expect.any(Object));
 
     await act(async () => vi.advanceTimersByTime(29_999));
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
 
     await act(async () => vi.advanceTimersByTime(1));
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('uses the database-backed role before opening administrator management', async () => {
+    render(
+      <MemoryRouter initialEntries={['/dashboard/admin-users']}>
+        <Routes>
+          <Route path="/dashboard/*" element={<DashboardLayout session={session} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Admin users page')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/dashboard/me', expect.any(Object));
   });
 });

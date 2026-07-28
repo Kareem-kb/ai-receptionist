@@ -8,6 +8,13 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/shared/ui/sideb
 import { getFormattingLocale } from '@/i18n';
 import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 import DashboardSidebar from './DashboardSidebar';
+import {
+  getDashboardContext,
+  getDashboardMe,
+  type DashboardContext,
+  type DashboardMe,
+} from './dashboard-session.api';
+import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
 
 const OverviewPage = lazy(() => import('@/features/dashboard/overview/OverviewPage'));
 const CalendarPage = lazy(() => import('@/features/dashboard/appointments/CalendarPage'));
@@ -60,11 +67,12 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [dashboardMe, setDashboardMe] = useState<DashboardMe | null>(null);
+  const [dashboardContext, setDashboardContext] = useState<DashboardContext | null>(null);
+  const [dashboardMeResolved, setDashboardMeResolved] = useState(false);
   const onUpdated = useCallback((date: Date) => setLastUpdated(date), []);
   const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
-  const role = String(session.user.app_metadata?.role ?? 'staff');
-  const canAccessCatalog = role === 'admin' || role === 'clinician';
-  const canManageAdmins = role === 'admin';
+  const canManageAdmins = dashboardMe?.role === 'admin';
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', {
         time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), {
@@ -79,12 +87,45 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
     setLastUpdated(null);
   }, [location.pathname]);
   useEffect(() => {
+    let active = true;
+    setDashboardMeResolved(false);
+    void Promise.all([
+      getDashboardMe(session.access_token),
+      getDashboardContext(session.access_token),
+    ])
+      .then(([person, context]) => {
+        if (active) {
+          setDashboardMe(person);
+          setDashboardContext(context);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDashboardMe(null);
+          setDashboardContext(null);
+        }
+      })
+      .finally(() => {
+        if (active) setDashboardMeResolved(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session.access_token]);
+  useEffect(() => {
     document.title = `${t(meta.title)} | ${t('sidebar.title')}`;
   }, [meta.title, t]);
 
+  const businessName = dashboardContext?.businessName ?? t('sidebar.title');
+  const timeZone = dashboardContext?.timeZone ?? JEDDAH_IANA_TIME_ZONE;
+
   return (
     <SidebarProvider>
-      <DashboardSidebar session={session} />
+      <DashboardSidebar
+        session={session}
+        role={dashboardMe?.role ?? 'staff'}
+        businessName={businessName}
+      />
       <SidebarInset>
         <PageHeader
           title={t(meta.title)}
@@ -93,29 +134,46 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
         <div className="flex flex-1 flex-col p-4 lg:p-6">
           <Suspense fallback={<DashboardContentSkeleton />}>
             <Routes>
-              <Route index element={<OverviewPage session={session} onUpdated={onUpdated} />} />
+              <Route
+                index
+                element={
+                  <OverviewPage
+                    session={session}
+                    onUpdated={onUpdated}
+                    timeZone={timeZone}
+                  />
+                }
+              />
               <Route
                 path="calendar"
-                element={<CalendarPage session={session} onUpdated={onUpdated} />}
+                element={
+                  <CalendarPage
+                    session={session}
+                    onUpdated={onUpdated}
+                    timeZone={timeZone}
+                  />
+                }
               />
               <Route
                 path="insights"
-                element={<InsightsPage session={session} onUpdated={onUpdated} />}
+                element={
+                  <InsightsPage
+                    session={session}
+                    onUpdated={onUpdated}
+                    timeZone={timeZone}
+                  />
+                }
               />
               <Route
                 path="catalog"
-                element={
-                  canAccessCatalog ? (
-                    <CatalogPage session={session} onUpdated={onUpdated} />
-                  ) : (
-                    <Navigate to="/dashboard" replace />
-                  )
-                }
+                element={<CatalogPage session={session} onUpdated={onUpdated} />}
               />
               <Route
                 path="admin-users"
                 element={
-                  canManageAdmins ? (
+                  !dashboardMeResolved ? (
+                    <DashboardContentSkeleton />
+                  ) : canManageAdmins ? (
                     <AdminUsersPage session={session} />
                   ) : (
                     <Navigate to="/dashboard" replace />

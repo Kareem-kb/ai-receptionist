@@ -116,6 +116,21 @@ export const extractSafeCatalogMetadata = (
       match_status: data.matchStatus,
     };
   }
+  if (toolName === 'list_active_promotions') {
+    const promotions = Array.isArray(data.promotions)
+      ? data.promotions.filter(
+          (item): item is Record<string, unknown> =>
+            item !== null && typeof item === 'object' && !Array.isArray(item)
+        )
+      : [];
+    return {
+      ...common,
+      promotion_ids: promotions
+        .map((promotion) => promotion.promotionId)
+        .filter((id): id is string => typeof id === 'string'),
+      choices_returned: promotions.length,
+    };
+  }
   if (toolName === 'find_qualified_doctors') {
     return {
       ...common,

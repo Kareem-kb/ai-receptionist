@@ -33,8 +33,10 @@ import {
   isServiceChoiceOfferFollowUp,
   isServiceChoiceSalesFollowUp,
   requirePriceResolutionToolArguments,
+  shouldForceActivePromotionList,
   shouldForcePriceResolution,
 } from './price-grounding.js';
+import { hasCurrentActivePromotionListResult } from './pricing-results.js';
 import { hasServiceDiscoveryResult, shouldForceServiceDiscovery } from './service-discovery.js';
 import { toolFailure } from '@/features/receptionist/tools/tool-result.js';
 
@@ -103,6 +105,10 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     ...strictToolOptions,
     tool_choice: 'list_services',
   });
+  const modelWithRequiredPromotionListTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'list_active_promotions',
+  });
   const modelWithToolsDisabled = model.bindTools(tools, {
     ...strictToolOptions,
     tool_choice: 'none',
@@ -151,18 +157,34 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
       if (message instanceof ToolMessage) return false;
       return !(message instanceof AIMessage && message.tool_calls?.length);
     });
-    const mustResolvePricing = shouldForcePriceResolution(state.messages);
+    const mustListActivePromotions = shouldForceActivePromotionList(state.messages);
+    const promotionListReady = hasCurrentActivePromotionListResult(state.messages);
+    const mustResolvePricing =
+      !mustListActivePromotions && shouldForcePriceResolution(state.messages);
     const serviceListReady = hasServiceDiscoveryResult(state.messages);
     const mustListServices = !mustResolvePricing && shouldForceServiceDiscovery(state.messages);
     const contextualSalesFollowUp = isContextualSalesFollowUp(state.messages);
     const serviceChoiceSalesFollowUp = isServiceChoiceSalesFollowUp(state.messages);
     const serviceChoiceOfferFollowUp = isServiceChoiceOfferFollowUp(state.messages);
+    const configuredClinicName =
+      typeof config.configurable?.clinicName === 'string'
+        ? config.configurable.clinicName
+        : undefined;
+    const configuredClinicTimeZone =
+      typeof config.configurable?.clinicTimeZone === 'string'
+        ? config.configurable.clinicTimeZone
+        : undefined;
     const system = new SystemMessage(
       [
-        (dependencies.systemPrompt ?? getAgentSystemPrompt)(),
+        dependencies.systemPrompt
+          ? dependencies.systemPrompt()
+          : getAgentSystemPrompt(configuredClinicName),
         getCurrentSystemContext(state.messages),
         mustResolvePricing
           ? '[Deterministic Pricing Rule] Call resolve_service now with includePricing=true before answering.'
+          : undefined,
+        mustListActivePromotions
+          ? '[Deterministic Promotion Rule] Call list_active_promotions now before answering.'
           : undefined,
         mustListServices
           ? '[Deterministic Service Discovery Rule] Call list_services now before answering.'
@@ -173,18 +195,24 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
         mustResolvePricing && serviceChoiceSalesFollowUp
           ? '[Deterministic Pricing Clarification] The current message uniquely selects one of the preceding service candidates. Resolve that selected service and include active promotions only when requested.'
           : undefined,
-        `Clinic time: ${(dependencies.clinicTime ?? formatClinicDateTimeForPrompt)()}.`,
+        `Clinic time: ${
+          dependencies.clinicTime
+            ? dependencies.clinicTime()
+            : formatClinicDateTimeForPrompt(new Date(), configuredClinicTimeZone)
+        }.`,
       ]
         .filter(Boolean)
         .join('\n\n')
     );
-    const activeModel = mustResolvePricing
-      ? modelWithRequiredPriceTool
-      : mustListServices
-        ? modelWithRequiredServiceListTool
-        : serviceListReady
-          ? modelWithToolsDisabled
-          : modelWithTools;
+    const activeModel = mustListActivePromotions
+      ? modelWithRequiredPromotionListTool
+      : mustResolvePricing
+        ? modelWithRequiredPriceTool
+        : mustListServices
+          ? modelWithRequiredServiceListTool
+          : serviceListReady || promotionListReady
+            ? modelWithToolsDisabled
+            : modelWithTools;
     const safetyIdentifier = config.configurable?.openaiSafetyIdentifier;
     const response = await activeModel.invoke([system, ...messages], {
       ...config,

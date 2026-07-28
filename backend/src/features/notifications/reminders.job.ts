@@ -13,6 +13,7 @@ interface ReminderRow {
   start_time: Date;
   doctor_name: string;
   doctor_name_ar: string | null;
+  timezone: string;
 }
 
 const getReminderLanguage = async (customerId: string): Promise<ReminderLanguage> => {
@@ -37,10 +38,12 @@ const claimDueReminders = async (): Promise<ReminderRow[]> => {
        booking.phone_ciphertext,
        booking.starts_at AS start_time,
        person.display_name AS doctor_name,
-       person.professional_data->>'display_name_ar' AS doctor_name_ar
+       person.professional_data->>'display_name_ar' AS doctor_name_ar,
+       profile.timezone
      FROM engagement.claim_due_notification_jobs('reminder', now(), 100) AS job
      JOIN scheduling.bookings AS booking ON booking.id = job.booking_id
      JOIN business.people AS person ON person.id = booking.person_id
+     JOIN business.profile AS profile ON profile.id = 1
      WHERE job.job_type = 'reminder'
        AND booking.status = 'confirmed'
        AND booking.starts_at > now()
@@ -90,7 +93,11 @@ export const runReminderCycle = async () => {
     try {
       const patientPhone = decryptExternalId(row.phone_ciphertext);
       const language = await getReminderLanguage(row.customer_id);
-      const time = formatReminderAppointmentTime(new Date(row.start_time), language);
+      const time = formatReminderAppointmentTime(
+        new Date(row.start_time),
+        language,
+        row.timezone
+      );
       if (!(await reminderIsStillCurrent(row))) {
         await finishJob(row.job_id, 'failed', undefined, 'booking_changed');
         continue;

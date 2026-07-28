@@ -14,6 +14,7 @@ import {
 } from '@/features/receptionist/tools/identity.tools.js';
 import {
   findQualifiedDoctorsTool,
+  listActivePromotionsTool,
   listServicesTool,
   resolveServiceTool,
 } from '@/features/receptionist/tools/catalog.tools.js';
@@ -21,6 +22,7 @@ import { getClinicOperationsTool } from '@/features/receptionist/tools/clinic.to
 
 export const agentTools: StructuredToolInterface[] = [
   resolveServiceTool,
+  listActivePromotionsTool,
   listServicesTool,
   findQualifiedDoctorsTool,
   getClinicOperationsTool,

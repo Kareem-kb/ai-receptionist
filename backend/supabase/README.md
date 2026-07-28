@@ -7,7 +7,7 @@ supabase/
   config.toml
   schemas/       human-readable desired state
   migrations/    deployment history
-  seed.sql       sanitized local starter data
+  seed.sql       fictional Jeddah data for a dedicated demo project
   tests/         database acceptance checks
 ```
 
@@ -16,7 +16,20 @@ The numbered schema filenames define dependency order. For example,
 business-owned people and audit functions. The numbers are ordering prefixes,
 not migration versions.
 
-## Clean local rebuild
+## Hosted demo project
+
+The deployed demo uses a dedicated hosted Supabase project. Before applying
+`seed.sql`, confirm that the project is empty or already contains the Naseem
+demo clinic. The seed refuses to replace a different business profile.
+
+Run the complete `seed.sql` in the hosted project's Supabase SQL Editor. It
+creates the clinic catalog, four doctors, schedules, and the initial dashboard
+Auth user. It does not create fake patients, appointments, conversations,
+messages, or AI runs. After it succeeds, immediately change the demo owner's
+password in **Authentication → Users**. Do not use this seed for a live clinic,
+customer, staging, or production database.
+
+## Optional clean local rebuild
 
 Prerequisites:
 
@@ -30,12 +43,33 @@ This is destructive to the local Supabase database:
 cd backend
 supabase start
 supabase db reset --local
+supabase status -o env
 ```
 
 `db reset --local` rebuilds the database from
 `supabase/migrations/20260725151951_initial_schema.sql`, then loads
 `supabase/seed.sql`. Never add `--linked` and never pass a production database
 URL to the reset command.
+
+Use the `API_URL`, `ANON_KEY`, and `DB_URL` printed by the status command for
+the local backend and frontend environment files. Both applications must point
+to this same local Supabase instance for the seeded dashboard login to work.
+
+The seed creates a complete fictional demo clinic:
+
+```text
+Business: Naseem Jeddah Medical Center
+Timezone: Asia/Riyadh (Jeddah, Saudi Arabia)
+Email: owner@naseem-clinic.test
+Password: DemoJeddah2026!
+```
+
+The seed includes four doctors, SAR services, a package, active promotions,
+opening and working hours, approved clinical rules, and approved knowledge.
+It intentionally excludes patients, appointments, conversations, messages,
+and AI activity. These records are only for a dedicated demo project. Rotate
+the initial password after hosted deployment and never apply `seed.sql` to a
+live clinic, customer, staging, or production database.
 
 To verify migration history:
 

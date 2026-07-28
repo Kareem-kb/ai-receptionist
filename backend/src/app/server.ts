@@ -6,7 +6,7 @@ import { assertDatabaseReady, pool } from '@/platform/database/pool.js';
 export async function startServer() {
   await initializeCheckpointer();
   await assertDatabaseReady();
-  startBackgroundJobs();
+  await startBackgroundJobs();
 
   const app = createApp();
   const port = process.env.PORT || 3000;

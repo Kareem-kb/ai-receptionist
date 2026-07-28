@@ -88,7 +88,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM catalog.service_discovery_v
-    WHERE service_id = '00000000-0000-0000-0000-000000000304'
+    WHERE service_id = '40000000-0000-4000-8000-000000000311'
   ) THEN
     RAISE EXCEPTION 'Draft service is visible in compact discovery.';
   END IF;
@@ -96,8 +96,8 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1
     FROM catalog.service_discovery_v
-    WHERE service_id = '00000000-0000-0000-0000-000000000302'
-      AND keywords @> ARRAY['تحليل دم']
+    WHERE service_id = '40000000-0000-4000-8000-000000000303'
+      AND keywords @> ARRAY['استشارة أطفال']
   ) THEN
     RAISE EXCEPTION 'Multilingual service keyword is unavailable.';
   END IF;
@@ -111,8 +111,8 @@ BEGIN
       duration_minutes,
       publication_status
     ) VALUES (
-      '00000000-0000-0000-0000-00000000f001',
-      '00000000-0000-0000-0000-000000000201',
+      '00000000-0000-4000-8000-00000000f001',
+      '30000000-0000-4000-8000-000000000201',
       'Invalid status service',
       1,
       15,
@@ -126,7 +126,7 @@ BEGIN
   BEGIN
     UPDATE catalog.promotions
     SET publication_status = 'published'
-    WHERE id = '00000000-0000-0000-0000-000000000401';
+    WHERE id = '50000000-0000-4000-8000-000000000401';
     RAISE EXCEPTION 'Third promotion status was unexpectedly accepted.';
   EXCEPTION
     WHEN check_violation THEN NULL;
@@ -135,7 +135,7 @@ BEGIN
   BEGIN
     UPDATE knowledge.documents
     SET publication_status = 'published'
-    WHERE id = '00000000-0000-0000-0000-000000000901';
+    WHERE id = '70000000-0000-4000-8000-000000000901';
     RAISE EXCEPTION 'Third knowledge status was unexpectedly accepted.';
   EXCEPTION
     WHEN check_violation THEN NULL;
@@ -144,7 +144,7 @@ BEGIN
   BEGIN
     UPDATE clinical.service_rules
     SET publication_status = 'published'
-    WHERE id = '00000000-0000-0000-0000-000000000a01';
+    WHERE id = '60000000-0000-4000-8000-000000000a01';
     RAISE EXCEPTION 'Third clinical status was unexpectedly accepted.';
   EXCEPTION
     WHEN check_violation THEN NULL;
@@ -152,7 +152,7 @@ BEGIN
 
   PERFORM set_config(
     'request.jwt.claim.sub',
-    '00000000-0000-0000-0000-00000000a001',
+    '10000000-0000-4000-8000-000000000001',
     true
   );
   IF NOT business.is_dashboard_user() THEN
@@ -161,7 +161,7 @@ BEGIN
 
   PERFORM set_config(
     'request.jwt.claim.sub',
-    '00000000-0000-0000-0000-00000000ffff',
+    '00000000-0000-4000-8000-00000000ffff',
     true
   );
   IF business.is_dashboard_user() THEN
@@ -197,57 +197,71 @@ BEGIN
   IF (
     SELECT count(*)
     FROM (
-      SELECT qualification.person_id
-      FROM scheduling.person_services AS qualification
-      JOIN business.people AS person ON person.id = qualification.person_id
+      SELECT person.id
+      FROM business.people AS person
+      JOIN scheduling.person_services AS qualification
+        ON qualification.person_id = person.id
       WHERE person.is_bookable
-        AND qualification.service_id = ANY(ARRAY[
-          '00000000-0000-0000-0000-000000000301',
-          '00000000-0000-0000-0000-000000000302',
-          '00000000-0000-0000-0000-000000000303'
-        ]::UUID[])
-      GROUP BY qualification.person_id
-      HAVING count(DISTINCT qualification.service_id) = 3
-    ) AS common_people
-  ) <> 2 THEN
-    RAISE EXCEPTION 'Expected two people qualified for all three services.';
+      GROUP BY person.id
+      HAVING count(DISTINCT qualification.service_id) >= 1
+    ) AS qualified_people
+  ) <> 4 THEN
+    RAISE EXCEPTION 'Expected four bookable doctors with service qualifications.';
   END IF;
 
+  INSERT INTO engagement.customers (id, display_name) VALUES (
+    '80000000-0000-4000-8000-000000000501',
+    'Acceptance Test Customer'
+  );
+
+  INSERT INTO engagement.conversations (
+    id,
+    customer_id,
+    status,
+    started_at,
+    last_activity_at
+  ) VALUES (
+    'a0000000-0000-4000-8000-000000000601',
+    '80000000-0000-4000-8000-000000000501',
+    'open',
+    now(),
+    now()
+  );
+
   test_booking_id := scheduling.create_confirmed_booking(
-    '00000000-0000-0000-0000-000000000101',
+    '20000000-0000-4000-8000-000000000101',
     '2030-02-01 09:00:00+00',
     ARRAY[
-      '00000000-0000-0000-0000-000000000301',
-      '00000000-0000-0000-0000-000000000302',
-      '00000000-0000-0000-0000-000000000303'
+      '40000000-0000-4000-8000-000000000301',
+      '40000000-0000-4000-8000-000000000302'
     ]::UUID[],
-    '00000000-0000-0000-0000-000000000501',
+    '80000000-0000-4000-8000-000000000501',
     'Sample Customer',
     NULL,
     NULL,
-    '00000000-0000-0000-0000-000000000811'
+    '00000000-0000-4000-8000-000000000811'
   );
 
-  IF test_booking_id <> '00000000-0000-0000-0000-000000000811'
+  IF test_booking_id <> '00000000-0000-4000-8000-000000000811'
     OR (
       SELECT count(*)
       FROM scheduling.booking_services
       WHERE booking_id = test_booking_id
-    ) <> 3
+    ) <> 2
   THEN
-    RAISE EXCEPTION 'Three-service confirmed booking was not created correctly.';
+    RAISE EXCEPTION 'Two-service confirmed booking was not created correctly.';
   END IF;
 
   BEGIN
     PERFORM scheduling.create_confirmed_booking(
-      '00000000-0000-0000-0000-000000000101',
+      '20000000-0000-4000-8000-000000000101',
       '2030-02-01 09:15:00+00',
-      ARRAY['00000000-0000-0000-0000-000000000301']::UUID[],
+      ARRAY['40000000-0000-4000-8000-000000000301']::UUID[],
       NULL,
       NULL,
       NULL,
       NULL,
-      '00000000-0000-0000-0000-000000000812'
+      '00000000-0000-4000-8000-000000000812'
     );
     RAISE EXCEPTION 'Same-performer overlap was unexpectedly accepted.';
   EXCEPTION
@@ -255,29 +269,25 @@ BEGIN
   END;
 
   PERFORM scheduling.create_confirmed_booking(
-    '00000000-0000-0000-0000-000000000102',
+    '20000000-0000-4000-8000-000000000102',
     '2030-02-01 09:00:00+00',
-    ARRAY[
-      '00000000-0000-0000-0000-000000000301',
-      '00000000-0000-0000-0000-000000000302',
-      '00000000-0000-0000-0000-000000000303'
-    ]::UUID[],
+    ARRAY['40000000-0000-4000-8000-000000000303']::UUID[],
     NULL,
     NULL,
     NULL,
     NULL,
-    '00000000-0000-0000-0000-000000000813'
+    '00000000-0000-4000-8000-000000000813'
   );
 
   PERFORM scheduling.create_confirmed_booking(
-    '00000000-0000-0000-0000-000000000101',
+    '20000000-0000-4000-8000-000000000101',
     '2030-02-01 11:00:00+00',
-    ARRAY['00000000-0000-0000-0000-000000000301']::UUID[],
+    ARRAY['40000000-0000-4000-8000-000000000301']::UUID[],
     NULL,
     NULL,
     NULL,
     NULL,
-    '00000000-0000-0000-0000-000000000814'
+    '00000000-0000-4000-8000-000000000814'
   );
 
   SELECT quoted_price
@@ -288,7 +298,7 @@ BEGIN
 
   UPDATE catalog.services
   SET price = price + 10
-  WHERE id = '00000000-0000-0000-0000-000000000301';
+  WHERE id = '40000000-0000-4000-8000-000000000301';
 
   IF (
     SELECT quoted_price
@@ -299,26 +309,71 @@ BEGIN
     RAISE EXCEPTION 'Booking price snapshot changed with current service price.';
   END IF;
 
+  INSERT INTO knowledge.documents (
+    id,
+    document_type,
+    source_content,
+    content_hash,
+    publication_status
+  ) VALUES (
+    '70000000-0000-4000-8000-00000000f902',
+    'clinic_faq',
+    'Draft acceptance-test document.',
+    encode(
+      extensions.digest('Draft acceptance-test document.', 'sha256'),
+      'hex'
+    ),
+    'draft'
+  );
+
+  INSERT INTO knowledge.document_chunks (
+    id,
+    document_id,
+    ordinal,
+    content,
+    embedding
+  ) VALUES (
+    '71000000-0000-4000-8000-00000000f912',
+    '70000000-0000-4000-8000-00000000f902',
+    1,
+    'Draft acceptance-test chunk.',
+    array_fill(0::REAL, ARRAY[3072])::extensions.vector(3072)
+  );
+
   IF EXISTS (
     SELECT 1
     FROM knowledge.approved_chunks_v
-    WHERE document_id = '00000000-0000-0000-0000-000000000902'
+    WHERE document_id = '70000000-0000-4000-8000-00000000f902'
   ) OR NOT EXISTS (
     SELECT 1
     FROM knowledge.approved_chunks_v
-    WHERE document_id = '00000000-0000-0000-0000-000000000901'
+    WHERE document_id = '70000000-0000-4000-8000-000000000901'
   ) THEN
     RAISE EXCEPTION 'Approved-only RAG filtering is incorrect.';
   END IF;
 
+  INSERT INTO clinical.service_rules (
+    id,
+    service_id,
+    rule_type,
+    rule_text,
+    publication_status
+  ) VALUES (
+    '60000000-0000-4000-8000-00000000fa02',
+    '40000000-0000-4000-8000-000000000308',
+    'preparation',
+    'Draft acceptance-test rule.',
+    'draft'
+  );
+
   IF EXISTS (
     SELECT 1
     FROM clinical.approved_service_rules_v
-    WHERE rule_id = '00000000-0000-0000-0000-000000000a02'
+    WHERE rule_id = '60000000-0000-4000-8000-00000000fa02'
   ) OR NOT EXISTS (
     SELECT 1
     FROM clinical.approved_service_rules_v
-    WHERE rule_id = '00000000-0000-0000-0000-000000000a01'
+    WHERE rule_id = '60000000-0000-4000-8000-000000000a01'
   ) THEN
     RAISE EXCEPTION 'Approved-only clinical-rule filtering is incorrect.';
   END IF;
@@ -332,16 +387,16 @@ BEGIN
     completed_at
   ) VALUES
     (
-      '00000000-0000-0000-0000-00000000b001',
-      '00000000-0000-0000-0000-000000000601',
+      '00000000-0000-4000-8000-00000000b001',
+      'a0000000-0000-4000-8000-000000000601',
       'completed',
       '2024-01-01 00:00:00+00',
       '2024-01-02 00:00:00+00',
       '2024-01-02 00:00:00+00'
     ),
     (
-      '00000000-0000-0000-0000-00000000b002',
-      '00000000-0000-0000-0000-000000000601',
+      '00000000-0000-4000-8000-00000000b002',
+      'a0000000-0000-4000-8000-000000000601',
       'completed',
       '2026-01-01 00:00:00+00',
       '2026-01-02 00:00:00+00',
@@ -355,19 +410,19 @@ BEGIN
     completed_at
   ) VALUES
     (
-      '00000000-0000-0000-0000-00000000b011',
+      '00000000-0000-4000-8000-00000000b011',
       'failed',
       '2024-01-01 00:00:00+00',
       '2024-01-01 00:01:00+00'
     ),
     (
-      '00000000-0000-0000-0000-00000000b012',
+      '00000000-0000-4000-8000-00000000b012',
       'succeeded',
       '2026-01-01 00:00:00+00',
       '2026-01-01 00:01:00+00'
     ),
     (
-      '00000000-0000-0000-0000-00000000b013',
+      '00000000-0000-4000-8000-00000000b013',
       'running',
       '2024-01-01 00:00:00+00',
       NULL
@@ -382,15 +437,15 @@ BEGIN
     OR cleanup_result->>'deleted_ai_runs' <> '1'
     OR EXISTS (
       SELECT 1 FROM automation.service_request_sets
-      WHERE id = '00000000-0000-0000-0000-00000000b001'
+      WHERE id = '00000000-0000-4000-8000-00000000b001'
     )
     OR EXISTS (
       SELECT 1 FROM automation.ai_runs
-      WHERE id = '00000000-0000-0000-0000-00000000b011'
+      WHERE id = '00000000-0000-4000-8000-00000000b011'
     )
     OR NOT EXISTS (
       SELECT 1 FROM automation.ai_runs
-      WHERE id = '00000000-0000-0000-0000-00000000b013'
+      WHERE id = '00000000-0000-4000-8000-00000000b013'
     )
   THEN
     RAISE EXCEPTION 'One-year operational retention behavior is incorrect: %',
@@ -406,7 +461,7 @@ BEGIN
     updated_at
   ) VALUES
     (
-      '00000000-0000-0000-0000-00000000b021',
+      '00000000-0000-4000-8000-00000000b021',
       'inbound',
       'customer_message',
       'processed',
@@ -414,7 +469,7 @@ BEGIN
       '2026-03-24 00:00:00+00'
     ),
     (
-      '00000000-0000-0000-0000-00000000b022',
+      '00000000-0000-4000-8000-00000000b022',
       'inbound',
       'customer_message',
       'processed',
@@ -428,14 +483,14 @@ BEGIN
       '2026-07-25 00:00:00+00',
       100
     )
-    WHERE message_id = '00000000-0000-0000-0000-00000000b021'
+    WHERE message_id = '00000000-0000-4000-8000-00000000b021'
   ) OR EXISTS (
     SELECT 1
     FROM engagement.whatsapp_message_retention_candidates(
       '2026-07-25 00:00:00+00',
       100
     )
-    WHERE message_id = '00000000-0000-0000-0000-00000000b022'
+    WHERE message_id = '00000000-0000-4000-8000-00000000b022'
   ) THEN
     RAISE EXCEPTION 'Four-calendar-month WhatsApp cutoff is incorrect.';
   END IF;

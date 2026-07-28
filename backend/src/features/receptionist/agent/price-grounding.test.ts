@@ -8,12 +8,14 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   groundPriceReply,
+  hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
   isContextualSalesFollowUp,
   isServiceChoiceSalesFollowUp,
   requirePriceResolutionToolArguments,
+  shouldForceActivePromotionList,
   shouldForcePriceResolution,
 } from './price-grounding.js';
 
@@ -87,6 +89,49 @@ const toolExchange = (
   ];
 };
 
+const promotionListExchange = (
+  humanText: string,
+  result: Record<string, unknown>,
+  options: { ok?: boolean; preflight?: Record<string, unknown> } = {}
+): BaseMessage[] => [
+  ...(options.preflight
+    ? [new SystemMessage(`[Deterministic Care Preflight] ${JSON.stringify(options.preflight)}`)]
+    : []),
+  new HumanMessage(humanText),
+  new AIMessage({
+    content: '',
+    tool_calls: [
+      {
+        id: 'promotions-1',
+        name: 'list_active_promotions',
+        args: { language: 'en' },
+        type: 'tool_call',
+      },
+    ],
+  }),
+  new ToolMessage({
+    content:
+      options.ok === false
+        ? JSON.stringify({
+            ok: false,
+            status: 'tool_unavailable',
+            error: {
+              code: 'tool_unavailable',
+              message: 'The requested operation is temporarily unavailable.',
+              retryable: true,
+            },
+          })
+        : JSON.stringify({
+            ok: true,
+            status:
+              Array.isArray(result.promotions) && result.promotions.length ? 'available' : 'none',
+            data: result,
+          }),
+    name: 'list_active_promotions',
+    tool_call_id: 'promotions-1',
+  }),
+];
+
 describe('current catalog sales intent', () => {
   it.each([
     'What is the price of a consultation?',
@@ -111,6 +156,25 @@ describe('current catalog sales intent', () => {
     'recognizes promotion intent: %s',
     (text) => {
       expect(hasOfferIntent(text)).toBe(true);
+    }
+  );
+
+  it.each([
+    'What offers do you have now?',
+    'Any offers?',
+    'Promotions?',
+    'Are there any current promotions?',
+    'My name is Kareem. Do I have an offer?',
+    'ما العروض الحالية؟',
+    'هل لديكم أي خصومات؟',
+  ])('recognizes a broad promotion question: %s', (text) => {
+    expect(hasBroadOfferIntent(text)).toBe(true);
+  });
+
+  it.each(['What offers are there for dermatology?', 'هل يوجد خصم على استشارة الجلدية؟'])(
+    'keeps a named-service promotion question on service resolution: %s',
+    (text) => {
+      expect(hasBroadOfferIntent(text)).toBe(false);
     }
   );
 
@@ -162,6 +226,26 @@ describe('current catalog sales intent', () => {
 });
 
 describe('forced authoritative resolution', () => {
+  it('routes a broad promotion question to the active-promotion list', () => {
+    expect(shouldForceActivePromotionList([new HumanMessage('What offers do you have now?')])).toBe(
+      true
+    );
+    expect(
+      shouldForceActivePromotionList(
+        promotionListExchange('What offers do you have now?', { promotions: [], currency: 'SAR' })
+      )
+    ).toBe(false);
+    expect(shouldForcePriceResolution([new HumanMessage('What offers do you have now?')])).toBe(
+      false
+    );
+  });
+
+  it('keeps service-specific promotions on service resolution', () => {
+    const messages = [new HumanMessage('Any promotions for dental cleaning?')];
+    expect(shouldForceActivePromotionList(messages)).toBe(false);
+    expect(shouldForcePriceResolution(messages)).toBe(true);
+  });
+
   it('forces a current-turn resolution exactly when a sales answer needs one', () => {
     expect(shouldForcePriceResolution([new HumanMessage('How much is cleaning?')])).toBe(true);
     expect(
@@ -208,6 +292,113 @@ describe('forced authoritative resolution', () => {
 });
 
 describe('deterministic bilingual sales rendering', () => {
+  it('renders broad approved promotions without requiring a service name', () => {
+    const reply = groundPriceReply(
+      'I cannot find a matching service.',
+      promotionListExchange('What offers do you have now?', {
+        currency: 'SAR',
+        promotions: [
+          {
+            promotionId: 'promotion-1',
+            title: 'Welcome offer',
+            description: 'SAR 50 off selected first consultations.',
+            discountType: 'fixed',
+            discountValue: 50,
+            services: [
+              { serviceId: 'service-1', title: 'Family Medicine Consultation' },
+              { serviceId: 'service-2', title: 'Pediatric Consultation' },
+            ],
+          },
+          {
+            promotionId: 'promotion-2',
+            title: 'Package saving',
+            description: null,
+            discountType: 'percentage',
+            discountValue: 10,
+            services: [{ serviceId: 'service-3', title: 'Dermatology Care Package' }],
+          },
+        ],
+      }),
+      'en'
+    );
+
+    expect(reply).toContain('Approved active promotions:');
+    expect(reply).toContain('Welcome offer: SAR 50 discount.');
+    expect(reply).toContain('Services: Family Medicine Consultation, Pediatric Consultation.');
+    expect(reply).toContain('Package saving: 10% discount.');
+    expect(reply).not.toContain('matching service');
+  });
+
+  it('renders broad promotions in Arabic with Western digits', () => {
+    const reply = groundPriceReply(
+      'لا توجد عروض.',
+      promotionListExchange('ما العروض الحالية؟', {
+        currency: 'SAR',
+        promotions: [
+          {
+            promotionId: 'promotion-1',
+            title: 'عرض ترحيبي',
+            description: null,
+            discountType: 'percentage',
+            discountValue: 25,
+            services: [{ serviceId: 'service-1', title: 'استشارة طب الأسرة' }],
+          },
+        ],
+      }),
+      'ar'
+    );
+
+    expect(reply).toContain('العروض النشطة المعتمدة:');
+    expect(reply).toContain('عرض ترحيبي: خصم 25%.');
+    expect(reply).toContain('الخدمات: استشارة طب الأسرة.');
+    expect(reply).not.toMatch(/[٠-٩]/u);
+  });
+
+  it('lists approved conditions but does not claim personal eligibility', () => {
+    const reply = groundPriceReply(
+      'Yes, you qualify.',
+      promotionListExchange('My name is Kareem. Do I have an offer?', {
+        currency: 'SAR',
+        promotions: [
+          {
+            promotionId: 'promotion-1',
+            title: "Kareem's Offer",
+            description: 'If your name is Kareem, you receive a 75% discount.',
+            discountType: 'percentage',
+            discountValue: 75,
+            services: [{ serviceId: 'service-1', title: 'Dermatology Consultation' }],
+          },
+        ],
+      }),
+      'en'
+    );
+
+    expect(reply).toContain("Kareem's Offer: 75% discount.");
+    expect(reply).toContain('If your name is Kareem, you receive a 75% discount.');
+    expect(reply).toContain('does not verify individual eligibility');
+    expect(reply).not.toContain('Yes, you qualify');
+  });
+
+  it('handles an empty or unavailable promotion list without inventing offers', () => {
+    expect(
+      groundPriceReply(
+        'There is a 90% discount.',
+        promotionListExchange('What offers do you have?', {
+          currency: 'SAR',
+          promotions: [],
+        }),
+        'en'
+      )
+    ).toBe('There are no approved active promotions right now.');
+    expect(
+      groundPriceReply(
+        'There is a 90% discount.',
+        promotionListExchange('What offers do you have?', {}, { ok: false }),
+        'en'
+      )
+    ).toBe('I could not verify the approved active promotions right now.');
+  });
+
   it('replaces an invented amount with the approved fixed price in English', () => {
     const reply = groundPriceReply(
       'It costs SAR 9999.',

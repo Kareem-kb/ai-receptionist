@@ -14,6 +14,7 @@ describe('lean receptionist graph', () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([
       'resolve_service',
+      'list_active_promotions',
       'list_services',
       'find_qualified_doctors',
       'get_clinic_operations',
@@ -45,6 +46,7 @@ describe('lean receptionist graph', () => {
     expect(prompt).toContain(
       'Never answer a service, procedure, package, promotion, insurance, or price question from memory'
     );
+    expect(prompt).toContain('Use list_active_promotions for a broad question');
     expect(prompt).toContain(
       'Never claim that an action succeeded unless the corresponding tool explicitly returned success'
     );
@@ -64,6 +66,7 @@ describe('lean receptionist graph', () => {
     expect(graph).toContain('useResponsesApi: true');
     expect(graph).toContain('bindTools(tools');
     expect(graph).toContain("tool_choice: 'list_services'");
+    expect(graph).toContain("tool_choice: 'list_active_promotions'");
     expect(graph).toContain('shouldForceServiceDiscovery(state.messages)');
     expect(graph).toContain("tool_choice: 'none'");
     expect(graph).toContain('hasServiceDiscoveryResult(state.messages)');

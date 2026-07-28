@@ -4,7 +4,6 @@ import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { z } from 'zod';
 import {
   authenticatedPerson,
-  requireAdmin,
   requireCatalogAccess,
 } from '@/platform/auth/auth.middleware.js';
 import { pool } from '@/platform/database/pool.js';
@@ -51,7 +50,17 @@ const personInput = z.object({
   description: z.string().trim().max(4000).nullable().optional(),
   spokenLanguages: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
   isBookable: z.boolean().default(false),
-  professionalData: z.record(z.string(), z.unknown()).default({}),
+  professionalData: z
+    .object({
+      display_name_ar: z.string().trim().max(160).nullable().optional(),
+      department: z.string().trim().max(160).nullable().optional(),
+      specialty: z.string().trim().max(160).nullable().optional(),
+      rank: z.string().trim().max(120).nullable().optional(),
+      expertise_en: z.array(z.string().trim().min(1).max(160)).max(50).optional(),
+      expertise_ar: z.array(z.string().trim().min(1).max(160)).max(50).optional(),
+    })
+    .strict()
+    .default({}),
   serviceIds: z.array(z.string().uuid()).default([]),
 });
 const clinicalRuleInput = z.object({
@@ -75,10 +84,7 @@ const businessProfileInput = z.object({
     .string()
     .trim()
     .regex(/^[A-Z]{3}$/),
-  defaultLanguage: z
-    .string()
-    .trim()
-    .regex(/^[a-z]{2}$/),
+  defaultLanguage: z.literal('en'),
   timezone: z.string().trim().min(1).max(120),
   phone: z.string().trim().max(40).nullable().optional(),
   whatsappAccountId: z.string().trim().max(200).nullable().optional(),
@@ -97,6 +103,20 @@ const workingHoursInput = z
     })
   )
   .max(50);
+const closureInput = z
+  .array(
+    z.object({
+      closedOn: z.string().date(),
+      reason: z.string().trim().max(500).nullable().optional(),
+    })
+  )
+  .max(730);
+
+const hasDuplicateOpeningHours = (rows: z.infer<typeof workingHoursInput>) =>
+  new Set(rows.map((row) => `${row.dayOfWeek}:${row.startLocal}:${row.endLocal}`)).size !==
+  rows.length;
+const hasDuplicateClosures = (rows: z.infer<typeof closureInput>) =>
+  new Set(rows.map((row) => row.closedOn)).size !== rows.length;
 
 const issue = (error: z.ZodError) => error.issues[0]?.message ?? 'Invalid request';
 const actorId = (request: Parameters<typeof authenticatedPerson>[0]) =>
@@ -132,7 +152,8 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
           ORDER BY day_of_week, start_local`
       ),
       pool.query(
-        `SELECT closed_on, reason, created_at
+        `SELECT to_char(closed_on, 'YYYY-MM-DD') AS closed_on,
+                reason, created_at
            FROM scheduling.closures
           ORDER BY closed_on`
       ),
@@ -215,7 +236,7 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
   }
 });
 
-catalogDashboardRouter.patch('/catalog/profile', requireAdmin, async (req, res) => {
+catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (req, res) => {
   const parsed = businessProfileInput.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
   const value = parsed.data;
@@ -259,6 +280,83 @@ catalogDashboardRouter.patch('/catalog/profile', requireAdmin, async (req, res) 
   } catch (error) {
     console.error('Failed to update business profile:', error);
     res.status(409).json({ error: 'Business profile could not be updated' });
+  }
+});
+
+catalogDashboardRouter.put('/catalog/opening-hours', requireCatalogAccess, async (req, res) => {
+  const parsed = workingHoursInput.safeParse(req.body?.openingHours);
+  if (
+    !parsed.success ||
+    parsed.data.some((row) => row.startLocal >= row.endLocal) ||
+    hasDuplicateOpeningHours(parsed.data)
+  ) {
+    return void res.status(400).json({ error: 'Invalid opening hours' });
+  }
+  try {
+    const result = await withTransaction(async (client) => {
+      await client.query('DELETE FROM scheduling.opening_hours');
+      if (parsed.data.length) {
+        await client.query(
+          `INSERT INTO scheduling.opening_hours (day_of_week, start_local, end_local)
+           SELECT input.day_of_week, input.start_local, input.end_local
+             FROM unnest(
+               $1::smallint[],
+               $2::time[],
+               $3::time[]
+             ) AS input(day_of_week, start_local, end_local)`,
+          [
+            parsed.data.map((row) => row.dayOfWeek),
+            parsed.data.map((row) => row.startLocal),
+            parsed.data.map((row) => row.endLocal),
+          ]
+        );
+      }
+      return client.query(
+        `SELECT day_of_week, start_local, end_local
+           FROM scheduling.opening_hours
+          ORDER BY day_of_week, start_local`
+      );
+    }, actorId(req));
+    res.json({ openingHours: result.rows });
+  } catch (error) {
+    console.error('Failed to save opening hours:', error);
+    res.status(409).json({ error: 'Opening hours could not be saved' });
+  }
+});
+
+catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req, res) => {
+  const parsed = closureInput.safeParse(req.body?.closures);
+  if (!parsed.success || hasDuplicateClosures(parsed.data)) {
+    return void res.status(400).json({ error: 'Invalid closure dates' });
+  }
+  try {
+    const result = await withTransaction(async (client) => {
+      await client.query('DELETE FROM scheduling.closures');
+      if (parsed.data.length) {
+        await client.query(
+          `INSERT INTO scheduling.closures (closed_on, reason)
+           SELECT input.closed_on, input.reason
+             FROM unnest(
+               $1::date[],
+               $2::text[]
+             ) AS input(closed_on, reason)`,
+          [
+            parsed.data.map((row) => row.closedOn),
+            parsed.data.map((row) => row.reason ?? null),
+          ]
+        );
+      }
+      return client.query(
+        `SELECT to_char(closed_on, 'YYYY-MM-DD') AS closed_on,
+                reason, created_at
+           FROM scheduling.closures
+          ORDER BY closed_on`
+      );
+    }, actorId(req));
+    res.json({ closures: result.rows });
+  } catch (error) {
+    console.error('Failed to save closure dates:', error);
+    res.status(409).json({ error: 'Closure dates could not be saved' });
   }
 });
 
@@ -319,7 +417,7 @@ catalogDashboardRouter.put(
   }
 );
 
-catalogDashboardRouter.post('/catalog/categories', requireAdmin, async (req, res) => {
+catalogDashboardRouter.post('/catalog/categories', requireCatalogAccess, async (req, res) => {
   const parsed = categoryInput.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
   try {
@@ -337,7 +435,7 @@ catalogDashboardRouter.post('/catalog/categories', requireAdmin, async (req, res
   }
 });
 
-catalogDashboardRouter.patch('/catalog/categories/:id', requireAdmin, async (req, res) => {
+catalogDashboardRouter.patch('/catalog/categories/:id', requireCatalogAccess, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   const parsed = categoryInput.safeParse(req.body);
   if (!id.success || !parsed.success)
@@ -359,7 +457,7 @@ catalogDashboardRouter.patch('/catalog/categories/:id', requireAdmin, async (req
   }
 });
 
-catalogDashboardRouter.delete('/catalog/categories/:id', requireAdmin, async (req, res) => {
+catalogDashboardRouter.delete('/catalog/categories/:id', requireCatalogAccess, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid category ID' });
   try {
@@ -442,7 +540,7 @@ catalogDashboardRouter.patch('/catalog/services/:id', requireCatalogAccess, (req
   if (!id.success) return void res.status(400).json({ error: 'Invalid service ID' });
   void saveService(req, res, id.data);
 });
-catalogDashboardRouter.delete('/catalog/services/:id', requireAdmin, async (req, res) => {
+catalogDashboardRouter.delete('/catalog/services/:id', requireCatalogAccess, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid service ID' });
   try {

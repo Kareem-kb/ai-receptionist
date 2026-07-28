@@ -1,8 +1,10 @@
-import type { CarePreflight, ServiceResolution } from './pricing-results.js';
+import type { ActivePromotionList, CarePreflight, ServiceResolution } from './pricing-results.js';
 
 interface SalesIntent {
   price: boolean;
   offer: boolean;
+  broadOffer?: boolean;
+  personalOffer?: boolean;
   insurance: boolean;
   inclusions: boolean;
   ageSpecific: boolean;
@@ -18,7 +20,9 @@ const formatAmount = (amount: number, currency: string, language: 'en' | 'ar'): 
   language === 'ar' ? `${formatNumber(amount)} ${currency}` : `${currency} ${formatNumber(amount)}`;
 
 const formatPromotion = (
-  promotion: NonNullable<ServiceResolution['promotions']>[number],
+  promotion:
+    | NonNullable<ServiceResolution['promotions']>[number]
+    | NonNullable<ActivePromotionList['promotions']>[number],
   currency: string,
   language: 'en' | 'ar'
 ): string => {
@@ -34,6 +38,69 @@ const formatPromotion = (
   return description
     ? `${promotion.title}: ${discount}. ${description}`
     : `${promotion.title}: ${discount}.`;
+};
+
+const formatPromotionServices = (
+  promotion: NonNullable<ActivePromotionList['promotions']>[number],
+  language: 'en' | 'ar'
+): string | undefined => {
+  const services = promotion.services ?? [];
+  if (!services.length) return undefined;
+  const visible = services.slice(0, 3).map((service) => service.title);
+  const remaining = services.length - visible.length;
+  const suffix =
+    remaining > 0
+      ? language === 'ar'
+        ? `، و${remaining} خدمات أخرى`
+        : `, and ${remaining} more services`
+      : '';
+  return language === 'ar'
+    ? `الخدمات: ${visible.join('، ')}${suffix}.`
+    : `Services: ${visible.join(', ')}${suffix}.`;
+};
+
+export const renderActivePromotionsReply = (input: {
+  result: ActivePromotionList | undefined;
+  intent: SalesIntent;
+  language: 'en' | 'ar';
+}): string => {
+  const { result, intent, language } = input;
+  if (!result) {
+    return language === 'ar'
+      ? 'تعذّر التحقق من العروض النشطة المعتمدة حالياً.'
+      : 'I could not verify the approved active promotions right now.';
+  }
+  const promotions = (result.promotions ?? []).slice(0, 3);
+  if (!promotions.length) {
+    return language === 'ar'
+      ? 'لا توجد عروض نشطة معتمدة حالياً.'
+      : 'There are no approved active promotions right now.';
+  }
+
+  const currency = result.currency?.trim() || 'SAR';
+  const heading = language === 'ar' ? 'العروض النشطة المعتمدة:' : 'Approved active promotions:';
+  const entries = promotions.map((promotion, index) => {
+    const services = formatPromotionServices(promotion, language);
+    return `${index + 1}. ${formatPromotion(promotion, currency, language)}${
+      services ? ` ${services}` : ''
+    }`;
+  });
+  const segments = [`${heading}\n${entries.join('\n')}`];
+  if (intent.personalOffer) {
+    segments.push(
+      language === 'ar'
+        ? 'يعرض الكتالوج شروط العرض المعتمدة، لكنه لا يتحقق من الأهلية الفردية. تؤكد العيادة الأهلية عند الحجز.'
+        : 'The catalog shows the approved offer conditions, but it does not verify individual eligibility. The clinic confirms eligibility when booking.'
+    );
+  }
+  if (intent.price) {
+    segments.push(
+      language === 'ar'
+        ? 'للتأكد من السعر الثابت، اذكر اسم الخدمة.'
+        : 'To verify a fixed price, name the service.'
+    );
+  }
+  return segments.join('\n\n');
 };
 
 const renderCandidates = (resolution: ServiceResolution, language: 'en' | 'ar'): string => {
