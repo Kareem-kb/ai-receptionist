@@ -15,7 +15,6 @@ jobs:
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
       VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-      BACKEND_PROXY_TARGET: https://api.stealthnode.link
       TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
       TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
 
@@ -52,9 +51,6 @@ jobs:
 
     - name: Install Playwright Browsers
       run: pnpm --filter @ai-mind/e2e exec playwright install --with-deps
-
-    - name: Verify deployed backend
-      run: curl --fail --silent --show-error --retry 5 --retry-delay 2 https://api.stealthnode.link/
 
     - name: Run Playwright tests
       run: pnpm --filter @ai-mind/e2e test
