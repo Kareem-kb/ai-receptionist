@@ -18,14 +18,16 @@ vi.mock('@/features/dashboard/overview/OverviewView', () => ({ default: () => <d
 vi.mock('@/features/dashboard/appointments/CalendarView', () => ({ default: () => <div>Calendar</div> }));
 vi.mock('@/features/dashboard/insights/InsightsView', () => ({ default: () => <div>Insights</div> }));
 vi.mock('@/features/dashboard/catalog/CatalogView', () => ({ default: () => <div>Catalog</div> }));
+vi.mock('@/features/dashboard/settings/SettingsCatalogView', () => ({ default: () => <div>Settings catalog</div> }));
 vi.mock('@/features/dashboard/admin-users/AdminUsersPage', () => ({ default: () => <div>Admin users page</div> }));
 
 const session = {
   access_token: 'test-access-token',
   user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } },
 } as unknown as Session;
+let dashboardRole: 'admin' | 'staff' = 'admin';
 const responseFor = (url: string) => {
-  if (url.includes('/me')) return { id: 'person-1', displayName: 'Admin', personType: 'administrator', role: 'admin' };
+  if (url.includes('/me')) return { id: 'person-1', displayName: 'User', personType: 'administrator', role: dashboardRole };
   if (url.includes('/context')) return { businessName: 'Naseem Jeddah Medical Center', timeZone: 'Asia/Riyadh' };
   if (url.includes('/overview')) return { kpis: {}, recentAppointments: [], doctorStats: [] };
   if (url.includes('/calendar')) return { appointments: [], doctors: [] };
@@ -35,6 +37,7 @@ const responseFor = (url: string) => {
 
 describe('Dashboard request scheduling', () => {
   beforeEach(() => {
+    dashboardRole = 'admin';
     vi.useFakeTimers();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => ({
@@ -53,6 +56,7 @@ describe('Dashboard request scheduling', () => {
     ['/dashboard/calendar', '/api/dashboard/calendar'],
     ['/dashboard/insights', '/api/dashboard/insights?'],
     ['/dashboard/catalog', '/api/dashboard/catalog'],
+    ['/dashboard/settings', '/api/dashboard/catalog'],
   ])('fetches only %s and refreshes after 30 seconds', async (path, endpoint) => {
     render(
       <MemoryRouter initialEntries={[path]}>
@@ -62,18 +66,24 @@ describe('Dashboard request scheduling', () => {
       </MemoryRouter>,
     );
 
-    await act(async () => { await vi.dynamicImportSettled(); });
-    expect(fetch).toHaveBeenCalledTimes(3);
+    for (let index = 0; index < 3; index += 1) {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+      });
+    }
+    const expectedInitialCalls = 3;
+    expect(fetch).toHaveBeenCalledTimes(expectedInitialCalls);
     expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining(endpoint), expect.any(Object));
 
     await act(async () => vi.advanceTimersByTime(29_999));
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(expectedInitialCalls);
 
     await act(async () => vi.advanceTimersByTime(1));
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(expectedInitialCalls + 1);
   });
 
-  it('uses the database-backed role before opening administrator management', async () => {
+  it('redirects the previous administrator URL to the access settings section', async () => {
     render(
       <MemoryRouter initialEntries={['/dashboard/admin-users']}>
         <Routes>
@@ -88,5 +98,24 @@ describe('Dashboard request scheduling', () => {
     });
     expect(screen.getByText('Admin users page')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/dashboard/me', expect.any(Object));
+  });
+
+  it('does not open access settings for a non-admin database role', async () => {
+    dashboardRole = 'staff';
+    render(
+      <MemoryRouter initialEntries={['/dashboard/settings/access']}>
+        <Routes>
+          <Route path="/dashboard/*" element={<DashboardLayout session={session} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText('Admin users page')).not.toBeInTheDocument();
+    expect(screen.getByText('Settings catalog')).toBeInTheDocument();
   });
 });

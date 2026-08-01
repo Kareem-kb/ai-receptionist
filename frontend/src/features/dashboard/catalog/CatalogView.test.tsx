@@ -82,6 +82,8 @@ describe('current catalog view', () => {
     expect(screen.queryByText('Price history')).not.toBeInTheDocument();
     expect(screen.queryByText('Age groups')).not.toBeInTheDocument();
     expect(screen.queryByText('Insurance')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Category name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Clinic' })).not.toBeInTheDocument();
   });
 
   it('updates a service and its package components using current endpoints', async () => {
@@ -119,6 +121,35 @@ describe('current catalog view', () => {
       );
     });
     expect(onReload).toHaveBeenCalled();
+  });
+
+  it('explains catalog fields and each clinical rule type', () => {
+    render(
+      <CatalogView
+        data={data}
+        loading={false}
+        error={false}
+        accessToken="token"
+        onReload={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByText('The exact approved price the AI is allowed to quote.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Clinical rules' }));
+
+    const preparationOption = screen.getByRole('option', {
+      name: 'Preparation — What the patient should do before the service.',
+    });
+    expect(screen.getByText('What the patient should do before the service.')).toBeInTheDocument();
+
+    const ruleTypeSelect = preparationOption.closest('select');
+    expect(ruleTypeSelect).not.toBeNull();
+    fireEvent.change(ruleTypeSelect as HTMLSelectElement, { target: { value: 'warning' } });
+
+    expect(
+      screen.getByText('Important safety information the patient must know.'),
+    ).toBeInTheDocument();
   });
 });
 

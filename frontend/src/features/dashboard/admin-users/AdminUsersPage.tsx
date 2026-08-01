@@ -112,10 +112,7 @@ export default function AdminUsersPage({ session }: { session: Session }) {
             </Button>
           </form>
         </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
+        <CardHeader className="mt-2 flex-row items-start justify-between gap-4 border-t pt-6">
           <div className="space-y-1.5">
             <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Users className="size-5" />

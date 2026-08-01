@@ -57,7 +57,8 @@ describe('Sidebar Component', () => {
     expect(screen.getByText('Overview')).toBeInTheDocument();
     expect(screen.getByText('Calendar')).toBeInTheDocument();
     expect(screen.getByText('Catalog')).toBeInTheDocument();
-    expect(screen.getByText('Admin users')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.queryByText('Admin users')).not.toBeInTheDocument();
     
     // Check if the staff profile control is present
     expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
@@ -70,7 +71,7 @@ describe('Sidebar Component', () => {
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 
-  it('keeps the catalog available to linked staff but hides admin management', () => {
+  it('keeps catalog and non-sensitive settings available to linked staff', () => {
     render(
       <BrowserRouter>
         <TooltipProvider>
@@ -86,6 +87,7 @@ describe('Sidebar Component', () => {
     );
 
     expect(screen.getByText('Catalog')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.queryByText('Admin users')).not.toBeInTheDocument();
   });
 });

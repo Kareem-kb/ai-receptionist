@@ -7,8 +7,8 @@ import {
   Database,
   LayoutDashboard,
   LogOut,
+  Settings,
   Sparkles,
-  Users,
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import type { DashboardRole } from './dashboard-session.api';
@@ -32,13 +32,12 @@ const navigation: Array<{
   to: string;
   icon: typeof LayoutDashboard;
   end?: boolean;
-  adminRole?: boolean;
 }> = [
   { titleKey: 'sidebar.overview', to: '/dashboard', icon: LayoutDashboard, end: true },
   { titleKey: 'sidebar.calendar', to: '/dashboard/calendar', icon: CalendarDays },
   { titleKey: 'sidebar.insights', to: '/dashboard/insights', icon: BarChart3 },
   { titleKey: 'sidebar.catalog', to: '/dashboard/catalog', icon: Database },
-  { titleKey: 'sidebar.adminUsers', to: '/dashboard/admin-users', icon: Users, adminRole: true },
+  { titleKey: 'sidebar.settings', to: '/dashboard/settings', icon: Settings },
 ];
 
 export default function AppSidebar({
@@ -82,7 +81,7 @@ export default function AppSidebar({
           <SidebarGroupLabel>{t('sidebar.workspace')}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navigation.filter((item) => !item.adminRole || role === 'admin').map((item) => {
+              {navigation.map((item) => {
                 const title = t(item.titleKey);
                 const isActive = item.end
                   ? location.pathname === item.to

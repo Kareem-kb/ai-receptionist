@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { Badge } from '@/shared/ui/badge';
@@ -16,21 +16,16 @@ import {
   normalizeDoctorLanguageList,
 } from './catalog-form.utils';
 import {
-  deleteCategory,
   deleteClinicalRule,
   deleteKnowledgeDocument,
   deleteService,
-  replaceClosures,
-  replaceOpeningHours,
   replacePackageComponents,
   replacePersonWorkingHours,
-  saveCategory,
   saveClinicalRule,
   saveKnowledgeDocument,
   savePerson,
   savePromotion,
   saveService,
-  updateProfile,
 } from './catalog.api';
 import type {
   CatalogDashboardData,
@@ -65,10 +60,12 @@ const timeValue = (value: string) => value.slice(0, 5);
 
 function Field({
   label,
+  description,
   children,
   className = '',
 }: {
   label: string;
+  description?: string;
   children: ReactNode;
   className?: string;
 }) {
@@ -76,6 +73,7 @@ function Field({
     <div className={`grid gap-1.5 ${className}`}>
       <Label>{label}</Label>
       {children}
+      {description ? <p className="text-xs leading-relaxed text-muted-foreground">{description}</p> : null}
     </div>
   );
 }
@@ -119,162 +117,6 @@ function EmptyState({ children }: { children: ReactNode }) {
   return <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
-function ClinicSection({
-  data,
-  accessToken,
-  run,
-}: {
-  data: CatalogDashboardData;
-  accessToken: string;
-  run: RunMutation;
-}) {
-  const { t } = useTranslation();
-  const [profile, setProfile] = useState(data.profile);
-  const [hours, setHours] = useState(
-    data.openingHours.map((row) => ({
-      dayOfWeek: row.day_of_week,
-      startLocal: timeValue(row.start_local),
-      endLocal: timeValue(row.end_local),
-    })),
-  );
-  const [closures, setClosures] = useState(
-    data.closures.map((row) => ({ closedOn: row.closed_on, reason: row.reason ?? '' })),
-  );
-
-  useEffect(() => {
-    setProfile(data.profile);
-    setHours(
-      data.openingHours.map((row) => ({
-        dayOfWeek: row.day_of_week,
-        startLocal: timeValue(row.start_local),
-        endLocal: timeValue(row.end_local),
-      })),
-    );
-    setClosures(
-      data.closures.map((row) => ({ closedOn: row.closed_on, reason: row.reason ?? '' })),
-    );
-  }, [data]);
-
-  return (
-    <div className="grid gap-6">
-      <Card>
-        <SectionHeading
-          title={t('catalogCurrent.business')}
-          description={t('catalogCurrent.businessDescription')}
-        />
-        <CardContent>
-          {profile ? (
-            <form
-              className="grid gap-4 md:grid-cols-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(() =>
-                  updateProfile(accessToken, {
-                    businessType: profile.business_type,
-                    name: profile.name,
-                    currency: profile.currency,
-                    defaultLanguage: 'en',
-                    timezone: profile.timezone,
-                    phone: profile.phone,
-                    whatsappAccountId: profile.whatsapp_account_id,
-                    addressText: profile.address_text,
-                    mapUrl: profile.map_url,
-                    parkingText: profile.parking_text,
-                    bookingHorizonDays: profile.booking_horizon_days,
-                    slotIntervalMinutes: profile.slot_interval_minutes,
-                  }),
-                );
-              }}
-            >
-              <Field label={t('catalogCurrent.businessName')}>
-                <Input value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} required />
-              </Field>
-              <Field label={t('catalogCurrent.businessType')}>
-                <Input value={profile.business_type} onChange={(event) => setProfile({ ...profile, business_type: event.target.value })} required />
-              </Field>
-              <Field label={t('catalogCurrent.currency')}>
-                <Input value={profile.currency} maxLength={3} onChange={(event) => setProfile({ ...profile, currency: event.target.value.toUpperCase() })} required />
-              </Field>
-              <Field label={t('catalogCurrent.timezone')}>
-                <Input value={profile.timezone} onChange={(event) => setProfile({ ...profile, timezone: event.target.value })} required />
-              </Field>
-              <Field label={t('catalogCurrent.phone')}>
-                <Input value={profile.phone ?? ''} onChange={(event) => setProfile({ ...profile, phone: optional(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.whatsappAccount')}>
-                <Input value={profile.whatsapp_account_id ?? ''} onChange={(event) => setProfile({ ...profile, whatsapp_account_id: optional(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.address')}>
-                <Input value={profile.address_text ?? ''} onChange={(event) => setProfile({ ...profile, address_text: optional(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.mapUrl')}>
-                <Input type="url" value={profile.map_url ?? ''} onChange={(event) => setProfile({ ...profile, map_url: optional(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.parking')} className="md:col-span-2">
-                <Textarea value={profile.parking_text ?? ''} onChange={(event) => setProfile({ ...profile, parking_text: optional(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.bookingHorizon')}>
-                <Input type="number" min={1} max={730} value={profile.booking_horizon_days} onChange={(event) => setProfile({ ...profile, booking_horizon_days: Number(event.target.value) })} />
-              </Field>
-              <Field label={t('catalogCurrent.slotInterval')}>
-                <Input type="number" min={1} max={240} value={profile.slot_interval_minutes} onChange={(event) => setProfile({ ...profile, slot_interval_minutes: Number(event.target.value) })} />
-              </Field>
-              <div className="md:col-span-2">
-                <Button type="submit"><Save />{t('catalogCurrent.saveProfile')}</Button>
-              </div>
-            </form>
-          ) : (
-            <EmptyState>{t('catalogCurrent.noProfile')}</EmptyState>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <SectionHeading
-          title={t('catalogCurrent.openingHours')}
-          description={t('catalogCurrent.openingHoursDescription')}
-        />
-        <CardContent className="space-y-3">
-          {hours.map((row, index) => (
-            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" key={`${index}-${row.dayOfWeek}`}>
-              <select className={controlClass} value={row.dayOfWeek} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, dayOfWeek: Number(event.target.value) } : item))}>
-                {Array.from({ length: 7 }, (_, day) => <option value={day} key={day}>{t(`catalogCurrent.days.${day}`)}</option>)}
-              </select>
-              <Input type="time" value={row.startLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, startLocal: event.target.value } : item))} />
-              <Input type="time" value={row.endLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, endLocal: event.target.value } : item))} />
-              <Button type="button" variant="outline" size="icon" aria-label={t('catalogCurrent.remove')} onClick={() => setHours(hours.filter((_, itemIndex) => itemIndex !== index))}><Trash2 /></Button>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => setHours([...hours, { dayOfWeek: 0, startLocal: '09:00', endLocal: '17:00' }])}><Plus />{t('catalogCurrent.addHours')}</Button>
-            <Button type="button" onClick={() => void run(() => replaceOpeningHours(accessToken, hours))}><Save />{t('catalogCurrent.saveHours')}</Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <SectionHeading
-          title={t('catalogCurrent.closures')}
-          description={t('catalogCurrent.closuresDescription')}
-        />
-        <CardContent className="space-y-3">
-          {closures.map((row, index) => (
-            <div className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]" key={`${index}-${row.closedOn}`}>
-              <Input type="date" value={row.closedOn} onChange={(event) => setClosures(closures.map((item, itemIndex) => itemIndex === index ? { ...item, closedOn: event.target.value } : item))} />
-              <Input placeholder={t('catalogCurrent.reason')} value={row.reason} onChange={(event) => setClosures(closures.map((item, itemIndex) => itemIndex === index ? { ...item, reason: event.target.value } : item))} />
-              <Button type="button" variant="outline" size="icon" aria-label={t('catalogCurrent.remove')} onClick={() => setClosures(closures.filter((_, itemIndex) => itemIndex !== index))}><Trash2 /></Button>
-            </div>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => setClosures([...closures, { closedOn: '', reason: '' }])}><Plus />{t('catalogCurrent.addClosure')}</Button>
-            <Button type="button" onClick={() => void run(() => replaceClosures(accessToken, closures.map((row) => ({ closedOn: row.closedOn, reason: optional(row.reason) }))))}><Save />{t('catalogCurrent.saveClosures')}</Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 const emptyService = {
   categoryId: '',
   title: '',
@@ -291,7 +133,6 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyService);
-  const [categoryName, setCategoryName] = useState('');
   const [components, setComponents] = useState<Array<{ serviceId: string; quantity: number }>>([]);
 
   const edit = (service: CatalogService) => {
@@ -340,7 +181,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
         <SectionHeading title={editingId ? t('catalogCurrent.editService') : t('catalogCurrent.addService')} description={t('catalogCurrent.serviceDescription')} />
         <CardContent>
           <form className="grid gap-3" onSubmit={(event) => void run(() => submit(event))}>
-            <Field label={t('catalogCurrent.category')}>
+            <Field label={t('catalogCurrent.category')} description={t('catalogCurrent.fieldHelp.category')}>
               <select className={controlClass} required value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}>
                 <option value="">{t('catalogCurrent.select')}</option>
                 {data.categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
@@ -348,16 +189,16 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
             </Field>
             <Field label={t('catalogCurrent.title')}><Input required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.description')}><Textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
-            <Field label={t('catalogCurrent.keywords')}><Input value={form.keywords} onChange={(event) => setForm({ ...form, keywords: event.target.value })} /></Field>
+            <Field label={t('catalogCurrent.keywords')} description={t('catalogCurrent.fieldHelp.keywords')}><Input value={form.keywords} onChange={(event) => setForm({ ...form, keywords: event.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={`${t('catalogCurrent.price')} (${data.profile?.currency ?? ''})`}><Input type="number" min={0} step="0.01" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.duration')}><Input type="number" min={1} value={form.durationMinutes} onChange={(event) => setForm({ ...form, durationMinutes: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.bufferBefore')}><Input type="number" min={0} value={form.bufferBeforeMinutes} onChange={(event) => setForm({ ...form, bufferBeforeMinutes: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.bufferAfter')}><Input type="number" min={0} value={form.bufferAfterMinutes} onChange={(event) => setForm({ ...form, bufferAfterMinutes: event.target.value })} /></Field>
+              <Field label={`${t('catalogCurrent.price')} (${data.profile?.currency ?? ''})`} description={t('catalogCurrent.fieldHelp.price')}><Input type="number" min={0} step="0.01" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.duration')} description={t('catalogCurrent.fieldHelp.duration')}><Input type="number" min={1} value={form.durationMinutes} onChange={(event) => setForm({ ...form, durationMinutes: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.bufferBefore')} description={t('catalogCurrent.fieldHelp.bufferBefore')}><Input type="number" min={0} value={form.bufferBeforeMinutes} onChange={(event) => setForm({ ...form, bufferBeforeMinutes: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.bufferAfter')} description={t('catalogCurrent.fieldHelp.bufferAfter')}><Input type="number" min={0} value={form.bufferAfterMinutes} onChange={(event) => setForm({ ...form, bufferAfterMinutes: event.target.value })} /></Field>
             </div>
-            <Field label={t('catalogCurrent.status')}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
+            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
             {editingId ? (
-              <Field label={t('catalogCurrent.packageComponents')}>
+              <Field label={t('catalogCurrent.packageComponents')} description={t('catalogCurrent.fieldHelp.packageComponents')}>
                 <div className="max-h-48 space-y-2 overflow-auto rounded-md border p-3">
                   {data.services.filter((service) => service.id !== editingId).map((service) => {
                     const selected = components.find((item) => item.serviceId === service.id);
@@ -379,31 +220,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
           </form>
         </CardContent>
       </Card>
-      <div className="space-y-6">
-        <Card>
-          <SectionHeading title={t('catalogCurrent.categories')} description={t('catalogCurrent.categoriesDescription')} />
-          <CardContent className="space-y-3">
-            <form className="flex gap-2" onSubmit={(event) => {
-              event.preventDefault();
-              void run(async () => {
-                await saveCategory(accessToken, categoryName);
-                setCategoryName('');
-              });
-            }}>
-              <Input required value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder={t('catalogCurrent.categoryName')} />
-              <Button type="submit"><Plus />{t('catalogCurrent.add')}</Button>
-            </form>
-            <div className="flex flex-wrap gap-2">
-              {data.categories.map((category) => (
-                <Badge className="gap-1" variant="secondary" key={category.id}>
-                  {category.name}
-                  <button type="button" aria-label={`${t('catalogCurrent.remove')} ${category.name}`} onClick={() => void run(() => deleteCategory(accessToken, category.id))}>×</button>
-                </Badge>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
+      <Card>
           <SectionHeading title={t('catalogCurrent.services')} description={t('catalogCurrent.servicesDescription')} />
           <CardContent className="space-y-2">
             {data.services.length ? data.services.map((service) => (
@@ -418,8 +235,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
               </div>
             )) : <EmptyState>{t('catalogCurrent.noServices')}</EmptyState>}
           </CardContent>
-        </Card>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -478,24 +294,24 @@ function PromotionsSection({ data, accessToken, run }: { data: CatalogDashboardD
             <Field label={t('catalogCurrent.title')}><Input required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.description')}><Textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={t('catalogCurrent.discountType')}>
+              <Field label={t('catalogCurrent.discountType')} description={t(`catalogCurrent.fieldHelp.discountType.${form.discountType}`)}>
                 <select className={controlClass} value={form.discountType} onChange={(event) => setForm({ ...form, discountType: event.target.value as 'percentage' | 'fixed' })}>
                   <option value="percentage">{t('catalogCurrent.percentage')}</option>
                   <option value="fixed">{t('catalogCurrent.fixedAmount')}</option>
                 </select>
               </Field>
-              <Field label={t('catalogCurrent.discountValue')}><Input type="number" min={0} step="0.01" value={form.discountValue} onChange={(event) => setForm({ ...form, discountValue: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.discountValue')} description={t(`catalogCurrent.fieldHelp.discountValue.${form.discountType}`)}><Input type="number" min={0} step="0.01" value={form.discountValue} onChange={(event) => setForm({ ...form, discountValue: event.target.value })} /></Field>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={t('catalogCurrent.startsAt')}><Input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.endsAt')}><Input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.startsAt')} description={t('catalogCurrent.fieldHelp.startsAt')}><Input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.endsAt')} description={t('catalogCurrent.fieldHelp.endsAt')}><Input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} /></Field>
             </div>
-            <Field label={t('catalogCurrent.services')}>
+            <Field label={t('catalogCurrent.services')} description={t('catalogCurrent.fieldHelp.promotionServices')}>
               <div className="max-h-52 space-y-2 overflow-auto rounded-md border p-3">
                 {data.services.map((service) => <label className="flex gap-2 text-sm" key={service.id}><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={(event) => setForm({ ...form, serviceIds: event.target.checked ? [...form.serviceIds, service.id] : form.serviceIds.filter((id) => id !== service.id) })} /><span dir="auto">{service.title}</span></label>)}
               </div>
             </Field>
-            <Field label={t('catalogCurrent.status')}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
+            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
             <div className="flex gap-2"><Button type="submit" disabled={!form.serviceIds.length}><Save />{t('catalogCurrent.save')}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
           </form>
         </CardContent>
@@ -585,21 +401,24 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
               reset();
             });
           }}>
-            <Field label={t('catalogCurrent.personType')}><select className={controlClass} value={form.personType} onChange={(event) => setForm({ ...form, personType: event.target.value as PersonType })}>{personTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.personTypes.${type}`)}</option>)}</select></Field>
+            <Field label={t('catalogCurrent.personType')} description={t(`catalogCurrent.personTypeDescriptions.${form.personType}`)}><select className={controlClass} value={form.personType} onChange={(event) => setForm({ ...form, personType: event.target.value as PersonType })}>{personTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.personTypes.${type}`)}</option>)}</select></Field>
             <Field label={t('catalogCurrent.displayName')}><Input required value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.displayNameAr')}><Input dir="rtl" value={professional.display_name_ar ?? ''} onChange={(event) => setProfessional({ display_name_ar: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.description')}><Textarea value={form.description ?? ''} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
-            <Field label={t('catalogCurrent.languages')}><Input value={languages} onChange={(event) => setLanguages(event.target.value)} /></Field>
+            <Field label={t('catalogCurrent.languages')} description={t('catalogCurrent.fieldHelp.languages')}><Input value={languages} onChange={(event) => setLanguages(event.target.value)} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label={t('catalogCurrent.department')}><Input value={professional.department ?? ''} onChange={(event) => setProfessional({ department: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.specialty')}><Input value={professional.specialty ?? ''} onChange={(event) => setProfessional({ specialty: event.target.value })} /></Field>
-              <Field label={t('catalogCurrent.rank')}><Input value={professional.rank ?? ''} onChange={(event) => setProfessional({ rank: event.target.value })} /></Field>
-              <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={form.isBookable} onChange={(event) => setForm({ ...form, isBookable: event.target.checked })} />{t('catalogCurrent.bookable')}</label>
+              <Field label={t('catalogCurrent.department')} description={t('catalogCurrent.fieldHelp.department')}><Input value={professional.department ?? ''} onChange={(event) => setProfessional({ department: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.specialty')} description={t('catalogCurrent.fieldHelp.specialty')}><Input value={professional.specialty ?? ''} onChange={(event) => setProfessional({ specialty: event.target.value })} /></Field>
+              <Field label={t('catalogCurrent.rank')} description={t('catalogCurrent.fieldHelp.rank')}><Input value={professional.rank ?? ''} onChange={(event) => setProfessional({ rank: event.target.value })} /></Field>
+              <div className="self-end pb-2">
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isBookable} onChange={(event) => setForm({ ...form, isBookable: event.target.checked })} />{t('catalogCurrent.bookable')}</label>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('catalogCurrent.fieldHelp.bookable')}</p>
+              </div>
             </div>
-            <Field label={t('catalogCurrent.expertiseEn')}><Input value={expertiseEn} onChange={(event) => setExpertiseEn(event.target.value)} /></Field>
-            <Field label={t('catalogCurrent.expertiseAr')}><Input dir="rtl" value={expertiseAr} onChange={(event) => setExpertiseAr(event.target.value)} /></Field>
-            <Field label={t('catalogCurrent.approvedServices')}><div className="max-h-44 space-y-2 overflow-auto rounded-md border p-3">{data.services.map((service) => <label className="flex gap-2 text-sm" key={service.id}><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={(event) => setForm({ ...form, serviceIds: event.target.checked ? [...form.serviceIds, service.id] : form.serviceIds.filter((id) => id !== service.id) })} /><span dir="auto">{service.title}</span></label>)}</div></Field>
-            <Field label={t('catalogCurrent.workingHours')}>
+            <Field label={t('catalogCurrent.expertiseEn')} description={t('catalogCurrent.fieldHelp.expertise')}><Input value={expertiseEn} onChange={(event) => setExpertiseEn(event.target.value)} /></Field>
+            <Field label={t('catalogCurrent.expertiseAr')} description={t('catalogCurrent.fieldHelp.expertise')}><Input dir="rtl" value={expertiseAr} onChange={(event) => setExpertiseAr(event.target.value)} /></Field>
+            <Field label={t('catalogCurrent.approvedServices')} description={t('catalogCurrent.fieldHelp.approvedServices')}><div className="max-h-44 space-y-2 overflow-auto rounded-md border p-3">{data.services.map((service) => <label className="flex gap-2 text-sm" key={service.id}><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={(event) => setForm({ ...form, serviceIds: event.target.checked ? [...form.serviceIds, service.id] : form.serviceIds.filter((id) => id !== service.id) })} /><span dir="auto">{service.title}</span></label>)}</div></Field>
+            <Field label={t('catalogCurrent.workingHours')} description={t('catalogCurrent.fieldHelp.workingHours')}>
               <div className="space-y-2">
                 {hours.map((row, index) => <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2" key={index}><select className={controlClass} value={row.dayOfWeek} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, dayOfWeek: Number(event.target.value) } : item))}>{Array.from({ length: 7 }, (_, day) => <option value={day} key={day}>{t(`catalogCurrent.days.${day}`)}</option>)}</select><Input type="time" value={row.startLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, startLocal: event.target.value } : item))} /><Input type="time" value={row.endLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, endLocal: event.target.value } : item))} /><Button type="button" size="icon" variant="outline" onClick={() => setHours(hours.filter((_, itemIndex) => itemIndex !== index))}><Trash2 /></Button></div>)}
                 <Button type="button" variant="outline" onClick={() => setHours([...hours, { dayOfWeek: 0, startLocal: '09:00', endLocal: '17:00' }])}><Plus />{t('catalogCurrent.addHours')}</Button>
@@ -632,10 +451,10 @@ function ClinicalRulesSection({ data, accessToken, run }: { data: CatalogDashboa
       <Card>
         <SectionHeading title={editing ? t('catalogCurrent.editRule') : t('catalogCurrent.addRule')} description={t('catalogCurrent.ruleDescription')} />
         <CardContent><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void run(async () => { await saveClinicalRule(accessToken, { serviceId, ruleType, ruleText: optional(ruleText), ruleData: editing?.rule_data ?? {}, publicationStatus: status }, editing?.id); reset(); }); }}>
-          <Field label={t('catalogCurrent.service')}><select className={controlClass} required value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.select')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.ruleType')}><select className={controlClass} value={ruleType} onChange={(event) => setRuleType(event.target.value as RuleType)}>{ruleTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.ruleTypes.${type}`)}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.ruleText')}><Textarea required={!Object.keys(editing?.rule_data ?? {}).length} value={ruleText} onChange={(event) => setRuleText(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.status')}><StatusSelect value={status} onChange={setStatus} /></Field>
+          <Field label={t('catalogCurrent.service')} description={t('catalogCurrent.fieldHelp.ruleService')}><select className={controlClass} required value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.select')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
+          <Field label={t('catalogCurrent.ruleType')} description={t(`catalogCurrent.ruleTypeDescriptions.${ruleType}`)}><select className={controlClass} value={ruleType} onChange={(event) => setRuleType(event.target.value as RuleType)}>{ruleTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.ruleTypes.${type}`)} — {t(`catalogCurrent.ruleTypeDescriptions.${type}`)}</option>)}</select></Field>
+          <Field label={t('catalogCurrent.ruleText')} description={t('catalogCurrent.fieldHelp.ruleText')}><Textarea required={!Object.keys(editing?.rule_data ?? {}).length} value={ruleText} onChange={(event) => setRuleText(event.target.value)} /></Field>
+          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onChange={setStatus} /></Field>
           <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.save')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
         </form></CardContent>
       </Card>
@@ -662,11 +481,11 @@ function KnowledgeSection({ data, accessToken, run }: { data: CatalogDashboardDa
       <Card>
         <SectionHeading title={editing ? t('catalogCurrent.editDocument') : t('catalogCurrent.addDocument')} description={t('catalogCurrent.knowledgeSaveWarning')} />
         <CardContent><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void run(async () => { await saveKnowledgeDocument(accessToken, { documentType, serviceId: serviceId || null, personId: personId || null, sourceContent: content, publicationStatus: status }, editing?.id); reset(); }); }}>
-          <Field label={t('catalogCurrent.documentType')}><Input required value={documentType} onChange={(event) => setDocumentType(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.serviceOptional')}><select className={controlClass} value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.personOptional')}><select className={controlClass} value={personId} onChange={(event) => setPersonId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.people.map((person) => <option value={person.id} key={person.id}>{person.display_name}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.sourceContent')}><Textarea className="min-h-52" required value={content} onChange={(event) => setContent(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.status')}><StatusSelect value={status} onChange={setStatus} /></Field>
+          <Field label={t('catalogCurrent.documentType')} description={t('catalogCurrent.fieldHelp.documentType')}><Input required value={documentType} onChange={(event) => setDocumentType(event.target.value)} /></Field>
+          <Field label={t('catalogCurrent.serviceOptional')} description={t('catalogCurrent.fieldHelp.relatedService')}><select className={controlClass} value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
+          <Field label={t('catalogCurrent.personOptional')} description={t('catalogCurrent.fieldHelp.relatedPerson')}><select className={controlClass} value={personId} onChange={(event) => setPersonId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.people.map((person) => <option value={person.id} key={person.id}>{person.display_name}</option>)}</select></Field>
+          <Field label={t('catalogCurrent.sourceContent')} description={t('catalogCurrent.fieldHelp.sourceContent')}><Textarea className="min-h-52" required value={content} onChange={(event) => setContent(event.target.value)} /></Field>
+          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onChange={setStatus} /></Field>
           <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.saveAndIndex')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
         </form></CardContent>
       </Card>
@@ -725,8 +544,8 @@ export default function CatalogView({
     <div className="space-y-6" aria-busy={saving}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{t('catalogCurrent.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('catalogCurrent.description')}</p>
+          <h1 className="text-2xl font-semibold">{t('catalogCurrent.pageTitle')}</h1>
+          <p className="text-sm text-muted-foreground">{t('catalogCurrent.pageDescription')}</p>
         </div>
         <Button type="button" variant="outline" onClick={() => void onReload()}><RefreshCw />{t('catalogCurrent.refresh')}</Button>
       </div>
@@ -739,14 +558,12 @@ export default function CatalogView({
           <TabsTrigger value="people">{t('catalogCurrent.people')}</TabsTrigger>
           <TabsTrigger value="rules">{t('catalogCurrent.clinicalRules')}</TabsTrigger>
           <TabsTrigger value="knowledge">{t('catalogCurrent.knowledge')}</TabsTrigger>
-          <TabsTrigger value="clinic">{t('catalogCurrent.clinic')}</TabsTrigger>
         </TabsList>
         <TabsContent value="services"><ServicesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="promotions"><PromotionsSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="people"><PeopleSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="rules"><ClinicalRulesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="knowledge"><KnowledgeSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="clinic"><ClinicSection data={data} accessToken={accessToken} run={run} /></TabsContent>
       </Tabs>
     </div>
   );

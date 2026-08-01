@@ -66,6 +66,7 @@
     "calendar": "Calendar",
     "insights": "Insights",
     "catalog": "Catalog",
+    "settings": "Settings",
     "adminUsers": "Admin users",
     "activeAgent": "Active agent",
     "bookingAgent": "Booking Agent",
@@ -93,9 +94,23 @@
     "insightsDescription": "Operational outcomes and customer conversion",
     "catalogTitle": "Catalog management",
     "catalogDescription": "Clinic information, fixed prices, promotions, routing, and approved rules",
+    "settingsTitle": "Settings",
+    "settingsDescription": "Clinic configuration, catalog structure, and dashboard access",
     "adminUsersTitle": "Admin users",
     "adminUsersDescription": "Invite administrators to access the clinic dashboard",
     "updated": "Updated {{time}}"
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Manage the clinic details and access controls that support daily operations.",
+    "day": "Day",
+    "opensAt": "Opens at",
+    "closesAt": "Closes at",
+    "closureDate": "Closure date",
+    "saveCategory": "Save category",
+    "noCategories": "No service categories have been created yet.",
+    "unavailable": "Settings unavailable",
+    "unavailableDescription": "Clinic settings could not be loaded. Check your connection and try again."
   },
   "adminUsers": {
     "title": "Add an administrator",
@@ -797,8 +812,8 @@
     "unavailableDescription": "Apply and import the outpatient catalog before using this page."
   },
   "catalogCurrent": {
-    "title": "Catalog management",
-    "description": "Manage the information the AI is allowed to use.",
+    "pageTitle": "Catalog management",
+    "pageDescription": "Manage the information the AI is allowed to use.",
     "refresh": "Refresh",
     "clinic": "Clinic",
     "business": "Business profile",
@@ -935,6 +950,60 @@
       "restriction": "Restriction",
       "aftercare": "Aftercare",
       "warning": "Warning"
+    },
+    "ruleTypeDescriptions": {
+      "preparation": "What the patient should do before the service.",
+      "eligibility": "Who can receive the service under approved criteria.",
+      "restriction": "When the service should not be offered or needs limits.",
+      "aftercare": "What the patient should do after the service.",
+      "warning": "Important safety information the patient must know."
+    },
+    "personTypeDescriptions": {
+      "administrator": "Dashboard administrator. This role is not used for appointment routing.",
+      "staff": "Clinic staff member. This role is not offered as a healthcare professional.",
+      "doctor": "Doctor who may be recommended and booked for approved services.",
+      "lab_technician": "Laboratory professional available for supported services.",
+      "stylist": "Styling professional available for supported services.",
+      "technician": "Technical professional available for supported services.",
+      "other": "Another professional role that does not match the listed types."
+    },
+    "fieldHelp": {
+      "category": "Groups the service for catalog browsing and AI service discovery.",
+      "keywords": "Comma-separated terms patients may use when asking for this service.",
+      "price": "The exact approved price the AI is allowed to quote.",
+      "duration": "How long the appointment occupies the professional's schedule.",
+      "bufferBefore": "Extra unavailable time reserved before the appointment.",
+      "bufferAfter": "Extra unavailable time reserved after the appointment.",
+      "status": {
+        "draft": "Draft items stay hidden from the AI and customers.",
+        "approved": "Approved items may be used by the AI in customer responses."
+      },
+      "packageComponents": "Select the services included in this package and their quantities.",
+      "discountType": {
+        "percentage": "Reduces the service price by a percentage.",
+        "fixed": "Reduces the service price by a fixed currency amount."
+      },
+      "discountValue": {
+        "percentage": "Enter a percentage, such as 10 for 10% off.",
+        "fixed": "Enter the exact amount to subtract from the service price."
+      },
+      "startsAt": "Leave empty to make the promotion active immediately after approval.",
+      "endsAt": "Leave empty if the promotion has no planned end date.",
+      "promotionServices": "The promotion applies only to the selected services.",
+      "languages": "Comma-separated languages the professional can use with patients.",
+      "department": "Broad clinic department used when routing patients.",
+      "specialty": "Specific professional specialty used for closer routing matches.",
+      "rank": "Approved professional title, such as Consultant or Specialist.",
+      "bookable": "Allows this professional to appear in availability and booking results.",
+      "expertise": "Comma-separated approved areas of expertise used for routing.",
+      "approvedServices": "The AI may route this professional only for selected services.",
+      "workingHours": "Defines when this professional can receive appointments.",
+      "ruleService": "The rule is used only when the patient asks about this service.",
+      "ruleText": "Write one concise, clinically approved instruction the AI can repeat accurately.",
+      "documentType": "Use a clear label such as clinic_faq, service_faq, or doctor_bio.",
+      "relatedService": "Select a service only when the content is specific to that service.",
+      "relatedPerson": "Select a person only when the content is specifically about them.",
+      "sourceContent": "Enter approved facts in clear language. This content becomes searchable by the AI."
     }
   },
   "channels": {

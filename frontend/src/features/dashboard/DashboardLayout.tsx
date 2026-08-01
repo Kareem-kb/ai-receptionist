@@ -20,7 +20,7 @@ const OverviewPage = lazy(() => import('@/features/dashboard/overview/OverviewPa
 const CalendarPage = lazy(() => import('@/features/dashboard/appointments/CalendarPage'));
 const InsightsPage = lazy(() => import('@/features/dashboard/insights/InsightsPage'));
 const CatalogPage = lazy(() => import('@/features/dashboard/catalog/CatalogPage'));
-const AdminUsersPage = lazy(() => import('@/features/dashboard/admin-users/AdminUsersPage'));
+const SettingsPage = lazy(() => import('@/features/dashboard/settings/SettingsPage'));
 
 interface DashboardLayoutProps {
   session: Session;
@@ -43,9 +43,9 @@ const pageMeta: Record<string, { title: string; description: string }> = {
     title: 'header.catalogTitle',
     description: 'header.catalogDescription',
   },
-  '/dashboard/admin-users': {
-    title: 'header.adminUsersTitle',
-    description: 'header.adminUsersDescription',
+  '/dashboard/settings': {
+    title: 'header.settingsTitle',
+    description: 'header.settingsDescription',
   },
 };
 
@@ -71,7 +71,9 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const [dashboardContext, setDashboardContext] = useState<DashboardContext | null>(null);
   const [dashboardMeResolved, setDashboardMeResolved] = useState(false);
   const onUpdated = useCallback((date: Date) => setLastUpdated(date), []);
-  const meta = pageMeta[location.pathname] ?? pageMeta['/dashboard'];
+  const meta = location.pathname.startsWith('/dashboard/settings')
+    ? pageMeta['/dashboard/settings']
+    : pageMeta[location.pathname] ?? pageMeta['/dashboard'];
   const canManageAdmins = dashboardMe?.role === 'admin';
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', {
@@ -169,12 +171,26 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
                 element={<CatalogPage session={session} onUpdated={onUpdated} />}
               />
               <Route
+                path="settings"
+                element={
+                  <SettingsPage
+                    session={session}
+                    onUpdated={onUpdated}
+                    canManageAdmins={canManageAdmins}
+                  />
+                }
+              />
+              <Route
+                path="settings/*"
+                element={<Navigate to="/dashboard/settings" replace />}
+              />
+              <Route
                 path="admin-users"
                 element={
                   !dashboardMeResolved ? (
                     <DashboardContentSkeleton />
                   ) : canManageAdmins ? (
-                    <AdminUsersPage session={session} />
+                    <Navigate to="/dashboard/settings" replace />
                   ) : (
                     <Navigate to="/dashboard" replace />
                   )
