@@ -1,30 +1,39 @@
 import cron from 'node-cron';
 import { pool } from './pool.js';
+import { checkpointer } from './checkpointer.js';
 
 export const cleanupExpiredOperationalData = async (): Promise<void> => {
   const client = await pool.connect();
+  let expiredThreadIds: string[];
   try {
     await client.query('BEGIN');
-    await client.query(`DELETE FROM private.usage_cost_events WHERE occurred_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.appointment_events WHERE occurred_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.channel_messages WHERE created_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.ai_runs WHERE started_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.conversations WHERE last_activity_at < now() - interval '90 days'`);
-    await client.query(`DELETE FROM private.identity_verification_challenges WHERE created_at < now() - interval '30 days'`);
-    await client.query(`DELETE FROM private.daily_usage_rollups WHERE day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 396`);
+    await client.query(`SELECT automation.delete_expired_operational_data(now(), 5000)`);
+    // Keep a minimal message envelope for delivery reporting while removing raw
+    // content and provider payload after the four-month WhatsApp retention period.
+    await client.query(
+      `UPDATE engagement.messages
+       SET content_text = NULL,
+           provider_payload = NULL,
+           updated_at = now()
+       WHERE created_at < now() - interval '4 months'
+         AND (content_text IS NOT NULL OR provider_payload IS NOT NULL)`
+    );
+    await client.query(
+      `DELETE FROM engagement.verification_challenges
+       WHERE created_at < now() - interval '30 days'`
+    );
+    await client.query(
+      `DELETE FROM engagement.webhook_events
+       WHERE received_at < now() - interval '30 days'`
+    );
 
     const expiredThreads = await client.query<{ thread_id: string }>(
       `SELECT thread_id
        FROM public.checkpoints
        GROUP BY thread_id
-       HAVING MAX((checkpoint->>'ts')::timestamptz) < now() - interval '24 hours'`,
+       HAVING MAX((checkpoint->>'ts')::timestamptz) < now() - interval '24 hours'`
     );
-    const threadIds = expiredThreads.rows.map((row) => row.thread_id);
-    if (threadIds.length) {
-      await client.query(`DELETE FROM public.checkpoint_writes WHERE thread_id = ANY($1::text[])`, [threadIds]);
-      await client.query(`DELETE FROM public.checkpoint_blobs WHERE thread_id = ANY($1::text[])`, [threadIds]);
-      await client.query(`DELETE FROM public.checkpoints WHERE thread_id = ANY($1::text[])`, [threadIds]);
-    }
+    expiredThreadIds = expiredThreads.rows.map((row) => row.thread_id);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -32,12 +41,22 @@ export const cleanupExpiredOperationalData = async (): Promise<void> => {
   } finally {
     client.release();
   }
+  for (const threadId of expiredThreadIds) {
+    await checkpointer.deleteThread(threadId);
+  }
 };
 
 export const startDataRetentionService = (): void => {
-  cron.schedule('30 21 * * *', () => {
-    void cleanupExpiredOperationalData().catch((error) => {
-      console.error('[Maintenance] Cleanup failed:', error instanceof Error ? error.message : 'unknown error');
-    });
-  }, { timezone: 'UTC' });
+  cron.schedule(
+    '30 21 * * *',
+    () => {
+      void cleanupExpiredOperationalData().catch((error) => {
+        console.error(
+          '[Maintenance] Cleanup failed:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      });
+    },
+    { timezone: 'UTC' }
+  );
 };

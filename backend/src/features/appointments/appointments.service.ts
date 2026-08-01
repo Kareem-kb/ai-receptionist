@@ -1,15 +1,25 @@
 import crypto from 'crypto';
+import type { PoolClient } from 'pg';
 import { pool } from '@/platform/database/pool.js';
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { getIdentityPrincipal } from '@/features/identity/identity.service.js';
+import {
+  encryptExternalId,
+  hashExternalId,
+} from '@/features/identity/identity-crypto.js';
 import { findSingleDoctorForBooking } from './appointment-doctors.js';
-import { isExplicitConfirmation, verifySlotToken } from './appointment-safety.js';
+import {
+  createAppointmentActionToken,
+  isExplicitConfirmation,
+  verifyAppointmentActionToken,
+  verifySlotToken,
+} from './appointment-safety.js';
 
 interface TrustedPatientPrincipal {
   patientPhone: string;
-  customerId?: string;
-  analyticsRunId?: string;
+  customerId: string;
 }
+
 export interface ProposeAppointmentActionInput {
   actionType: 'book' | 'cancel' | 'reschedule';
   bookingId?: string;
@@ -27,6 +37,7 @@ export interface ProposeAppointmentActionInput {
 export interface PendingActionInput {
   pendingActionId?: string;
 }
+
 export interface AppointmentActionContext {
   conversationId?: string;
   channelIdentityId?: string;
@@ -38,72 +49,36 @@ export interface AppointmentActionContext {
 }
 
 const getTrustedPatientPrincipal = async (
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ): Promise<TrustedPatientPrincipal> => {
   let identityVerified = context.identityVerified === true;
   let patientPhone = context.patientPhone;
   let customerId = context.customerId;
-  const channelIdentityId = context.channelIdentityId;
-  if ((!identityVerified || !patientPhone) && channelIdentityId) {
-    const refreshed = await getIdentityPrincipal(channelIdentityId);
+  if ((!identityVerified || !patientPhone || !customerId) && context.channelIdentityId) {
+    const refreshed = await getIdentityPrincipal(context.channelIdentityId);
     identityVerified = refreshed.verified;
     patientPhone = refreshed.patientPhone;
     customerId = refreshed.customerId;
   }
-  if (!identityVerified || !patientPhone) {
+  if (!identityVerified || !patientPhone || !customerId) {
     throw new Error(
-      'Verify your phone through WhatsApp before accessing or changing appointments.'
+      'Verify your phone through WhatsApp before accessing or changing bookings.',
     );
   }
-  return {
-    patientPhone,
-    customerId,
-    analyticsRunId: context.analyticsRunId,
-  };
+  return { patientPhone, customerId };
 };
 
-interface ToolTurnContext {
-  conversationId: string;
-  channelIdentityId?: string;
-  analyticsRunId?: string;
-  currentUserText: string;
-}
-
-const getToolTurnContext = (context: AppointmentActionContext): ToolTurnContext => {
-  const conversationId = context.conversationId;
-  if (!conversationId)
-    throw new Error('A configured conversation is required for appointment actions.');
+const requireTurnContext = (context: AppointmentActionContext) => {
+  if (!context.conversationId || !context.analyticsRunId) {
+    throw new Error('A trusted conversation and AI run are required for booking actions.');
+  }
   return {
-    conversationId,
-    channelIdentityId: context.channelIdentityId,
+    conversationId: context.conversationId,
     analyticsRunId: context.analyticsRunId,
     currentUserText: context.currentUserText ?? '',
   };
 };
-const setAppointmentActorContext = async (
-  client: { query: (query: string, values?: unknown[]) => Promise<unknown> },
-  principal: TrustedPatientPrincipal,
-  relatedAppointmentId?: string
-) => {
-  await client.query(
-    `SELECT
-       set_config('app.actor_type', 'ai', true),
-       set_config('app.ai_run_id', $1, true),
-       set_config('app.related_appointment_id', $2, true)`,
-    [principal.analyticsRunId ?? '', relatedAppointmentId ?? '']
-  );
-};
-let pendingActionsAvailable: boolean | undefined;
 
-const tableExists = async (qualifiedName: string): Promise<boolean> => {
-  const result = await pool.query<{ table_name: string | null }>(
-    'SELECT to_regclass($1)::text AS table_name',
-    [qualifiedName]
-  );
-  return Boolean(result.rows[0]?.table_name);
-};
-
-// Helper to create expiring signed calendar links.
 const createSignedCalendarParams = (id: string, lang?: string): string => {
   const expires = Date.now() + 3 * 24 * 60 * 60 * 1000;
   const secret = process.env.CALENDAR_SIGNING_SECRET;
@@ -115,90 +90,81 @@ const createSignedCalendarParams = (id: string, lang?: string): string => {
   return `?expires=${expires}&sig=${sig}${lang ? `&lang=${lang}` : ''}`;
 };
 
-interface PendingActionRow {
-  id: string;
-  action_type: 'book' | 'cancel' | 'reschedule';
-  payload: ProposeAppointmentActionInput;
-  proposed_ai_run_id: string;
-}
-
-const ownsBooking = async (
+const ownsActiveBooking = async (
   bookingId: string,
-  principal: TrustedPatientPrincipal
+  customerId: string,
 ): Promise<boolean> => {
   const result = await pool.query(
-    `SELECT 1 FROM appointments
-     WHERE id = $1 AND status = 'scheduled'
-       AND (customer_id = $3 OR (customer_id IS NULL AND patient_phone = $2))`,
-    [bookingId, principal.patientPhone, principal.customerId ?? null]
+    `SELECT 1
+     FROM scheduling.bookings
+     WHERE id = $1
+       AND customer_id = $2
+       AND status = 'confirmed'`,
+    [bookingId, customerId],
   );
   return Boolean(result.rowCount);
 };
 
 export const proposeAppointmentAction = async (
   input: ProposeAppointmentActionInput,
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ) => {
   try {
     const principal = await getTrustedPatientPrincipal(context);
-    const turn = getToolTurnContext(context);
-    pendingActionsAvailable ??= await tableExists('private.pending_appointment_actions');
-    if (!pendingActionsAvailable)
-      return { ok: false, status: 'appointment_actions_not_configured' };
-    if (!turn.analyticsRunId || !turn.channelIdentityId)
-      return { ok: false, status: 'trusted_turn_context_required' };
+    const turn = requireTurnContext(context);
     if (
-      (input.actionType === 'cancel' || input.actionType === 'reschedule') &&
-      (!input.bookingId || !(await ownsBooking(input.bookingId, principal)))
+      (input.actionType === 'cancel' || input.actionType === 'reschedule')
+      && (!input.bookingId || !(await ownsActiveBooking(input.bookingId, principal.customerId)))
     ) {
-      return { ok: false, status: 'appointment_not_found_or_not_owned' };
+      return { ok: false, status: 'booking_not_found_or_not_owned' };
     }
 
-    let payload = { ...input };
+    let payload: ProposeAppointmentActionInput = { ...input };
     if (input.actionType === 'book' || input.actionType === 'reschedule') {
       if (!input.slotToken || !input.patientName?.trim() || !input.visitReason?.trim()) {
         return { ok: false, status: 'missing_booking_fields' };
       }
       const slot = verifySlotToken(input.slotToken);
+      const serviceId = slot.serviceId ?? input.serviceId;
+      if (!serviceId) {
+        return { ok: false, status: 'service_required' };
+      }
       payload = {
         ...payload,
         doctorId: slot.doctorId,
         startTime: slot.startTime,
         durationMinutes: slot.durationMinutes,
-        serviceId: slot.serviceId ?? input.serviceId,
+        serviceId,
         patientName: input.patientName.trim(),
         visitReason: input.visitReason.trim(),
       };
     }
-    const inserted = await pool.query<{ id: string }>(
-      `INSERT INTO private.pending_appointment_actions
-         (conversation_id, channel_identity_id, customer_id, proposed_ai_run_id, action_type, payload, status, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'proposed', NOW() + INTERVAL '15 minutes')
-       RETURNING id`,
-      [
-        turn.conversationId,
-        turn.channelIdentityId,
-        principal.customerId ?? null,
-        turn.analyticsRunId,
-        input.actionType,
-        JSON.stringify(payload),
-      ]
-    );
-    if (input.rememberName && principal.customerId && payload.patientName) {
+
+    if (input.rememberName && payload.patientName) {
       await pool.query(
-        `UPDATE private.customers SET display_name = $2, updated_at = NOW() WHERE id = $1`,
-        [principal.customerId, payload.patientName]
+        `UPDATE engagement.customers
+         SET display_name = $2, updated_at = now()
+         WHERE id = $1`,
+        [principal.customerId, payload.patientName],
       );
     }
     const doctor = payload.doctorId
       ? await findSingleDoctorForBooking(payload.doctorId)
       : undefined;
+    const actionToken = createAppointmentActionToken({
+      actionType: input.actionType,
+      conversationId: turn.conversationId,
+      customerId: principal.customerId,
+      proposedAiRunId: turn.analyticsRunId,
+      payload: payload as unknown as Record<string, unknown>,
+    });
     return {
       ok: true,
       status: 'confirmation_required',
-      pendingActionId: inserted.rows[0].id,
+      pendingActionId: actionToken,
       actionType: input.actionType,
       proposal: {
+        bookingId: payload.bookingId ?? null,
         doctorName: doctor?.name ?? null,
         startTime: payload.startTime ?? null,
         durationMinutes: payload.durationMinutes ?? null,
@@ -215,66 +181,64 @@ export const proposeAppointmentAction = async (
   }
 };
 
-const loadAuthorizedPendingAction = async (
-  client: {
-    query: (
-      query: string,
-      values?: unknown[]
-    ) => Promise<{ rows: PendingActionRow[]; rowCount?: number | null }>;
-  },
-  pendingActionId: string | null,
-  expectedType: PendingActionRow['action_type'],
+const authorizeActionToken = (
+  pendingActionId: string | undefined,
+  expectedType: 'book' | 'cancel' | 'reschedule',
   principal: TrustedPatientPrincipal,
-  turn: ToolTurnContext
-): Promise<PendingActionRow> => {
-  if (
-    !turn.analyticsRunId ||
-    !turn.channelIdentityId ||
-    !isExplicitConfirmation(turn.currentUserText)
-  ) {
+  context: AppointmentActionContext,
+): ProposeAppointmentActionInput => {
+  const turn = requireTurnContext(context);
+  if (!pendingActionId || !isExplicitConfirmation(turn.currentUserText)) {
     throw new Error('A subsequent explicit patient confirmation is required.');
   }
-  const result = await client.query(
-    `SELECT id, action_type, payload, proposed_ai_run_id
-     FROM private.pending_appointment_actions
-     WHERE ($1::uuid IS NULL OR id = $1) AND conversation_id = $2 AND channel_identity_id = $3
-       AND (customer_id = $4 OR customer_id IS NULL)
-       AND status = 'proposed' AND expires_at > NOW()
-       AND proposed_ai_run_id <> $5 AND action_type = $6
-     ORDER BY created_at DESC
-     LIMIT 1
-     FOR UPDATE`,
-    [
-      pendingActionId,
-      turn.conversationId,
-      turn.channelIdentityId,
-      principal.customerId ?? null,
-      turn.analyticsRunId,
-      expectedType,
-    ]
-  );
-  if (!result.rows[0])
+  const token = verifyAppointmentActionToken(pendingActionId);
+  if (
+    token.actionType !== expectedType
+    || token.customerId !== principal.customerId
+    || token.conversationId !== turn.conversationId
+    || token.proposedAiRunId === turn.analyticsRunId
+  ) {
     throw new Error(
-      'The pending action is missing, expired, already used, or was not confirmed on a later turn.'
+      'The proposal does not belong to this customer or was not confirmed on a later turn.',
     );
-  return result.rows[0];
+  }
+  return token.payload as unknown as ProposeAppointmentActionInput;
 };
 
-const assertNoConflict = async (
-  client: { query: (query: string, values?: unknown[]) => Promise<{ rows: unknown[] }> },
-  doctorId: string,
-  startTime: string,
-  durationMinutes: number
-) => {
-  const conflict = await client.query(
-    `SELECT id FROM appointments
-     WHERE doctor_id = $1 AND status = 'scheduled'
-       AND tstzrange(start_time, end_time, '[)') &&
-           tstzrange($2::timestamptz, $2::timestamptz + ($3 * INTERVAL '1 minute'), '[)')
-     LIMIT 1`,
-    [doctorId, startTime, durationMinutes]
+const createBooking = async (
+  client: PoolClient,
+  payload: ProposeAppointmentActionInput,
+  principal: TrustedPatientPrincipal,
+): Promise<string> => {
+  if (
+    !payload.doctorId
+    || !payload.startTime
+    || !payload.serviceId
+    || !payload.patientName
+    || !payload.visitReason
+  ) {
+    throw new Error('The confirmed proposal is missing required booking details.');
+  }
+  const inserted = await client.query<{ id: string }>(
+    `SELECT scheduling.create_confirmed_booking(
+       $1, $2, ARRAY[$3::uuid], $4, $5, $6, $7
+     ) AS id`,
+    [
+      payload.doctorId,
+      payload.startTime,
+      payload.serviceId,
+      principal.customerId,
+      payload.patientName,
+      hashExternalId('whatsapp', principal.patientPhone),
+      encryptExternalId(principal.patientPhone),
+    ],
   );
-  if (conflict.rows.length) throw new Error('The selected slot is no longer available.');
+  const bookingId = inserted.rows[0].id;
+  await client.query(
+    `UPDATE scheduling.bookings SET customer_note = $2 WHERE id = $1`,
+    [bookingId, payload.visitReason],
+  );
+  return bookingId;
 };
 
 const mutationFailure = (operation: string, error: unknown) => {
@@ -286,7 +250,7 @@ const mutationFailure = (operation: string, error: unknown) => {
       reason: 'The selected slot is no longer available. Check availability again.',
     };
   }
-  console.error(`Error ${operation} appointment:`, error);
+  console.error(`Error ${operation} booking:`, error);
   return {
     ok: false,
     status: 'mutation_failed',
@@ -296,57 +260,27 @@ const mutationFailure = (operation: string, error: unknown) => {
 
 export const bookAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
-  const turn = getToolTurnContext(context);
+  const payload = authorizeActionToken(pendingActionId, 'book', principal, context);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const pending = await loadAuthorizedPendingAction(
-      client as never,
-      pendingActionId ?? null,
-      'book',
-      principal,
-      turn
-    );
-    const payload = pending.payload;
-    const slot = verifySlotToken(payload.slotToken ?? '');
-    await assertNoConflict(client, slot.doctorId, slot.startTime, slot.durationMinutes);
-    await setAppointmentActorContext(client, principal);
-    const inserted = await client.query<{ id: string }>(
-      `INSERT INTO appointments
-         (doctor_id, start_time, end_time, patient_phone, patient_name, visit_reason, status, customer_id, source)
-       VALUES ($1, $2, $2::timestamptz + ($3 * INTERVAL '1 minute'), $4, $5, $6, 'scheduled', $7, 'ai')
-       RETURNING id`,
-      [
-        slot.doctorId,
-        slot.startTime,
-        slot.durationMinutes,
-        principal.patientPhone,
-        payload.patientName,
-        payload.visitReason,
-        principal.customerId ?? null,
-      ]
-    );
-    await client.query(
-      `UPDATE private.pending_appointment_actions SET status = 'consumed', consumed_at = NOW(), executed_ai_run_id = $2 WHERE id = $1`,
-      [pending.id, turn.analyticsRunId]
-    );
-    const id = inserted.rows[0].id;
+    const id = await createBooking(client, payload, principal);
+    await client.query('COMMIT');
     const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
     const calendarLink = `${baseUrl}/api/calendar/${id}${createSignedCalendarParams(id, payload.language)}`;
-    await client.query('COMMIT');
     return {
       ok: true,
       status: 'booked',
       appointmentId: id,
       calendarLink,
-      startTime: slot.startTime,
+      startTime: payload.startTime,
     };
   } catch (error) {
     await client.query('ROLLBACK');
-    return mutationFailure('booking', error);
+    return mutationFailure('creating', error);
   } finally {
     client.release();
   }
@@ -354,37 +288,27 @@ export const bookAppointment = async (
 
 export const cancelAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
-  const turn = getToolTurnContext(context);
+  const payload = authorizeActionToken(pendingActionId, 'cancel', principal, context);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const pending = await loadAuthorizedPendingAction(
-      client as never,
-      pendingActionId ?? null,
-      'cancel',
-      principal,
-      turn
-    );
-    const bookingId = pending.payload.bookingId ?? '';
-    await setAppointmentActorContext(client, principal, bookingId);
-    const updated = await client.query(
-      `UPDATE appointments SET status = 'cancelled'
-       WHERE id = $1 AND status = 'scheduled'
-         AND (customer_id = $3 OR (customer_id IS NULL AND patient_phone = $2))
+    const updated = await client.query<{ id: string }>(
+      `UPDATE scheduling.bookings
+       SET status = 'cancelled'
+       WHERE id = $1
+         AND customer_id = $2
+         AND status = 'confirmed'
        RETURNING id`,
-      [bookingId, principal.patientPhone, principal.customerId ?? null]
+      [payload.bookingId, principal.customerId],
     );
-    if (!updated.rowCount)
-      throw new Error('The appointment is no longer active or does not belong to this patient.');
-    await client.query(
-      `UPDATE private.pending_appointment_actions SET status = 'consumed', consumed_at = NOW(), executed_ai_run_id = $2 WHERE id = $1`,
-      [pending.id, turn.analyticsRunId]
-    );
+    if (!updated.rowCount) {
+      throw new Error('The booking is no longer active or does not belong to this customer.');
+    }
     await client.query('COMMIT');
-    return { ok: true, status: 'cancelled', appointmentId: bookingId };
+    return { ok: true, status: 'cancelled', appointmentId: updated.rows[0].id };
   } catch (error) {
     await client.query('ROLLBACK');
     return mutationFailure('cancelling', error);
@@ -395,67 +319,43 @@ export const cancelAppointment = async (
 
 export const rescheduleAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
-  const turn = getToolTurnContext(context);
+  const payload = authorizeActionToken(pendingActionId, 'reschedule', principal, context);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const pending = await loadAuthorizedPendingAction(
-      client as never,
-      pendingActionId ?? null,
-      'reschedule',
-      principal,
-      turn
+    const owned = await client.query<{ id: string }>(
+      `SELECT id
+       FROM scheduling.bookings
+       WHERE id = $1
+         AND customer_id = $2
+         AND status = 'confirmed'
+       FOR UPDATE`,
+      [payload.bookingId, principal.customerId],
     );
-    const payload = pending.payload;
-    const oldBookingId = payload.bookingId ?? '';
-    const slot = verifySlotToken(payload.slotToken ?? '');
-    const owned = await client.query(
-      `SELECT id FROM appointments WHERE id = $1 AND status = 'scheduled'
-       AND (customer_id = $3 OR (customer_id IS NULL AND patient_phone = $2)) FOR UPDATE`,
-      [oldBookingId, principal.patientPhone, principal.customerId ?? null]
-    );
-    if (!owned.rowCount)
+    if (!owned.rowCount) {
       throw new Error(
-        'The original appointment is no longer active or does not belong to this patient.'
+        'The original booking is no longer active or does not belong to this customer.',
       );
-    await assertNoConflict(client, slot.doctorId, slot.startTime, slot.durationMinutes);
-    await setAppointmentActorContext(client, principal, oldBookingId);
-    const inserted = await client.query<{ id: string }>(
-      `INSERT INTO appointments
-         (doctor_id, start_time, end_time, patient_phone, patient_name, visit_reason, status, customer_id, source)
-       VALUES ($1, $2, $2::timestamptz + ($3 * INTERVAL '1 minute'), $4, $5, $6, 'scheduled', $7, 'ai')
-       RETURNING id`,
-      [
-        slot.doctorId,
-        slot.startTime,
-        slot.durationMinutes,
-        principal.patientPhone,
-        payload.patientName,
-        payload.visitReason,
-        principal.customerId ?? null,
-      ]
-    );
-    const newId = inserted.rows[0].id;
+    }
+    const newId = await createBooking(client, payload, principal);
     await client.query(
-      `UPDATE appointments SET status = 'rescheduled', replaced_by_appointment_id = $2 WHERE id = $1`,
-      [oldBookingId, newId]
+      `UPDATE scheduling.bookings
+       SET status = 'cancelled', replaced_by_booking_id = $2
+       WHERE id = $1`,
+      [payload.bookingId, newId],
     );
-    await client.query(
-      `UPDATE private.pending_appointment_actions SET status = 'consumed', consumed_at = NOW(), executed_ai_run_id = $2 WHERE id = $1`,
-      [pending.id, turn.analyticsRunId]
-    );
+    await client.query('COMMIT');
     const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
     const calendarLink = `${baseUrl}/api/calendar/${newId}${createSignedCalendarParams(newId, payload.language)}`;
-    await client.query('COMMIT');
     return {
       ok: true,
       status: 'rescheduled',
       appointmentId: newId,
       calendarLink,
-      startTime: slot.startTime,
+      startTime: payload.startTime,
     };
   } catch (error) {
     await client.query('ROLLBACK');
@@ -465,38 +365,51 @@ export const rescheduleAppointment = async (
   }
 };
 
-// Fetches existing bookings for a patient.
 export const getPatientBookings = async (
   _input: Record<string, never>,
-  context: AppointmentActionContext
+  context: AppointmentActionContext,
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
-  const patientPhone = principal.patientPhone;
   try {
-    const query = `
-        SELECT a.id, a.status, a.visit_reason, a.start_time, d.name as doctor_name
-        FROM appointments a
-        JOIN doctors d ON a.doctor_id = d.id
-        WHERE (a.customer_id = $2 OR (a.customer_id IS NULL AND a.patient_phone = $1))
-          AND a.status = 'scheduled'
-        ORDER BY a.start_time ASC
-      `;
-    const result = await pool.query(query, [patientPhone, principal.customerId ?? null]);
-
+    const clinic = await getClinicIdentity();
+    const result = await pool.query<{
+      id: string;
+      start_time: Date;
+      doctor_name: string;
+      visit_reason: string | null;
+      service_titles: string[];
+    }>(
+      `SELECT
+         booking.id,
+         booking.starts_at AS start_time,
+         person.display_name AS doctor_name,
+         booking.customer_note AS visit_reason,
+         array_agg(service.title ORDER BY line.ordinal) AS service_titles
+       FROM scheduling.bookings AS booking
+       JOIN business.people AS person ON person.id = booking.person_id
+       JOIN scheduling.booking_services AS line ON line.booking_id = booking.id
+       JOIN catalog.services AS service ON service.id = line.service_id
+       WHERE booking.customer_id = $1
+         AND booking.status = 'confirmed'
+       GROUP BY booking.id, person.display_name
+       ORDER BY booking.starts_at`,
+      [principal.customerId],
+    );
     return {
       ok: true,
       status: result.rows.length ? 'appointments_found' : 'no_active_appointments',
-      timezone: CLINIC_TIME_ZONE,
+      timezone: clinic.timezone,
       appointments: result.rows.map((row) => ({
         appointmentId: row.id,
-        status: row.status,
+        status: 'scheduled',
         doctorName: row.doctor_name,
         startTime: new Date(row.start_time).toISOString(),
         visitReason: row.visit_reason,
+        services: row.service_titles,
       })),
     };
   } catch (error) {
-    console.error('Error fetching patient bookings:', error);
+    console.error('Error fetching customer bookings:', error);
     return { ok: false, status: 'system_error', appointments: [] };
   }
 };

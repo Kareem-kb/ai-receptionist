@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import CalendarPage from './CalendarView';
 
+const TEST_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 describe('CalendarPage', () => {
   it('navigates between days and switches to week view', async () => {
     const user = userEvent.setup();
@@ -23,6 +25,7 @@ describe('CalendarPage', () => {
           doctor_name: 'Dr. Test',
         }]}
         doctors={[]}
+        timeZone={TEST_TIME_ZONE}
         onCreate={vi.fn()}
         onReschedule={vi.fn()}
         onStatusChange={vi.fn()}
@@ -48,7 +51,7 @@ describe('CalendarPage', () => {
 
   it('limits month navigation to four months ahead', async () => {
     const user = userEvent.setup();
-    render(<CalendarPage appointments={[]} doctors={[]} onCreate={vi.fn()} onReschedule={vi.fn()} onStatusChange={vi.fn()} />);
+    render(<CalendarPage appointments={[]} doctors={[]} timeZone={TEST_TIME_ZONE} onCreate={vi.fn()} onReschedule={vi.fn()} onStatusChange={vi.fn()} />);
 
     await user.click(screen.getByRole('tab', { name: 'Month' }));
     const nextMonth = screen.getByRole('button', { name: 'Next month' });
@@ -84,7 +87,7 @@ describe('CalendarPage', () => {
       },
     ];
 
-    render(<CalendarPage appointments={appointments} doctors={[]} onCreate={vi.fn()} onReschedule={vi.fn()} onStatusChange={onStatusChange} />);
+    render(<CalendarPage appointments={appointments} doctors={[]} timeZone={TEST_TIME_ZONE} onCreate={vi.fn()} onReschedule={vi.fn()} onStatusChange={onStatusChange} />);
 
     expect(screen.getAllByText('Patient One').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Patient Two').length).toBeGreaterThan(0);
@@ -116,6 +119,7 @@ describe('CalendarPage', () => {
       <CalendarPage
         appointments={[]}
         doctors={[{ id: '0a83a43f-2b92-4816-a194-a4ed86cbb0cf', name: 'Dr. One', department: 'Dental', rank: 'Specialist' }]}
+        timeZone={TEST_TIME_ZONE}
         onCreate={onCreate}
         onReschedule={vi.fn()}
         onStatusChange={vi.fn()}
@@ -140,11 +144,11 @@ describe('CalendarPage', () => {
   });
 
   it('opens appointment details and reschedules from the popup', async () => {
-    const appointmentTime = new Date();
-    const initialDate = new Date(appointmentTime);
+    const initialDate = new Date();
+    initialDate.setHours(10, 0, 0, 0);
+    const appointmentTime = new Date(initialDate);
     appointmentTime.setDate(appointmentTime.getDate() + 1);
     if (appointmentTime.getDay() === 5) appointmentTime.setDate(appointmentTime.getDate() + 1);
-    appointmentTime.setHours(10, 0, 0, 0);
     const rescheduledTime = new Date(appointmentTime);
     rescheduledTime.setHours(10, 30, 0, 0);
     const appointment = {
@@ -163,6 +167,7 @@ describe('CalendarPage', () => {
       <CalendarPage
         appointments={[appointment]}
         doctors={[{ id: appointment.doctor_id, name: 'Dr. One', department: 'Dental', rank: 'Specialist' }]}
+        timeZone={TEST_TIME_ZONE}
         onCreate={vi.fn()}
         onReschedule={onReschedule}
         onStatusChange={vi.fn()}

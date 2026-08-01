@@ -8,9 +8,8 @@ import {
   rescheduleAppointment as rescheduleAppointmentService,
 } from '@/features/appointments/appointments.service.js';
 import { checkAvailability as checkAvailabilityService } from '@/features/appointments/availability.service.js';
-import { saveWorkflowState } from '@/features/receptionist/workflow-state.repository.js';
-import { clearWorkflowState } from '@/features/receptionist/workflow-state.repository.js';
 import type { AppointmentActionContext } from '@/features/appointments/appointments.service.js';
+import { executeReceptionistTool } from './tool-result.js';
 
 const actionContext = (config: unknown): AppointmentActionContext => {
   const configurable = (config as { configurable?: Record<string, unknown> } | undefined)
@@ -34,16 +33,19 @@ const actionContext = (config: unknown): AppointmentActionContext => {
 };
 
 export const checkAvailability = tool(
-  async (input, config) => {
-    const result = await checkAvailabilityService(input);
-    if (input.mode === 'exact_time') {
-      const choices = result.ok && Array.isArray(result.choices) ? result.choices : [];
-      await saveWorkflowState(config, {
-        selectedSlot: choices.length === 1 ? (choices[0] as Record<string, unknown>) : null,
-      });
-    }
-    return result;
-  },
+  (input) =>
+    executeReceptionistTool('check_availability', () =>
+      checkAvailabilityService({
+        ...input,
+        doctorName: input.doctorName ?? undefined,
+        department: input.department ?? undefined,
+        date: input.date ?? undefined,
+        timeOfDay: input.timeOfDay ?? undefined,
+        exactTime: input.exactTime ?? undefined,
+        eligibleDoctorIds: input.eligibleDoctorIds ?? undefined,
+        serviceId: input.serviceId ?? undefined,
+      })
+    ),
   {
     name: 'check_availability',
     description:
@@ -51,35 +53,37 @@ export const checkAvailability = tool(
     schema: z
       .object({
         mode: z.enum(['date_summary', 'exact_time', 'earliest']),
-        doctorName: z.string().optional().describe('Optional name of the doctor to filter by.'),
+        doctorName: z.string().nullable().describe('Doctor name to filter by, otherwise null.'),
         department: z
           .string()
-          .optional()
-          .describe('Optional authoritative department filter returned by doctor resolution.'),
+          .nullable()
+          .describe('Authoritative department returned by doctor resolution, otherwise null.'),
         date: z
           .string()
-          .optional()
-          .describe('Requested date in Jeddah time. Required for date_summary and exact_time.'),
+          .nullable()
+          .describe(
+            'Requested date in the clinic timezone returned by clinic operations. Required for date_summary and exact_time.'
+          ),
         timeOfDay: z
           .enum(['morning', 'afternoon', 'evening'])
-          .optional()
+          .nullable()
           .describe(
             'Optional time of day to filter by. morning (8 AM-12 PM), afternoon (12 PM-5 PM), evening (5 PM-10 PM).'
           ),
         exactTime: z
           .string()
-          .optional()
+          .nullable()
           .describe('Exact patient-requested time. Required only for exact_time.'),
         eligibleDoctorIds: z
           .array(z.string().uuid())
-          .optional()
+          .nullable()
           .describe('Eligible doctor IDs returned by find_qualified_doctors. Do not invent IDs.'),
         serviceId: z
           .string()
           .uuid()
-          .optional()
+          .nullable()
           .describe(
-            'Resolved catalog service ID used to determine duration. Unknown duration produces an assessment slot.'
+            'Resolved approved catalog service ID used for qualification, duration, and buffers.'
           ),
       })
       .superRefine((value, context) => {
@@ -102,12 +106,22 @@ export const checkAvailability = tool(
 );
 
 export const proposeAppointmentAction = tool(
-  async (input, config) => {
-    const result = await proposeAppointmentActionService(input, actionContext(config));
-    if (result.ok && result.pendingActionId)
-      await saveWorkflowState(config, { pendingActionId: result.pendingActionId });
-    return result;
-  },
+  (input, config) =>
+    executeReceptionistTool('propose_appointment_action', () =>
+      proposeAppointmentActionService(
+        {
+          ...input,
+          bookingId: input.bookingId ?? undefined,
+          slotToken: input.slotToken ?? undefined,
+          patientName: input.patientName ?? undefined,
+          visitReason: input.visitReason ?? undefined,
+          serviceId: input.serviceId ?? undefined,
+          language: input.language ?? undefined,
+          rememberName: input.rememberName ?? undefined,
+        },
+        actionContext(config)
+      )
+    ),
   {
     name: 'propose_appointment_action',
     description:
@@ -118,30 +132,30 @@ export const proposeAppointmentAction = tool(
         bookingId: z
           .string()
           .uuid()
-          .optional()
+          .nullable()
           .describe(
             'Appointment ID from get_patient_bookings; required for cancel and reschedule.'
           ),
         slotToken: z
           .string()
-          .optional()
+          .nullable()
           .describe(
             'Signed token from an exact check_availability result; required for book and reschedule.'
           ),
-        patientName: z.string().min(2).max(160).optional(),
+        patientName: z.string().min(2).max(160).nullable(),
         visitReason: z
           .string()
           .min(2)
           .max(500)
-          .optional()
+          .nullable()
           .describe(
             "Concise neutral summary derived from the patient's stated symptom, requested care, and clarification answers. Include only stated facts and no diagnosis."
           ),
-        serviceId: z.string().uuid().optional(),
-        language: z.enum(['en', 'ar']).optional(),
+        serviceId: z.string().uuid().nullable(),
+        language: z.enum(['en', 'ar']).nullable(),
         rememberName: z
           .boolean()
-          .optional()
+          .nullable()
           .describe('True only after the patient consents to storing the display name.'),
       })
       .superRefine((value, context) => {
@@ -170,11 +184,13 @@ export const proposeAppointmentAction = tool(
 );
 
 export const bookAppointment = tool(
-  async (input, config) => {
-    const result = await bookAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) =>
+    executeReceptionistTool('book_appointment', () =>
+      bookAppointmentService(
+        { pendingActionId: input.pendingActionId ?? undefined },
+        actionContext(config)
+      )
+    ),
   {
     name: 'book_appointment',
     description:
@@ -182,21 +198,20 @@ export const bookAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
-        .optional()
-        .describe(
-          'Optional. The server selects the latest valid pending booking in this conversation when omitted.'
-        ),
+        .nullable()
+        .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }
 );
 
 export const cancelAppointment = tool(
-  async (input, config) => {
-    const result = await cancelAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) =>
+    executeReceptionistTool('cancel_appointment', () =>
+      cancelAppointmentService(
+        { pendingActionId: input.pendingActionId ?? undefined },
+        actionContext(config)
+      )
+    ),
   {
     name: 'cancel_appointment',
     description:
@@ -204,21 +219,20 @@ export const cancelAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
-        .optional()
-        .describe(
-          'Optional. The server selects the latest valid pending cancellation in this conversation when omitted.'
-        ),
+        .nullable()
+        .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }
 );
 
 export const rescheduleAppointment = tool(
-  async (input, config) => {
-    const result = await rescheduleAppointmentService(input, actionContext(config));
-    if (result.ok) await clearWorkflowState(config).catch(() => undefined);
-    return result;
-  },
+  (input, config) =>
+    executeReceptionistTool('reschedule_appointment', () =>
+      rescheduleAppointmentService(
+        { pendingActionId: input.pendingActionId ?? undefined },
+        actionContext(config)
+      )
+    ),
   {
     name: 'reschedule_appointment',
     description:
@@ -226,17 +240,17 @@ export const rescheduleAppointment = tool(
     schema: z.object({
       pendingActionId: z
         .string()
-        .uuid()
-        .optional()
-        .describe(
-          'Optional. The server selects the latest valid pending reschedule in this conversation when omitted.'
-        ),
+        .nullable()
+        .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }
 );
 
 export const getPatientBookings = tool(
-  (input, config) => getPatientBookingsService(input, actionContext(config)),
+  (input, config) =>
+    executeReceptionistTool('get_patient_bookings', () =>
+      getPatientBookingsService(input, actionContext(config))
+    ),
   {
     name: 'get_patient_bookings',
     description:

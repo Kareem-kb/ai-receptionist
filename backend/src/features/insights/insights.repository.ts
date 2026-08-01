@@ -6,11 +6,19 @@ export interface InsightsRange {
   channel: 'all' | 'whatsapp' | 'instagram' | 'website';
 }
 
+const channelExpression = `COALESCE(run.input_payload->>'channel', 'whatsapp')`;
+
+export const getBillingMarkupPercent = (env: NodeJS.ProcessEnv = process.env): number => {
+  const parsed = Number(env.BILLING_MARKUP_PERCENT ?? '15');
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000 ? parsed : 15;
+};
+
 export const getDashboardInsights = async (range: InsightsRange) => {
   const values = [range.from, range.to, range.channel];
+  const costValues = [...values, getBillingMarkupPercent()];
   const [
     aiResult,
-    appointmentResult,
+    bookingResult,
     dailyResult,
     channelResult,
     intentResult,
@@ -20,276 +28,341 @@ export const getDashboardInsights = async (range: InsightsRange) => {
   ] = await Promise.all([
     pool.query(
       `WITH runs AS (
-         SELECT * FROM private.ai_runs
-         WHERE (started_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND (started_at AT TIME ZONE 'Asia/Riyadh')::date >= (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND ($3 = 'all' OR channel = $3)
-       ), historical AS (
-         SELECT COALESCE(SUM(conversations), 0)::int AS conversations,
-                COALESCE(SUM(messages), 0)::int AS messages,
-                COALESCE(SUM(runs), 0)::int AS runs,
-                COALESCE(SUM(successful_runs), 0)::int AS successful_runs,
-                COALESCE(SUM(bookings), 0)::int AS bookings,
-                COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
-                COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
-                COALESCE(SUM(actual_cost_microusd), 0)::bigint AS actual_cost_microusd,
-                COALESCE(SUM(billable_cost_microusd), 0)::bigint AS billable_cost_microusd
-         FROM private.daily_usage_rollups
-         WHERE day BETWEEN $1::date AND $2::date
-           AND day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND provider = 'all' AND model = 'all' AND intent = 'all'
-           AND ($3 = 'all' OR channel = $3)
-       ), historical_booking_intent AS (
-         SELECT COALESCE(SUM(conversations), 0)::int AS conversations
-         FROM private.daily_usage_rollups
-         WHERE day BETWEEN $1::date AND $2::date
-           AND day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND provider = 'all' AND model = 'all' AND intent IN ('booking', 'availability')
-           AND ($3 = 'all' OR channel = $3)
-       ), conversations AS (
-         SELECT DISTINCT conversation_id FROM runs
-       ), messages AS (
-         SELECT COUNT(*)::int AS inbound_messages
-         FROM private.channel_messages
-         WHERE direction = 'inbound'
-           AND (created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND (created_at AT TIME ZONE 'Asia/Riyadh')::date >= (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND ($3 = 'all' OR channel = $3)
-       ), bookings AS (
-         SELECT COUNT(*) FILTER (WHERE calls.tool_name = 'check_availability')::int AS availability_checks,
-                COUNT(*) FILTER (WHERE calls.tool_name = 'book_appointment')::int AS booking_attempts,
-                COUNT(DISTINCT calls.ai_run_id) FILTER (
-                  WHERE calls.tool_name = 'book_appointment' AND calls.status = 'succeeded'
-                )::int AS booked_conversations
-         FROM private.ai_tool_calls calls JOIN runs ON runs.id = calls.ai_run_id
-       ), booking_intent AS (
-         SELECT COUNT(DISTINCT conversation_id)::int AS booking_intent_conversations
-         FROM runs WHERE intent IN ('booking', 'availability')
-       ), actions AS (
-         SELECT COUNT(*) FILTER (WHERE calls.status = 'succeeded')::int AS successful_actions,
-                COUNT(*)::int AS total_actions
-         FROM private.ai_tool_calls calls JOIN runs ON runs.id = calls.ai_run_id
-         WHERE calls.tool_name IN ('book_appointment', 'cancel_appointment', 'reschedule_appointment')
-       ), costs AS (
-         SELECT COALESCE(SUM(cost.input_tokens), 0)::bigint AS input_tokens,
-                COALESCE(SUM(cost.output_tokens), 0)::bigint AS output_tokens,
-                COALESCE(SUM(cost.actual_cost_microusd), 0)::bigint AS actual_cost_microusd,
-                COALESCE(SUM(cost.billable_cost_microusd), 0)::bigint AS billable_cost_microusd
-         FROM private.usage_cost_events cost JOIN runs ON runs.id = cost.ai_run_id
-       ), run_summary AS (
-         SELECT COUNT(*)::int AS runs,
-                COUNT(*) FILTER (WHERE status = 'succeeded')::int AS successful_runs,
-                COUNT(*) FILTER (WHERE status = 'failed')::int AS failed_runs
-         FROM runs
+         SELECT run.*
+         FROM automation.ai_runs AS run
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE (run.started_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+           AND ($3 = 'all' OR ${channelExpression} = $3)
+       ),
+       inbound AS (
+         SELECT count(*)::int AS count
+         FROM engagement.messages AS message
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE message.direction = 'inbound'
+           AND (message.created_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+           AND (
+             $3 = 'all'
+             OR COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
+           )
+       ),
+       tool_events AS (
+         SELECT run.id AS ai_run_id, event.value
+         FROM runs AS run
+         CROSS JOIN LATERAL jsonb_array_elements(
+           COALESCE(run.tool_calls, '[]'::jsonb)
+         ) AS event(value)
        )
        SELECT
-         (SELECT COUNT(*)::int FROM conversations) + historical.conversations AS conversations,
-         messages.inbound_messages + historical.messages AS inbound_messages,
-         run_summary.runs + historical.runs AS ai_runs,
-         run_summary.successful_runs + historical.successful_runs AS successful_runs,
-         run_summary.failed_runs
-           + GREATEST(0, historical.runs - historical.successful_runs) AS failed_runs,
-         bookings.booked_conversations + historical.bookings AS booked_conversations,
-         bookings.availability_checks,
-         bookings.booking_attempts,
-         booking_intent.booking_intent_conversations + historical_booking_intent.conversations AS booking_intent_conversations,
-         actions.successful_actions,
-         actions.total_actions,
-         costs.input_tokens + historical.input_tokens AS input_tokens,
-         costs.output_tokens + historical.output_tokens AS output_tokens,
-         costs.actual_cost_microusd + historical.actual_cost_microusd AS actual_cost_microusd,
-         costs.billable_cost_microusd + historical.billable_cost_microusd AS billable_cost_microusd
-       FROM run_summary CROSS JOIN messages CROSS JOIN bookings CROSS JOIN booking_intent CROSS JOIN actions CROSS JOIN costs
-                        CROSS JOIN historical CROSS JOIN historical_booking_intent`,
-      values
+         count(DISTINCT run.conversation_id)::int AS conversations,
+         inbound.count AS inbound_messages,
+         count(*)::int AS ai_runs,
+         count(*) FILTER (WHERE run.status = 'succeeded')::int AS successful_runs,
+         count(*) FILTER (WHERE run.status = 'failed')::int AS failed_runs,
+         (
+           SELECT count(DISTINCT ai_run_id)::int
+           FROM tool_events
+           WHERE value->>'event' = 'completed'
+             AND value->>'toolName' = 'book_appointment'
+             AND COALESCE((value->>'failed')::boolean, false) = false
+         ) AS booked_conversations,
+         (
+           SELECT count(*)::int FROM tool_events
+           WHERE value->>'event' = 'started'
+             AND value->>'toolName' = 'check_availability'
+         ) AS availability_checks,
+         (
+           SELECT count(*)::int FROM tool_events
+           WHERE value->>'event' = 'started'
+             AND value->>'toolName' = 'book_appointment'
+         ) AS booking_attempts,
+         count(DISTINCT run.conversation_id) FILTER (
+           WHERE run.output_payload->>'intent' IN ('booking', 'availability')
+         )::int AS booking_intent_conversations,
+         (
+           SELECT count(*)::int FROM tool_events
+           WHERE value->>'event' = 'completed'
+             AND value->>'toolName' IN (
+               'book_appointment', 'cancel_appointment', 'reschedule_appointment'
+             )
+             AND COALESCE((value->>'failed')::boolean, false) = false
+         ) AS successful_actions,
+         (
+           SELECT count(*)::int FROM tool_events
+           WHERE value->>'event' = 'completed'
+             AND value->>'toolName' IN (
+               'book_appointment', 'cancel_appointment', 'reschedule_appointment'
+             )
+         ) AS total_actions,
+         COALESCE(sum(run.input_tokens), 0)::bigint AS input_tokens,
+         COALESCE(sum(run.output_tokens), 0)::bigint AS output_tokens,
+         COALESCE(sum(
+           COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+           + COALESCE((
+             SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+             FROM jsonb_array_elements(
+               COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+             ) AS external(value)
+           ), 0)
+         ), 0)::bigint AS actual_cost_microusd,
+         COALESCE(sum(
+           round((
+             COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+             + COALESCE((
+               SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+               FROM jsonb_array_elements(
+                 COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+               ) AS external(value)
+             ), 0)
+           ) * (1 + $4::numeric / 100))
+         ), 0)::bigint AS billable_cost_microusd
+       FROM runs AS run
+       CROSS JOIN inbound
+       GROUP BY inbound.count`,
+      costValues
     ),
     pool.query(
       `WITH filtered AS (
-         SELECT appointments.* FROM public.appointments appointments
-         WHERE (appointments.created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
+         SELECT booking.*
+         FROM scheduling.bookings AS booking
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE (booking.created_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
            AND (
-             $3 = 'all' OR EXISTS (
+             $3 = 'all'
+             OR EXISTS (
                SELECT 1
-               FROM private.appointment_events events
-               JOIN private.ai_runs runs ON runs.id = events.ai_run_id
-               WHERE events.appointment_id = appointments.id AND runs.channel = $3
+               FROM engagement.messages AS message
+               WHERE message.booking_id = booking.id
+                 AND COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
              )
            )
-       ), patients AS (
-         SELECT COALESCE(customer_id::text, patient_phone) AS patient_key,
-                MIN(created_at) AS first_in_range
+       ),
+       first_bookings AS (
+         SELECT customer_id, min(created_at) AS first_in_range
          FROM filtered
-         GROUP BY COALESCE(customer_id::text, patient_phone)
-       ), repeat_patients AS (
-         SELECT COUNT(*)::int AS count
-         FROM patients
+         WHERE customer_id IS NOT NULL
+         GROUP BY customer_id
+       ),
+       repeat_customers AS (
+         SELECT count(*)::int AS count
+         FROM first_bookings AS current
          WHERE EXISTS (
-           SELECT 1 FROM public.appointments previous
-           WHERE COALESCE(previous.customer_id::text, previous.patient_phone) = patients.patient_key
-             AND previous.created_at < patients.first_in_range
+           SELECT 1
+           FROM scheduling.bookings AS previous
+           WHERE previous.customer_id = current.customer_id
+             AND previous.created_at < current.first_in_range
          )
-       ), reminder AS (
-         SELECT COUNT(*) FILTER (WHERE status IN ('delivered', 'read'))::int AS delivered,
-                COUNT(*)::int AS sent
-         FROM private.channel_messages
-         WHERE purpose = 'reminder'
-           AND (created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND ($3 = 'all' OR channel = $3)
+       ),
+       reminder AS (
+         SELECT
+           count(*) FILTER (WHERE message.status IN ('delivered', 'read'))::int AS delivered,
+           count(*)::int AS sent
+         FROM engagement.messages AS message
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE message.purpose = 'reminder'
+           AND (message.created_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+           AND (
+             $3 = 'all'
+             OR COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
+           )
        )
-       SELECT COUNT(*)::int AS total,
-              COUNT(*) FILTER (WHERE status = 'scheduled')::int AS scheduled,
-              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
-              COUNT(*) FILTER (WHERE status = 'rescheduled')::int AS rescheduled,
-              COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
-              COUNT(*) FILTER (WHERE status = 'no_show')::int AS no_show,
-              COUNT(DISTINCT COALESCE(customer_id::text, patient_phone))::int AS unique_patients,
-              repeat_patients.count AS repeat_patients,
-              reminder.delivered AS reminders_delivered,
-              reminder.sent AS reminders_sent
-       FROM filtered CROSS JOIN reminder CROSS JOIN repeat_patients
-       GROUP BY reminder.delivered, reminder.sent, repeat_patients.count`,
+       SELECT
+         count(*)::int AS total,
+         count(*) FILTER (WHERE status = 'confirmed')::int AS scheduled,
+         count(*) FILTER (
+           WHERE status = 'cancelled' AND replaced_by_booking_id IS NULL
+         )::int AS cancelled,
+         count(*) FILTER (
+           WHERE status = 'cancelled' AND replaced_by_booking_id IS NOT NULL
+         )::int AS rescheduled,
+         count(*) FILTER (WHERE status = 'completed')::int AS completed,
+         count(*) FILTER (WHERE status = 'no_show')::int AS no_show,
+         count(DISTINCT customer_id)::int AS unique_patients,
+         repeat_customers.count AS repeat_patients,
+         reminder.delivered AS reminders_delivered,
+         reminder.sent AS reminders_sent
+       FROM filtered
+       CROSS JOIN repeat_customers
+       CROSS JOIN reminder
+       GROUP BY repeat_customers.count, reminder.delivered, reminder.sent`,
       values
     ),
     pool.query(
       `WITH days AS (
-         SELECT generate_series(
-           $1::date,
-           $2::date,
-           INTERVAL '1 day'
-         )::date AS day
+         SELECT generate_series($1::date, $2::date, interval '1 day')::date AS day
        ),
        messages AS (
-         SELECT (created_at AT TIME ZONE 'Asia/Riyadh')::date AS day, COUNT(*)::int AS count
-         FROM private.channel_messages
-         WHERE direction = 'inbound'
-           AND (created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND (created_at AT TIME ZONE 'Asia/Riyadh')::date >= (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND ($3 = 'all' OR channel = $3)
+         SELECT
+           (message.created_at AT TIME ZONE profile.timezone)::date AS day,
+           count(*)::int AS count
+         FROM engagement.messages AS message
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE message.direction = 'inbound'
+           AND (message.created_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+           AND (
+             $3 = 'all'
+             OR COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
+           )
          GROUP BY 1
        ),
        bookings AS (
-         SELECT (events.occurred_at AT TIME ZONE 'Asia/Riyadh')::date AS day, COUNT(*)::int AS count
-         FROM private.appointment_events events
-         LEFT JOIN private.ai_runs runs ON runs.id = events.ai_run_id
-         WHERE events.event_type = 'created'
-           AND (events.occurred_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND (events.occurred_at AT TIME ZONE 'Asia/Riyadh')::date >= (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND ($3 = 'all' OR runs.channel = $3)
+         SELECT
+           (booking.created_at AT TIME ZONE profile.timezone)::date AS day,
+           count(*)::int AS count
+         FROM scheduling.bookings AS booking
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE (booking.created_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+           AND (
+             $3 = 'all'
+             OR EXISTS (
+               SELECT 1 FROM engagement.messages AS message
+               WHERE message.booking_id = booking.id
+                 AND COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
+             )
+           )
          GROUP BY 1
-       ), historical AS (
-         SELECT day, SUM(messages)::int AS messages, SUM(bookings)::int AS bookings
-         FROM private.daily_usage_rollups
-         WHERE day BETWEEN $1::date AND $2::date
-           AND day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND provider = 'all' AND model = 'all' AND intent = 'all'
-           AND ($3 = 'all' OR channel = $3)
-         GROUP BY day
        )
        SELECT
          days.day::text,
-         (COALESCE(messages.count, 0) + COALESCE(historical.messages, 0))::int AS messages,
-         (COALESCE(bookings.count, 0) + COALESCE(historical.bookings, 0))::int AS bookings
+         COALESCE(messages.count, 0)::int AS messages,
+         COALESCE(bookings.count, 0)::int AS bookings
        FROM days
        LEFT JOIN messages USING (day)
        LEFT JOIN bookings USING (day)
-       LEFT JOIN historical USING (day)
        ORDER BY days.day`,
       values
     ),
     pool.query(
-      `WITH channels(channel) AS (VALUES ('whatsapp'::text), ('instagram'::text), ('website'::text)),
+      `WITH channels(channel) AS (
+         VALUES ('whatsapp'::text), ('instagram'::text), ('website'::text)
+       ),
        runs AS (
-         SELECT * FROM private.ai_runs
-         WHERE (started_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-           AND (started_at AT TIME ZONE 'Asia/Riyadh')::date >= (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-       ), bookings AS (
-         SELECT runs.channel, COUNT(DISTINCT calls.ai_run_id)::int AS bookings
-         FROM private.ai_tool_calls calls JOIN runs ON runs.id = calls.ai_run_id
-         WHERE calls.tool_name = 'book_appointment' AND calls.status = 'succeeded'
-         GROUP BY runs.channel
-       ), costs AS (
-         SELECT runs.channel,
-                COALESCE(SUM(cost.actual_cost_microusd), 0)::bigint AS actual_cost_microusd,
-                COALESCE(SUM(cost.billable_cost_microusd), 0)::bigint AS billable_cost_microusd
-         FROM private.usage_cost_events cost JOIN runs ON runs.id = cost.ai_run_id
-         GROUP BY runs.channel
-       ), historical AS (
-         SELECT channel,
-                COALESCE(SUM(conversations), 0)::int AS conversations,
-                COALESCE(SUM(bookings), 0)::int AS bookings,
-                COALESCE(SUM(actual_cost_microusd), 0)::bigint AS actual_cost_microusd,
-                COALESCE(SUM(billable_cost_microusd), 0)::bigint AS billable_cost_microusd
-         FROM private.daily_usage_rollups
-         WHERE day BETWEEN $1::date AND $2::date
-           AND day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 90
-           AND provider = 'all' AND model = 'all' AND intent = 'all'
+         SELECT
+           run.id,
+           run.conversation_id,
+           run.tool_calls,
+           ${channelExpression} AS channel,
+           (
+             COALESCE((run.output_payload#>>'{usage,estimatedCostMicrousd}')::numeric, 0)
+             + COALESCE((
+               SELECT sum((external.value->>'actualCostMicrousd')::numeric)
+               FROM jsonb_array_elements(
+                 COALESCE(run.output_payload->'externalUsage', '[]'::jsonb)
+               ) AS external(value)
+             ), 0)
+           ) AS provider_cost_microusd
+         FROM automation.ai_runs AS run
+         JOIN business.profile AS profile ON profile.id = 1
+         WHERE (run.started_at AT TIME ZONE profile.timezone)::date
+               BETWEEN $1::date AND $2::date
+       ),
+       tool_events AS (
+         SELECT run.channel, run.id AS ai_run_id, event.value
+         FROM runs AS run
+         CROSS JOIN LATERAL jsonb_array_elements(
+           COALESCE(run.tool_calls, '[]'::jsonb)
+         ) AS event(value)
+       ),
+       run_summary AS (
+         SELECT
+           channel,
+           count(DISTINCT conversation_id)::int AS conversations,
+           COALESCE(sum(provider_cost_microusd), 0)::bigint AS actual_cost_microusd,
+           COALESCE(sum(
+             round(provider_cost_microusd * (1 + $3::numeric / 100))
+           ), 0)::bigint AS billable_cost_microusd
+         FROM runs
+         GROUP BY channel
+       ),
+       booking_summary AS (
+         SELECT
+           channel,
+           count(DISTINCT ai_run_id) FILTER (
+             WHERE value->>'event' = 'completed'
+               AND value->>'toolName' = 'book_appointment'
+               AND COALESCE((value->>'failed')::boolean, false) = false
+           )::int AS bookings
+         FROM tool_events
          GROUP BY channel
        )
-       SELECT channels.channel,
-              COUNT(DISTINCT runs.conversation_id)::int + COALESCE(historical.conversations, 0) AS conversations,
-              COALESCE(bookings.bookings, 0)::int + COALESCE(historical.bookings, 0) AS bookings,
-              COALESCE(costs.actual_cost_microusd, 0)::bigint + COALESCE(historical.actual_cost_microusd, 0) AS actual_cost_microusd,
-              COALESCE(costs.billable_cost_microusd, 0)::bigint + COALESCE(historical.billable_cost_microusd, 0) AS billable_cost_microusd
+       SELECT
+         channels.channel,
+         COALESCE(run_summary.conversations, 0)::int AS conversations,
+         COALESCE(booking_summary.bookings, 0)::int AS bookings,
+         COALESCE(run_summary.actual_cost_microusd, 0)::bigint AS actual_cost_microusd,
+         COALESCE(run_summary.billable_cost_microusd, 0)::bigint AS billable_cost_microusd
        FROM channels
-       LEFT JOIN runs USING (channel)
-       LEFT JOIN bookings USING (channel)
-       LEFT JOIN costs USING (channel)
-       LEFT JOIN historical USING (channel)
-       GROUP BY channels.channel, bookings.bookings, costs.actual_cost_microusd, costs.billable_cost_microusd,
-                historical.conversations, historical.bookings, historical.actual_cost_microusd,
-                historical.billable_cost_microusd
+       LEFT JOIN run_summary ON run_summary.channel = channels.channel
+       LEFT JOIN booking_summary ON booking_summary.channel = channels.channel
        ORDER BY channels.channel`,
-      [range.from, range.to]
+      [range.from, range.to, getBillingMarkupPercent()]
     ),
     pool.query(
-      `SELECT COALESCE(intent, 'other') AS intent, COUNT(*)::int AS runs
-       FROM private.ai_runs
-       WHERE (started_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-         AND ($3 = 'all' OR channel = $3)
-       GROUP BY COALESCE(intent, 'other')
+      `SELECT
+         COALESCE(run.output_payload->>'intent', 'other') AS intent,
+         count(*)::int AS runs
+       FROM automation.ai_runs AS run
+       JOIN business.profile AS profile ON profile.id = 1
+       WHERE (run.started_at AT TIME ZONE profile.timezone)::date
+             BETWEEN $1::date AND $2::date
+         AND ($3 = 'all' OR ${channelExpression} = $3)
+       GROUP BY 1
        ORDER BY runs DESC, intent`,
       values
     ),
     pool.query(
-      `SELECT calls.tool_name,
-              COUNT(*)::int AS calls
-       FROM private.ai_tool_calls calls
-       JOIN private.ai_runs runs ON runs.id = calls.ai_run_id
-       WHERE (calls.started_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-         AND ($3 = 'all' OR runs.channel = $3)
-       GROUP BY calls.tool_name
-       ORDER BY COUNT(*) DESC, calls.tool_name`,
-      values
-    ),
-    pool.query(
-      `SELECT doctors.department, COUNT(appointments.id)::int AS appointments
-       FROM public.doctors doctors
-       LEFT JOIN public.appointments appointments
-         ON appointments.doctor_id = doctors.id
-        AND (appointments.created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date
-        AND (
-          $3 = 'all' OR EXISTS (
-            SELECT 1
-            FROM private.appointment_events events
-            JOIN private.ai_runs runs ON runs.id = events.ai_run_id
-            WHERE events.appointment_id = appointments.id AND runs.channel = $3
-          )
-        )
-       GROUP BY doctors.department
-       ORDER BY appointments DESC, doctors.department`,
+      `SELECT event.value->>'toolName' AS tool_name, count(*)::int AS calls
+       FROM automation.ai_runs AS run
+       JOIN business.profile AS profile ON profile.id = 1
+       CROSS JOIN LATERAL jsonb_array_elements(
+         COALESCE(run.tool_calls, '[]'::jsonb)
+       ) AS event(value)
+       WHERE (run.started_at AT TIME ZONE profile.timezone)::date
+             BETWEEN $1::date AND $2::date
+         AND ($3 = 'all' OR ${channelExpression} = $3)
+         AND event.value->>'event' = 'started'
+       GROUP BY event.value->>'toolName'
+       ORDER BY calls DESC, tool_name`,
       values
     ),
     pool.query(
       `SELECT
-         (SELECT COUNT(*)::int FROM public.clinic_documents) AS knowledge_chunks,
-         (SELECT MAX((metadata->>'last_updated')::timestamptz) FROM public.clinic_documents WHERE metadata ? 'last_updated') AS last_knowledge_ingestion,
-         (SELECT COUNT(*)::int FROM private.ai_runs WHERE status = 'running' AND started_at < now() - interval '5 minutes') AS stuck_runs,
-         (SELECT COUNT(*)::int FROM private.channel_messages WHERE status = 'failed' AND updated_at > now() - interval '24 hours') AS failed_messages_24h,
+         COALESCE(person.professional_data->>'department', person.person_type) AS department,
+         count(booking.id)::int AS appointments
+       FROM business.people AS person
+       LEFT JOIN scheduling.bookings AS booking
+         ON booking.person_id = person.id
+        AND booking.created_at::date BETWEEN $1::date AND $2::date
+       WHERE person.is_bookable
+       GROUP BY 1
+       ORDER BY appointments DESC, department`,
+      [range.from, range.to]
+    ),
+    pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM knowledge.document_chunks) AS knowledge_chunks,
+         (SELECT max(updated_at) FROM knowledge.documents) AS last_knowledge_ingestion,
+         (
+           SELECT count(*)::int
+           FROM automation.ai_runs
+           WHERE status = 'running' AND started_at < now() - interval '5 minutes'
+         ) AS stuck_runs,
+         (
+           SELECT count(*)::int
+           FROM engagement.messages
+           WHERE status = 'failed' AND updated_at > now() - interval '24 hours'
+         ) AS failed_messages_24h,
          pg_database_size(current_database())::bigint AS database_bytes`
     ),
   ]);
+
   const ai = aiResult.rows[0] ?? {};
-  const appointments = appointmentResult.rows[0] ?? {};
+  const appointments = bookingResult.rows[0] ?? {};
   return {
     range,
     ai: {

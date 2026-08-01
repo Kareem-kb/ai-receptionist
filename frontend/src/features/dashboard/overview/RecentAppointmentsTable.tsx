@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -11,9 +10,10 @@ import type { AppointmentStatus, DashboardAppointment } from '@/features/dashboa
 interface RecentAppointmentsTableProps {
   appointments: DashboardAppointment[];
   onStatusChange: (appointmentId: string, status: Extract<AppointmentStatus, 'cancelled' | 'completed' | 'no_show'>) => Promise<void>;
+  timeZone: string;
 }
 
-export default function RecentAppointmentsTable({ appointments, onStatusChange }: RecentAppointmentsTableProps) {
+export default function RecentAppointmentsTable({ appointments, onStatusChange, timeZone }: RecentAppointmentsTableProps) {
   const { t, i18n } = useTranslation();
   const locale = getFormattingLocale(i18n.language);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -70,7 +70,7 @@ export default function RecentAppointmentsTable({ appointments, onStatusChange }
                   <div className="text-xs text-muted-foreground">{appointment.patient_phone}</div>
                 </TableCell>
                 <TableCell>{appointment.doctor_name}</TableCell>
-                <TableCell>{new Date(appointment.start_time).toLocaleString(locale, { timeZone: JEDDAH_IANA_TIME_ZONE })}</TableCell>
+                <TableCell>{new Date(appointment.start_time).toLocaleString(locale, { timeZone })}</TableCell>
                 <TableCell className="max-w-[200px] truncate" title={appointment.visit_reason}>{appointment.visit_reason}</TableCell>
                 <TableCell>{getStatusBadge(appointment.status)}</TableCell>
                 <TableCell>

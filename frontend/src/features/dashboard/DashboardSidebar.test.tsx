@@ -40,20 +40,25 @@ describe('Sidebar Component', () => {
       <BrowserRouter>
         <TooltipProvider>
           <SidebarProvider>
-            <Sidebar session={{ user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } } } as unknown as Session} />
+            <Sidebar
+              session={{ user: { email: 'admin@clinic.test' } } as unknown as Session}
+              role="admin"
+              businessName="Naseem Jeddah Medical Center"
+            />
           </SidebarProvider>
         </TooltipProvider>
       </BrowserRouter>
     );
 
     // Check if the simplified logo is present
-    expect(screen.getByRole('img', { name: /AI Clinic/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Naseem Jeddah Medical Center/i })).toBeInTheDocument();
 
     // Check if main navigation links are present
     expect(screen.getByText('Overview')).toBeInTheDocument();
     expect(screen.getByText('Calendar')).toBeInTheDocument();
     expect(screen.getByText('Catalog')).toBeInTheDocument();
-    expect(screen.getByText('Admin users')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.queryByText('Admin users')).not.toBeInTheDocument();
     
     // Check if the staff profile control is present
     expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
@@ -64,5 +69,25 @@ describe('Sidebar Component', () => {
 
     await user.click(logoutButton);
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('keeps catalog and non-sensitive settings available to linked staff', () => {
+    render(
+      <BrowserRouter>
+        <TooltipProvider>
+          <SidebarProvider>
+            <Sidebar
+              session={{ user: { email: 'staff@clinic.test' } } as unknown as Session}
+              role="staff"
+              businessName="Naseem Jeddah Medical Center"
+            />
+          </SidebarProvider>
+        </TooltipProvider>
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('Catalog')).toBeInTheDocument();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.queryByText('Admin users')).not.toBeInTheDocument();
   });
 });

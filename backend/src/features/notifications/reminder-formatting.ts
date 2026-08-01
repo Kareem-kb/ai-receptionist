@@ -1,4 +1,4 @@
-import { CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { DEFAULT_CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
 
 export type ReminderLanguage = 'en' | 'ar';
 
@@ -23,10 +23,11 @@ export const stripDoctorHonorific = (doctorName: string): string => {
  */
 export const formatReminderAppointmentTime = (
   appointmentTime: Date,
-  language: ReminderLanguage
+  language: ReminderLanguage,
+  timeZone = DEFAULT_CLINIC_TIME_ZONE
 ): string => {
   const formatter = new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', {
-    timeZone: CLINIC_TIME_ZONE,
+    timeZone,
     weekday: 'long',
     year: 'numeric',
     month: 'long',

@@ -6,9 +6,13 @@ const authAdmin = vi.hoisted(() => ({
   createUser: vi.fn(),
   listUsers: vi.fn(),
 }));
+const database = vi.hoisted(() => ({ query: vi.fn() }));
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({ auth: { admin: authAdmin } }),
+}));
+vi.mock('@/platform/database/pool.js', () => ({
+  pool: { query: database.query },
 }));
 
 import { adminUsersRouter } from './admin-users.routes.js';
@@ -16,7 +20,15 @@ import { adminUsersRouter } from './admin-users.routes.js';
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
-  Object.assign(req, { user: { app_metadata: { role: 'admin' } } });
+  Object.assign(req, {
+    user: { id: 'admin-user' },
+    dashboardPerson: {
+      id: 'person-admin',
+      authUserId: 'admin-user',
+      personType: 'administrator',
+      displayName: 'Admin User',
+    },
+  });
   next();
 });
 app.use(adminUsersRouter);
@@ -30,9 +42,10 @@ describe('admin users routes', () => {
   beforeEach(() => {
     authAdmin.createUser.mockReset();
     authAdmin.listUsers.mockReset();
+    database.query.mockReset();
   });
 
-  it('lists only users whose protected metadata grants dashboard access', async () => {
+  it('lists only Auth users linked to business people', async () => {
     authAdmin.listUsers.mockResolvedValue({
       data: {
         users: [
@@ -62,6 +75,22 @@ describe('admin users routes', () => {
       },
       error: null,
     });
+    database.query.mockResolvedValue({
+      rows: [
+        {
+          id: 'person-admin',
+          auth_user_id: 'admin-user',
+          person_type: 'administrator',
+          display_name: 'Admin User',
+        },
+        {
+          id: 'person-clinician',
+          auth_user_id: 'clinician-user',
+          person_type: 'doctor',
+          display_name: 'Doctor User',
+        },
+      ],
+    });
 
     const response = await request(app).get('/admin-users');
 
@@ -71,7 +100,10 @@ describe('admin users routes', () => {
       users: [
         {
           id: 'admin-user',
+          personId: 'person-admin',
           email: 'admin@clinic.com',
+          displayName: 'Admin User',
+          personType: 'administrator',
           role: 'admin',
           createdAt: '2026-01-01T10:00:00.000Z',
           lastSignInAt: '2026-07-20T10:00:00.000Z',
@@ -79,7 +111,10 @@ describe('admin users routes', () => {
         },
         {
           id: 'clinician-user',
+          personId: 'person-clinician',
           email: 'doctor@clinic.com',
+          displayName: 'Doctor User',
+          personType: 'doctor',
           role: 'clinician',
           createdAt: '2026-02-01T10:00:00.000Z',
           lastSignInAt: null,

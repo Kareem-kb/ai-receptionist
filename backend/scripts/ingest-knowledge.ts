@@ -1,97 +1,126 @@
-import fs from 'fs/promises';
-import path from 'path';
-import crypto from 'crypto';
-import pg from 'pg';
-import * as dotenv from 'dotenv';
-import { Document } from '@langchain/core/documents';
-import { vectorStore } from '@/platform/database/vector-store.js';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
+import { pool } from '@/platform/database/pool.js';
+import { embedKnowledgeDocuments } from '@/platform/database/vector-store.js';
 
-dotenv.config();
+const knowledgeFiles = [
+  { file: 'clinic.md', documentType: 'clinic_general' },
+  { file: 'services.md', documentType: 'clinic_services' },
+  { file: 'doctors.md', documentType: 'clinic_people' },
+];
 
-interface IngestionResult {
-  docs: Document[];
-  ids: string[];
-}
-
-async function readAndProcessMarkdown(
-  fileName: string,
-  metadataSource: string,
-  ingestSessionId: string
-): Promise<IngestionResult> {
-  const filePath = path.join(process.cwd(), `resources/knowledge-base/${fileName}`);
-  const content = await fs.readFile(filePath, 'utf8');
-
-  const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: 1000,
-    chunkOverlap: 200,
-  });
-
-  // Let LangChain automatically attach this metadata to every chunk it creates
-  const docs = await splitter.createDocuments(
-    [content],
-    [{ source: metadataSource, last_updated: new Date().toISOString(), ingest_session_id: ingestSessionId }]
-  );
-
-  // Map over the documents to generate deterministic UUIDs to prevent duplicates
-  const ids = docs.map((doc: Document) => {
-    const rawHash = crypto
-      .createHash('sha256')
-      .update(`${metadataSource}:${doc.pageContent}`)
-      .digest('hex');
-    return `${rawHash.slice(0, 8)}-${rawHash.slice(8, 12)}-${rawHash.slice(12, 16)}-${rawHash.slice(16, 20)}-${rawHash.slice(20, 32)}`;
-  });
-
-  return { docs, ids };
-}
-
-async function ingest() {
+const ingest = async () => {
+  const client = await pool.connect();
   try {
-    const ingestSessionId = crypto.randomUUID();
-    const filesToIngest = [
-      { file: 'clinic.md', source: 'clinic_general' },
-      { file: 'services.md', source: 'clinic_services' },
-      { file: 'doctors.md', source: 'clinic_doctors' },
-    ];
-
-    // Process all files concurrently
-    const results = await Promise.all(
-      filesToIngest.map((target) => readAndProcessMarkdown(target.file, target.source, ingestSessionId))
+    const locked = await client.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_lock(hashtextextended('knowledge-ingestion', 0)) AS locked`,
     );
-
-    // Flatten the arrays
-    const documents = results.flatMap((res) => res.docs);
-    const documentIds = results.flatMap((res) => res.ids);
-
-    const pool = new pg.Pool({ connectionString: process.env.SUPABASE_DATABASE_KEY });
-    const client = await pool.connect();
-
-    try {
-      const { rows } = await client.query('SELECT pg_try_advisory_lock(123456789) as locked');
-      if (!rows[0].locked) {
-        console.warn('Ingestion is already running in another process. Exiting.');
-        process.exit(0);
-      }
-
-      if (documents.length > 0) {
-        await vectorStore.addDocuments(documents, { ids: documentIds });
-        
-        await client.query(
-          "DELETE FROM clinic_documents WHERE metadata->>'ingest_session_id' != $1 OR metadata->>'ingest_session_id' IS NULL;",
-          [ingestSessionId]
-        );
-        console.log('Ingestion complete. Old documents purged.');
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock(123456789)');
-      client.release();
-      await pool.end();
+    if (!locked.rows[0].locked) {
+      console.warn('Knowledge ingestion is already running. Exiting.');
+      return;
     }
-    await vectorStore.end();
-  } catch (error) {
-    console.error('🚨 Ingestion script crashed:', error);
-    process.exit(1);
-  }
-}
 
-ingest();
+    const splitter = new RecursiveCharacterTextSplitter({
+      chunkSize: 1000,
+      chunkOverlap: 200,
+    });
+    for (const target of knowledgeFiles) {
+      const filePath = path.join(
+        process.cwd(),
+        'resources',
+        'knowledge-base',
+        target.file,
+      );
+      const sourceContent = await fs.readFile(filePath, 'utf8');
+      const contentHash = crypto.createHash('sha256').update(sourceContent).digest('hex');
+      const chunks = await splitter.splitText(sourceContent);
+      const embeddings = await embedKnowledgeDocuments(chunks);
+
+      await client.query('BEGIN');
+      const existing = await client.query<{ id: string; content_hash: string }>(
+        `SELECT id, content_hash
+         FROM knowledge.documents
+         WHERE document_type = $1
+           AND service_id IS NULL
+           AND person_id IS NULL
+         ORDER BY created_at
+         LIMIT 1
+         FOR UPDATE`,
+        [target.documentType],
+      );
+      if (existing.rows[0]?.content_hash === contentHash) {
+        await client.query('COMMIT');
+        console.log(`${target.file}: unchanged`);
+        continue;
+      }
+
+      const document = existing.rowCount
+        ? await client.query<{ id: string }>(
+          `UPDATE knowledge.documents
+           SET source_content = $2,
+               content_hash = $3,
+               publication_status = 'draft',
+               updated_at = now()
+           WHERE id = $1
+           RETURNING id`,
+          [existing.rows[0].id, sourceContent, contentHash],
+        )
+        : await client.query<{ id: string }>(
+          `INSERT INTO knowledge.documents (
+             document_type,
+             source_content,
+             content_hash,
+             publication_status
+           ) VALUES ($1, $2, $3, 'draft')
+           RETURNING id`,
+          [target.documentType, sourceContent, contentHash],
+        );
+      const documentId = document.rows[0].id;
+      await client.query(
+        `DELETE FROM knowledge.document_chunks WHERE document_id = $1`,
+        [documentId],
+      );
+      if (chunks.length) {
+        await client.query(
+          `INSERT INTO knowledge.document_chunks (
+             document_id,
+             ordinal,
+             content,
+             embedding
+           )
+           SELECT $1,
+                  input.ordinality::integer,
+                  input.content,
+                  input.embedding::extensions.vector
+           FROM unnest(
+             $2::text[],
+             $3::text[]
+           ) WITH ORDINALITY AS input(content, embedding, ordinality)`,
+          [
+            documentId,
+            chunks,
+            embeddings.map((embedding) => `[${embedding.join(',')}]`),
+          ],
+        );
+      }
+      await client.query('COMMIT');
+      console.log(`${target.file}: ${chunks.length} draft chunks ingested`);
+    }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    await client.query(
+      `SELECT pg_advisory_unlock(hashtextextended('knowledge-ingestion', 0))`,
+    ).catch(() => undefined);
+    client.release();
+    await pool.end();
+  }
+};
+
+void ingest().catch((error) => {
+  console.error('Knowledge ingestion failed:', error);
+  process.exitCode = 1;
+});

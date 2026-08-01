@@ -1,6 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
-import { db, pool } from '@/platform/database/pool.js';
-import { aiRuns, aiToolCalls, channelMessages, conversations, usageCostEvents } from '@/platform/database/schema.js';
+import { pool } from '@/platform/database/pool.js';
 import type { Channel } from '@/shared/contracts.js';
 
 export const PROMPT_VERSION = 'lean-receptionist-v5';
@@ -8,58 +6,77 @@ export const AGENT_VERSION = 'langgraph-single-model-v4';
 
 export interface ModelUsageTotals {
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
   calls: number;
   estimatedCostMicrousd: number;
 }
 
-const PRICING: Record<string, { provider: string; input: number; output: number; version: string }> = {
-  'gpt-5.4-mini': { provider: 'openai', input: 0.75, output: 4.50, version: '2026-07-16' },
+export interface AiRunToolEvent {
+  event: 'started' | 'completed';
+  providerToolCallId?: string;
+  ordinal?: number;
+  toolName?: string;
+  failed?: boolean;
+  outcomeCode?: string;
+  bookingId?: string;
+  metadata?: Record<string, unknown>;
+  at: string;
+}
+
+const PRICING: Record<string, { input: number; cachedInput: number; output: number }> = {
+  'gpt-5.4-mini': { input: 0.75, cachedInput: 0.075, output: 4.5 },
 };
 
 export const emptyModelUsage = (): ModelUsageTotals => ({
   inputTokens: 0,
+  cachedInputTokens: 0,
   outputTokens: 0,
   calls: 0,
   estimatedCostMicrousd: 0,
 });
 
 export const getOrCreateConversation = async (
-  channelIdentityId: string,
-  channel: Channel,
+  customerId: string,
+  _channel: Channel
 ): Promise<string> => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`conversation:${channelIdentityId}`]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `conversation:${customerId}`,
+    ]);
     const active = await client.query<{ id: string }>(
       `SELECT id
-       FROM private.conversations
-       WHERE channel_identity_id = $1
+       FROM engagement.conversations
+       WHERE customer_id = $1
          AND status = 'open'
          AND last_activity_at > now() - interval '24 hours'
        ORDER BY last_activity_at DESC
        LIMIT 1
        FOR UPDATE`,
-      [channelIdentityId],
+      [customerId]
     );
     if (active.rowCount) {
-      await client.query(`UPDATE private.conversations SET last_activity_at = now() WHERE id = $1`, [active.rows[0].id]);
+      await client.query(
+        `UPDATE engagement.conversations SET last_activity_at = now() WHERE id = $1`,
+        [active.rows[0].id]
+      );
       await client.query('COMMIT');
       return active.rows[0].id;
     }
 
     await client.query(
-      `UPDATE private.conversations
+      `UPDATE engagement.conversations
        SET status = 'expired', closed_at = COALESCE(closed_at, now())
-       WHERE channel_identity_id = $1 AND status = 'open'`,
-      [channelIdentityId],
+       WHERE customer_id = $1 AND status = 'open'`,
+      [customerId]
     );
     const created = await client.query<{ id: string }>(
-      `INSERT INTO private.conversations (channel_identity_id, channel)
-       VALUES ($1, $2)
+      `INSERT INTO engagement.conversations (customer_id)
+       VALUES ($1)
        RETURNING id`,
-      [channelIdentityId, channel],
+      [customerId]
     );
     await client.query('COMMIT');
     return created.rows[0].id;
@@ -71,24 +88,45 @@ export const getOrCreateConversation = async (
   }
 };
 
-export const recordInboundMessage = async (params: {
+export const recordInboundMessages = async (params: {
   conversationId: string;
   channelIdentityId: string;
   channel: Channel;
-  providerMessageId: string;
+  providerMessageIds: string[];
   receivedAt: Date;
-}): Promise<boolean> => {
-  const created = await db.insert(channelMessages).values({
-    conversationId: params.conversationId,
-    channelIdentityId: params.channelIdentityId,
-    channel: params.channel,
-    direction: 'inbound',
-    purpose: 'customer_message',
-    providerMessageId: params.providerMessageId,
-    status: 'received',
-    createdAt: params.receivedAt,
-  }).onConflictDoNothing().returning({ id: channelMessages.id });
-  return created.length > 0;
+}): Promise<string[]> => {
+  if (!params.providerMessageIds.length) return [];
+  const created = await pool.query<{ provider_message_id: string }>(
+    `INSERT INTO engagement.messages (
+       conversation_id,
+       direction,
+       purpose,
+       provider_message_id,
+       status,
+       provider_payload,
+       created_at
+     )
+     SELECT $1,
+            'inbound',
+            'customer_message',
+            provider_message_id,
+            'received',
+            $2::jsonb,
+            $3
+     FROM unnest($4::text[]) AS input(provider_message_id)
+     ON CONFLICT (provider_message_id) DO NOTHING
+     RETURNING provider_message_id`,
+    [
+      params.conversationId,
+      JSON.stringify({
+        channel: params.channel,
+        customerId: params.channelIdentityId,
+      }),
+      params.receivedAt,
+      params.providerMessageIds,
+    ]
+  );
+  return created.rows.map((row) => row.provider_message_id);
 };
 
 export const createAiRun = async (params: {
@@ -96,85 +134,65 @@ export const createAiRun = async (params: {
   channel: Channel;
   inputMessageCount: number;
 }): Promise<string> => {
-  const [created] = await db.insert(aiRuns).values({
-    ...params,
-    promptVersion: PROMPT_VERSION,
-    agentVersion: AGENT_VERSION,
-  }).returning({ id: aiRuns.id });
-  return created.id;
+  const created = await pool.query<{ id: string }>(
+    `INSERT INTO automation.ai_runs (
+       conversation_id,
+       input_payload,
+       tool_calls
+     ) VALUES ($1, $2::jsonb, '[]'::jsonb)
+     RETURNING id`,
+    [
+      params.conversationId,
+      JSON.stringify({
+        channel: params.channel,
+        inputMessageCount: params.inputMessageCount,
+        promptVersion: PROMPT_VERSION,
+        agentVersion: AGENT_VERSION,
+      }),
+    ]
+  );
+  return created.rows[0].id;
 };
 
-export const markInboundMessagesProcessed = async (channel: Channel, providerMessageIds: string[], status: 'processed' | 'failed') => {
+export const markInboundMessagesProcessed = async (
+  _channel: Channel,
+  providerMessageIds: string[],
+  status: 'processed' | 'failed'
+) => {
   if (!providerMessageIds.length) return;
-  await db.update(channelMessages).set({
-    status,
-    failureCode: status === 'failed' ? 'channel_processing_failed' : null,
-  }).where(and(
-    eq(channelMessages.channel, channel),
-    inArray(channelMessages.providerMessageId, providerMessageIds),
-  ));
+  await pool.query(
+    `UPDATE engagement.messages
+     SET status = $2,
+         failure_code = CASE WHEN $2 = 'failed' THEN 'channel_processing_failed' ELSE NULL END,
+         updated_at = now()
+     WHERE provider_message_id = ANY($1::text[])`,
+    [providerMessageIds, status]
+  );
 };
 
-export const recordToolStarted = async (params: {
-  aiRunId: string;
-  providerToolCallId?: string;
-  ordinal: number;
-  toolName: string;
-}): Promise<void> => {
-  await db.insert(aiToolCalls).values({
-    ...params,
-  }).onConflictDoNothing();
-};
-
-export const recordToolCompleted = async (params: {
-  aiRunId: string;
-  providerToolCallId?: string;
-  toolName?: string;
-  failed: boolean;
-  outcomeCode: string;
-  appointmentId?: string;
-  safeMetadata?: Record<string, unknown>;
-}): Promise<void> => {
-  const call = params.providerToolCallId
-    ? eq(aiToolCalls.providerToolCallId, params.providerToolCallId)
-    : and(eq(aiToolCalls.toolName, params.toolName ?? ''), eq(aiToolCalls.status, 'running'));
-  await db.update(aiToolCalls).set({
-    status: params.failed ? 'failed' : 'succeeded',
-    outcomeCode: params.outcomeCode,
-    appointmentId: params.appointmentId
-      ? sql`(SELECT id FROM public.appointments WHERE id = ${params.appointmentId}::uuid)`
-      : null,
-    safeMetadata: params.safeMetadata ?? {},
-    completedAt: sql`now()`,
-    latencyMs: sql`GREATEST(0, EXTRACT(EPOCH FROM (now() - ${aiToolCalls.startedAt})) * 1000)::int`,
-  }).where(and(eq(aiToolCalls.aiRunId, params.aiRunId), call));
-};
-
-export const recordModelUsage = async (params: {
-  aiRunId: string;
+export const estimateModelUsageCost = (params: {
   model: string;
   inputTokens: number;
+  cachedInputTokens: number;
   outputTokens: number;
-}): Promise<number> => {
+}): number => {
   const exact = PRICING[params.model];
   const fallbackKey = Object.keys(PRICING).find((key) => params.model.startsWith(key));
   const pricing = exact ?? (fallbackKey ? PRICING[fallbackKey] : undefined);
   if (!pricing) return 0;
-
-  // A USD-per-million-token price maps directly to micro-USD per token.
-  const cost = Math.max(0, Math.round(params.inputTokens * pricing.input + params.outputTokens * pricing.output));
-  await db.insert(usageCostEvents).values({
-    aiRunId: params.aiRunId,
-    provider: pricing.provider,
-    service: params.model,
-    pricingVersion: pricing.version,
-    quantity: params.inputTokens + params.outputTokens,
-    unit: 'tokens',
-    inputTokens: params.inputTokens,
-    outputTokens: params.outputTokens,
-    actualCostMicrousd: cost,
-  });
-  return cost;
+  const cachedInputTokens = Math.min(
+    Math.max(0, params.cachedInputTokens),
+    Math.max(0, params.inputTokens)
+  );
+  const uncachedInputTokens = Math.max(0, params.inputTokens - cachedInputTokens);
+  return Math.max(
+    0,
+    Math.round(
+      uncachedInputTokens * pricing.input +
+        cachedInputTokens * pricing.cachedInput +
+        Math.max(0, params.outputTokens) * pricing.output
+    )
+  );
 };
 
 export const recordExternalUsageCost = async (params: {
@@ -187,10 +205,29 @@ export const recordExternalUsageCost = async (params: {
   unit: string;
   actualCostMicrousd: number;
 }) => {
-  await db.insert(usageCostEvents).values({
-    ...params,
-    actualCostMicrousd: Math.max(0, Math.round(params.actualCostMicrousd)),
-  });
+  if (!params.aiRunId) return;
+  await pool.query(
+    `UPDATE automation.ai_runs
+     SET output_payload = COALESCE(output_payload, '{}'::jsonb)
+       || jsonb_build_object(
+         'externalUsage',
+         COALESCE(output_payload->'externalUsage', '[]'::jsonb) || $2::jsonb
+       )
+     WHERE id = $1`,
+    [
+      params.aiRunId,
+      JSON.stringify([
+        {
+          provider: params.provider,
+          service: params.service,
+          pricingVersion: params.pricingVersion,
+          quantity: params.quantity,
+          unit: params.unit,
+          actualCostMicrousd: Math.max(0, Math.round(params.actualCostMicrousd)),
+        },
+      ]),
+    ]
+  );
 };
 
 export const recordOutboundMessage = async (params: {
@@ -204,11 +241,34 @@ export const recordOutboundMessage = async (params: {
   appointmentId?: string;
   failureCode?: string;
 }): Promise<string> => {
-  const [created] = await db.insert(channelMessages).values({
-    ...params,
-    direction: 'outbound',
-  }).returning({ id: channelMessages.id });
-  return created.id;
+  const created = await pool.query<{ id: string }>(
+    `INSERT INTO engagement.messages (
+       conversation_id,
+       ai_run_id,
+       booking_id,
+       direction,
+       purpose,
+       provider_message_id,
+       status,
+       provider_payload,
+       failure_code
+     ) VALUES ($1, $2, $3, 'outbound', $4, $5, $6, $7::jsonb, $8)
+     RETURNING id`,
+    [
+      params.conversationId ?? null,
+      params.aiRunId ?? null,
+      params.appointmentId ?? null,
+      params.purpose,
+      params.providerMessageId ?? null,
+      params.status,
+      JSON.stringify({
+        channel: params.channel,
+        customerId: params.channelIdentityId,
+      }),
+      params.failureCode ?? null,
+    ]
+  );
+  return created.rows[0].id;
 };
 
 export const updateMessageDelivery = async (params: {
@@ -217,19 +277,19 @@ export const updateMessageDelivery = async (params: {
   status: 'sent' | 'delivered' | 'read' | 'failed';
   failureCode?: string;
 }) => {
-  await db.update(channelMessages).set({
-    status: params.status,
-    failureCode: params.failureCode,
-    deliveredAt: params.status === 'delivered' || params.status === 'read'
-      ? sql`COALESCE(${channelMessages.deliveredAt}, now())`
-      : channelMessages.deliveredAt,
-    readAt: params.status === 'read'
-      ? sql`COALESCE(${channelMessages.readAt}, now())`
-      : channelMessages.readAt,
-  }).where(and(
-    eq(channelMessages.channel, params.channel),
-    eq(channelMessages.providerMessageId, params.providerMessageId),
-  ));
+  await pool.query(
+    `UPDATE engagement.messages
+     SET status = $2,
+         failure_code = $3,
+         delivered_at = CASE
+           WHEN $2 IN ('delivered', 'read') THEN COALESCE(delivered_at, now())
+           ELSE delivered_at
+         END,
+         read_at = CASE WHEN $2 = 'read' THEN COALESCE(read_at, now()) ELSE read_at END,
+         updated_at = now()
+     WHERE provider_message_id = $1`,
+    [params.providerMessageId, params.status, params.failureCode ?? null]
+  );
 };
 
 export const completeAiRun = async (params: {
@@ -240,25 +300,51 @@ export const completeAiRun = async (params: {
   resolution: string;
   language: 'en' | 'ar' | 'unknown';
   usage: ModelUsageTotals;
+  modelName?: string;
+  toolEvents?: AiRunToolEvent[];
   errorCode?: string;
   catalogMetadata?: Record<string, unknown>;
 }) => {
-  await db.update(aiRuns).set({
-    status: params.status,
-    intent: params.intent,
-    resolution: params.resolution,
-    modelUsage: params.usage,
-    catalogMetadata: params.catalogMetadata ?? {},
-    errorCode: params.errorCode,
-    completedAt: sql`now()`,
-    latencyMs: sql`GREATEST(0, EXTRACT(EPOCH FROM (now() - ${aiRuns.startedAt})) * 1000)::int`,
-  }).where(eq(aiRuns.id, params.aiRunId));
-  await db.update(conversations).set({
-    primaryIntent: sql`COALESCE(${conversations.primaryIntent}, ${params.intent})`,
-    detectedLanguage: sql`COALESCE(${conversations.detectedLanguage}, ${params.language})`,
-    resolutionStatus: params.resolution,
-    lastActivityAt: sql`now()`,
-  }).where(eq(conversations.id, params.conversationId));
+  await pool.query(
+    `UPDATE automation.ai_runs
+     SET status = $2,
+         output_payload = COALESCE(output_payload, '{}'::jsonb) || $3::jsonb,
+         model_name = COALESCE(model_name, $4),
+         input_tokens = $5,
+         output_tokens = $6,
+         tool_calls = $7::jsonb,
+         completed_at = now()
+     WHERE id = $1`,
+    [
+      params.aiRunId,
+      params.status,
+      JSON.stringify({
+        intent: params.intent,
+        resolution: params.resolution,
+        language: params.language,
+        usage: params.usage,
+        errorCode: params.errorCode,
+        catalogMetadata: params.catalogMetadata ?? {},
+        promptVersion: PROMPT_VERSION,
+        agentVersion: AGENT_VERSION,
+      }),
+      params.modelName ?? null,
+      params.usage.inputTokens,
+      params.usage.outputTokens,
+      JSON.stringify(params.toolEvents ?? []),
+    ]
+  );
+  await pool.query(
+    `UPDATE engagement.conversations
+     SET primary_intent = COALESCE(primary_intent, $2),
+         customer_language = COALESCE(customer_language, $3),
+         resolution_status = $4,
+         last_activity_at = now(),
+         status = 'open',
+         closed_at = NULL
+     WHERE id = $1`,
+    [params.conversationId, params.intent, params.language, params.resolution]
+  );
 };
 
 export const inferIntentFromTools = (toolNames: string[]): string => {
@@ -267,12 +353,13 @@ export const inferIntentFromTools = (toolNames: string[]): string => {
   if (toolNames.includes('cancel_appointment')) return 'cancellation';
   if (toolNames.includes('check_availability')) return 'availability';
   if (toolNames.includes('resolve_service')) return 'service';
-  if (toolNames.includes('get_service_sales_options')) return 'pricing';
-  if (toolNames.includes('get_care_guidance')) return 'care_guidance';
   if (toolNames.includes('find_qualified_doctors')) return 'doctor_routing';
-  if (toolNames.includes('get_doctor_routing_options')) return 'doctor_routing';
   if (toolNames.includes('get_patient_bookings')) return 'booking_management';
-  if (toolNames.includes('start_phone_verification') || toolNames.includes('confirm_phone_verification')) return 'identity_verification';
+  if (
+    toolNames.includes('start_phone_verification') ||
+    toolNames.includes('confirm_phone_verification')
+  )
+    return 'identity_verification';
   if (toolNames.includes('search_clinic_knowledge_base')) return 'information';
   return 'other';
 };

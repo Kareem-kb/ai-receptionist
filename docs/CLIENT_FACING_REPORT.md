@@ -9,7 +9,7 @@ AI Mind is a modular AI platform for clinics and service businesses. It can comm
 
 Each business chooses only the agents and services it needs. A business may use only the Booking Agent, only the Sales Agent, only Reports & Insights, or any combination. It does not need to purchase or operate the complete package.
 
-The dashboard, language, workflows, integrations, and communication channels are then customized for that business. The customer-facing experience can operate across WhatsApp and other supported social, messaging, web, email, SMS, or voice channels, creating one unified front for the business.
+The current database release is deliberately focused: one database for one business, one location, and WhatsApp as the customer channel. The dashboard language, workflows, approved information, and business terminology can still be customized. Additional locations, channels, and large operational modules are future options that require separate implementation and, where necessary, explicit database migrations.
 
 ## What AI Mind can do today
 
@@ -31,13 +31,13 @@ The current clinic implementation is the working reference product. Solutions fo
 
 ## Simple technical overview
 
-AI Mind is a web-based platform that can connect customer communication channels with the business systems behind them. The AI conversation layer understands customer questions and requests, while connected tools check real information—such as availability, services, prices, or customer history—before an action is completed. Authorized staff access the relevant agents and information through a browser-based dashboard.
+AI Mind is a web-based platform that connects WhatsApp conversations with the business systems behind them. The AI conversation layer understands customer questions and requests, while server-controlled tools check approved structured information—such as services, prices, qualified people, availability, or customer history—before an action is completed. Authorized people access business information through a browser-based dashboard.
 
-The platform is being designed in modules. This means the same secure customer, scheduling, messaging, payment, and reporting foundation can be customized for a clinic, salon, wellness provider, fitness studio, or another service business. The dashboard modules represent business agents and functions—not a list of unrelated industries shown to every owner.
+The platform is being designed in modules. The current reusable foundation covers business configuration, catalog, people, scheduling, customers, WhatsApp messaging, approved knowledge, AI operations, auditing, and reporting from that data. Payment and other commerce foundations are future modules. Dashboard packaging represents business agents and functions—not separate industries or database tenants shown to every owner.
 
 At a high level, the system includes:
 
-- a unified customer experience across selected communication channels;
+- a WhatsApp customer experience in the current release;
 - an AI assistant that understands questions and booking requests;
 - connections to the business's scheduling, sales, customer, or reporting information;
 - secure data handling for customers, services, and activity;
@@ -46,7 +46,7 @@ At a high level, the system includes:
 
 ## Modular services and customization
 
-AI Mind is highly customizable rather than a fixed all-in-one package. Each business selects the required agents and can have its own services, terminology, staff roles, working hours, rules, forms, reminders, dashboard information, languages, branding, and customer journey.
+AI Mind is customizable rather than a fixed all-in-one package. In the current database scope, each business has its own profile, English service catalog, staff-entered multilingual service keywords, people, person-service qualifications, working hours, closures, approved rules and documents, reminders, and customer journey. The AI translates between the authoritative English content and the customer's language. Forms, granular permissions, and other operational modules require separate future work.
 
 ### Language, dialect, and brand personality
 
@@ -56,7 +56,7 @@ For another business, the assistant’s language style can be changed to match i
 
 In text conversations, this is more accurately described as a customized **dialect and writing style**. If voice calling is added, the spoken voice and accent can also be selected and customized using supported voice technology. Each configuration should be reviewed by native speakers to ensure that it sounds natural and respectful.
 
-Modules and custom integrations can include:
+Future modules and custom integrations may include the following. They are market and product options, not capabilities promised by the current database refactor:
 
 - online payments, deposits, subscriptions, packages, and gift cards;
 - loyalty points, referral programs, promotions, and marketing campaigns;
@@ -73,7 +73,7 @@ Modules and custom integrations can include:
 - marketplace listings, customer reviews, recommendations, and location-based discovery;
 - custom workflows for approvals, follow-ups, membership renewals, and missed appointments.
 
-The solution can therefore grow with the business. Modules may be added, removed, or combined without requiring every client to adopt the same package. Custom work is agreed according to the business need, available system integrations, security, legal requirements, and practical feasibility.
+The solution can therefore grow through deliberate modules. The current reusable core should remain small; features such as multi-location operation, additional communication channels, resources, payments, memberships, inventory, or complex permissions are added only through an approved future design and migration.
 
 ## Choose only the agents you need
 
@@ -81,18 +81,18 @@ The service is modular and can be offered agent by agent:
 
 | Selectable module | What it can handle |
 |---|---|
-| Booking Agent | Availability, appointments, changes, cancellations, waitlists, confirmations, and reminders |
-| Sales Agent | Enquiries, lead qualification, recommendations, quotations, packages, memberships, and follow-up |
-| Customer Support Agent | Questions, requests, complaints, order or appointment status, and human handover |
-| Marketing Agent | Promotions, campaigns, rebooking, inactive-customer outreach, loyalty, and referrals |
-| Reports & Insights Agent | Booking, sales, demand, retention, staff performance, summaries, and recommendations |
-| Operations Agent | Tasks, approvals, staff coordination, inventory alerts, and business-specific workflows |
+| Booking Agent | Current: approved service discovery, qualified-person availability, bookings, changes, cancellations, confirmations, and reminders. Future: waitlists. |
+| Sales Agent | Current: approved service, price, and promotion enquiries. Future: lead qualification, quotations, memberships, and extended sales follow-up. |
+| Customer Support Agent | Current: approved questions and booking status. Future: broader requests, complaints, order status, and structured human-handover workflows. |
+| Marketing Agent | Current: approved service promotions. Future: campaigns, inactive-customer outreach, loyalty, and referrals. |
+| Reports & Insights Agent | Current data can support booking, demand, utilization, and AI-operation reporting. Broader commercial reporting is future work. |
+| Operations Agent | Future: tasks, complex approvals, staff coordination, inventory alerts, and other business-specific workflows. |
 
-A small business could activate one agent. Another business could combine Booking and Support. A larger organization could use the complete set. Pricing and dashboard access should reflect only the selected modules, usage, and integrations.
+A small business could purchase one agent while another combines several. This is commercial packaging, not a current database entitlement or per-user permission model. In the simplified target, every person linked through `business.people.auth_user_id` may access the management dashboard and its visible content.
 
-## One unified front across customer channels
+## Current WhatsApp channel and future channel expansion
 
-AI Mind is not limited to WhatsApp. Depending on the channels and provider integrations selected by the business, customers can be served through:
+The current database design supports one WhatsApp business account. It deliberately has no generic channel-account or channel-identity tables. The following channels are possible future integrations, but each requires an explicit implementation and database review:
 
 - WhatsApp;
 - Instagram and Facebook messaging;
@@ -101,7 +101,7 @@ AI Mind is not limited to WhatsApp. Depending on the channels and provider integ
 - other supported social or messaging channels;
 - voice calls and voice assistants.
 
-These channels can feed one connected customer experience instead of operating as isolated inboxes. The same business rules, service information, conversation context, and customer history can support every channel. A customer may begin on social media, continue through WhatsApp, and still receive consistent answers and service.
+If additional channels are implemented later, they should reuse the same structured business rules and booking services without duplicating them. Cross-channel customer identity and conversation continuity are not part of the current refactor.
 
 The AI can complete approved tasks automatically or transfer the conversation to a staff member with the relevant context. This creates one unified digital front while allowing humans to remain involved whenever needed.
 
@@ -124,30 +124,31 @@ This integration-first approach gives the business a unified AI and dashboard ex
 
 ## How the shared dashboard would work
 
-Each business would have its own account and workspace, configured for that business type. A clinic dashboard would use clinic terminology and workflows, while a salon dashboard would use salon terminology and workflows. Owners would not normally see Clinic, Beauty, Wellness, and Fitness as tabs in the same dashboard.
+Each business has its own database and dashboard configuration. A clinic dashboard uses clinic terminology and optional clinical rules, while a salon deployment uses salon terminology without installing the clinical module. The first release has no shared multi-business workspace or workspace switcher.
 
-Instead, tabs would represent the AI agents and operational functions used by that business. For example:
+Instead, tabs may represent the AI agents and operational functions used by that business. This is an illustrative product roadmap; tabs do not imply that every listed workflow already has target database tables:
 
-- **Booking Agent:** availability, new bookings, changes, cancellations, waitlists, and reminders
-- **Sales Agent:** enquiries, service recommendations, quotations, packages, memberships, and sales follow-up
-- **Customer Support Agent:** customer questions, conversations, requests, complaints, and staff handover
-- **Marketing Agent:** campaigns, promotions, rebooking, inactive-customer follow-up, and loyalty activity
-- **Reports & Insights:** bookings, sales, customer retention, staff performance, demand, and AI-generated recommendations
-- **Business Settings:** services, staff, schedules, locations, policies, permissions, and integrations
+- **Booking Agent:** current availability, bookings, changes, cancellations and reminders; future waitlists
+- **Sales Agent:** current approved service, price and promotion enquiries; future quotations, memberships and extended follow-up
+- **Customer Support Agent:** current approved questions and booking conversations; future complaints and structured handover
+- **Marketing Agent:** current approved promotions; future campaigns, inactive-customer follow-up and loyalty
+- **Reports & Insights:** reporting from implemented booking, messaging and AI operations; future commerce reporting
+- **Business Settings:** the single business/location profile, services, people, person-service qualifications, schedules, closures, approved rules, and approved knowledge
 
 All agents and tabs would work with the same connected business information:
 
 - customers and contact details;
-- locations and opening hours;
-- staff accounts and permissions;
+- the one business/location profile and opening hours;
+- people, including optional dashboard login links and booking eligibility;
 - calendars and availability;
 - messages and reminders;
-- payments and refunds;
 - business reports.
+
+Payments and refunds join this shared information only if a future commerce module is designed and implemented.
 
 The exact tabs are based on the modules selected by the client. A business purchasing only the Booking Agent sees the booking workspace; it is not required to take Sales, Marketing, Support, or Reports.
 
-If one owner operates several businesses or locations, the owner could switch between them from the same account. This is an optional management feature; it does not mean every owner is expected to operate a clinic, salon, wellness business, and fitness studio together.
+Supporting one owner across several businesses or locations is a future management feature. It is not represented by dormant tenant or location columns in the current database; it requires an explicit future migration.
 
 ## Benefits for business owners
 
@@ -165,7 +166,7 @@ Automated reminders are already part of the clinic MVP. The proposed addition of
 
 ### One view of the business
 
-Owners would be able to see schedules, customers, staff performance, payments, and service demand without switching between several disconnected tools.
+Owners would be able to see schedules, customers, performing-person utilization, and service demand without switching between several disconnected tools. Payments join this view only after a future commerce module is implemented.
 
 ### A more convenient customer experience
 
@@ -173,7 +174,7 @@ Customers could communicate through a familiar channel, receive immediate answer
 
 ### Room to grow
 
-The proposed structure supports independent professionals, single-location businesses, and growing multi-location teams without requiring a separate system for every service category.
+The proposed structure supports independent professionals and single-location service businesses without requiring a different core schema for every service category. Multi-location operation is intentionally deferred.
 
 ## Features needed by each business type
 
@@ -189,7 +190,7 @@ The proposed structure supports independent professionals, single-location busin
 
 ## Common feature options across service businesses
 
-Research into established booking platforms shows that businesses repeatedly request the following capabilities. They are selectable options, not a package every client must purchase:
+Research into established booking platforms shows that businesses repeatedly request the following capabilities. This is a future-market list, not the current database inventory:
 
 - online self-booking with live availability;
 - automated confirmations and reminders;
@@ -200,7 +201,9 @@ Research into established booking platforms shows that businesses repeatedly req
 - customer records, forms, and appointment history;
 - recurring appointments, packages, and memberships;
 - payments and checkout;
-- multi-location reporting and staff permissions.
+- multi-location reporting and granular staff permissions.
+
+The current refactor implements only the subset explicitly listed in `DATABASE_REFACTOR_PLAN.md`. Rooms, equipment, capacity, waitlists, recurring classes, payments, memberships, and multi-location support require later migrations.
 
 These patterns appear across official documentation from [Fresha](https://www.fresha.com/for-business/features), [Square Appointments](https://squareup.com/us/en/appointments/pricing), [Mindbody](https://www.mindbodyonline.com/business/scheduling), [Vagaro](https://www.vagaro.com/pro/calendar), [Jane](https://jane.app/us/features), and [Pabau](https://pabau.com/features/).
 
@@ -214,7 +217,7 @@ The recommended approach is:
 
 - a base subscription for the selected agent or agents;
 - optional modules that can be added independently;
-- pricing based on locations, usage, communication volume, or integration complexity where relevant;
+- pricing based on the business, usage, communication volume, or integration complexity; per-location pricing becomes relevant only if multi-location support is implemented;
 - transparent charges for additional messages or AI usage;
 - payment-processing fees shown clearly;
 - implementation and migration support for larger businesses;
@@ -229,7 +232,7 @@ A client engagement can include:
 - setup of services, staff schedules, working hours, and policies;
 - selection of the required AI agents and dashboard tabs;
 - configuration of questions, answers, sales, booking, support, or reporting workflows;
-- connection of the required communication channels;
+- connection of WhatsApp in the current release, with additional channels scoped separately;
 - integration with relevant existing business technology;
 - staff onboarding and support;
 - regular review of performance and customer issues.
@@ -252,7 +255,7 @@ Before configuring a solution, each business should clarify:
 1. Which services should customers be allowed to book online?
 2. Which bookings still require staff review or approval?
 3. How long does each service take, including preparation and cleanup?
-4. Which staff, rooms, or equipment are required?
+4. Which person performs each service? If rooms or equipment must also be reserved, that requirement belongs to a future resource-scheduling expansion.
 5. What cancellation, deposit, and no-show rules should apply?
 6. Which customer information and forms must be collected?
 7. Which employees may see customer, payment, or clinical information?
@@ -265,10 +268,10 @@ Before configuring a solution, each business should clarify:
 
 AI Mind already demonstrates the central customer journey for a clinic: asking questions, finding real availability, booking an appointment, and managing that appointment through WhatsApp.
 
-The wider proposition is modular rather than all-or-nothing. Each business selects only the agents it needs, receives an industry-tailored dashboard, and can connect those agents to its existing technology and preferred customer channels.
+The wider proposition is modular rather than all-or-nothing. The current reusable foundation supports one business, one location, WhatsApp, structured service discovery, approved knowledge, qualified-person scheduling, and confirmed bookings. Additional agents, channels, resources, and commerce capabilities are future expansions.
 
-This creates one unified business front across booking, sales, customer support, marketing, operations, and insights without forcing every client to purchase the complete package or abandon systems that already work for them.
+This creates a focused foundation that can later grow across booking, sales, customer support, marketing, operations, and insights without placing all of that complexity in the first database release.
 
 ---
 
-**Scope note:** The current clinic and WhatsApp capabilities are based on the working reference implementation. Additional agents, channels, and third-party integrations are configured according to the client engagement and depend on the access and APIs supported by the selected external systems.
+**Scope note:** The current clinic and WhatsApp capabilities are based on the working reference implementation. `DATABASE_REFACTOR_PLAN.md` is the authority for the next database design: one business, one location, one WhatsApp account, simplified dashboard access, English authoritative content, approved-only runtime data, and one performing person per booking. Anything described here as future requires separate design, implementation, and possibly an explicit database migration.

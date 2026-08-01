@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import type { PoolClient } from 'pg';
 import { pool } from '@/platform/database/pool.js';
 import type { Channel } from '@/shared/contracts.js';
 import {
@@ -11,9 +10,13 @@ import {
 } from '@/features/identity/identity-crypto.js';
 
 export interface ChannelIdentity {
+  /**
+   * Kept as `id` for the channel adapter contract. In the new schema the
+   * durable identity is the engagement customer itself.
+   */
   id: string;
   channel: Channel;
-  customerId?: string;
+  customerId: string;
   verified: boolean;
   externalUserId: string;
 }
@@ -25,23 +28,24 @@ const normalizePhone = (phone: string): string | null => {
     : null;
 };
 
-const selectIdentity = async (
-  client: PoolClient,
+const customerIdForExternalIdentity = (
   channel: Channel,
   channelAccountId: string,
-  externalIdHash: string,
-) => client.query<{
-  id: string;
-  customer_id: string | null;
-  verified_at: Date | null;
-  external_id_ciphertext: string;
-}>(
-  `SELECT id, customer_id, verified_at, external_id_ciphertext
-   FROM private.channel_identities
-   WHERE channel = $1 AND channel_account_id = $2 AND external_id_hash = $3
-   LIMIT 1`,
-  [channel, channelAccountId, externalIdHash],
-);
+  externalUserId: string,
+): string => {
+  const hex = hashExternalId(channel, `${channelAccountId}:${externalUserId}`);
+  const bytes = Buffer.from(hex.slice(0, 32), 'hex');
+  // RFC 4122 variant and version bits make the deterministic digest a valid UUID.
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return [
+    bytes.subarray(0, 4).toString('hex'),
+    bytes.subarray(4, 6).toString('hex'),
+    bytes.subarray(6, 8).toString('hex'),
+    bytes.subarray(8, 10).toString('hex'),
+    bytes.subarray(10, 16).toString('hex'),
+  ].join('-');
+};
 
 export const getOrCreateChannelIdentity = async (params: {
   channel: Channel;
@@ -50,50 +54,86 @@ export const getOrCreateChannelIdentity = async (params: {
   verifiedByChannel: boolean;
 }): Promise<ChannelIdentity> => {
   const { channel, channelAccountId, externalUserId, verifiedByChannel } = params;
-  const externalIdHash = hashExternalId(channel, externalUserId);
+  const candidateCustomerId = customerIdForExternalIdentity(
+    channel,
+    channelAccountId,
+    externalUserId,
+  );
+  const isVerifiedWhatsapp = channel === 'whatsapp' && verifiedByChannel;
+  const whatsappHash = isVerifiedWhatsapp
+    ? hashExternalId('whatsapp', externalUserId)
+    : null;
+  const whatsappCiphertext = isVerifiedWhatsapp
+    ? encryptExternalId(externalUserId)
+    : null;
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${channel}:${channelAccountId}:${externalIdHash}`]);
-    let result = await selectIdentity(client, channel, channelAccountId, externalIdHash);
-
-    if (result.rowCount === 0) {
-      let customerId: string | null = null;
-      if (verifiedByChannel) {
-        const customer = await client.query<{ id: string }>('INSERT INTO private.customers DEFAULT VALUES RETURNING id');
-        customerId = customer.rows[0].id;
-      }
-      result = await client.query(
-        `INSERT INTO private.channel_identities (
-           customer_id, channel, channel_account_id, external_id_hash,
-           external_id_ciphertext, verified_at
-         ) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() ELSE NULL END)
-         RETURNING id, customer_id, verified_at, external_id_ciphertext`,
-        [customerId, channel, channelAccountId, externalIdHash, encryptExternalId(externalUserId), verifiedByChannel],
-      );
-    } else {
-      if (verifiedByChannel && !result.rows[0].customer_id) {
-        const customer = await client.query<{ id: string }>('INSERT INTO private.customers DEFAULT VALUES RETURNING id');
-        result.rows[0].customer_id = customer.rows[0].id;
-      }
+    if (whatsappHash) {
       await client.query(
-        `UPDATE private.channel_identities
-         SET customer_id = COALESCE(customer_id, $3),
-             last_seen_at = now(),
-             verified_at = CASE WHEN $2 THEN COALESCE(verified_at, now()) ELSE verified_at END
-         WHERE id = $1`,
-        [result.rows[0].id, verifiedByChannel, result.rows[0].customer_id],
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`whatsapp:${whatsappHash}`],
       );
+      const existing = await client.query<{ id: string; verified_at: Date | null }>(
+        `SELECT id, verified_at
+         FROM engagement.customers
+         WHERE whatsapp_id_hash = $1
+         LIMIT 1
+         FOR UPDATE`,
+        [whatsappHash],
+      );
+      if (existing.rowCount) {
+        await client.query(
+          `UPDATE engagement.customers
+           SET whatsapp_id_ciphertext = COALESCE(whatsapp_id_ciphertext, $2),
+               verified_at = COALESCE(verified_at, now()),
+               updated_at = now()
+           WHERE id = $1`,
+          [existing.rows[0].id, whatsappCiphertext],
+        );
+        await client.query('COMMIT');
+        return {
+          id: existing.rows[0].id,
+          customerId: existing.rows[0].id,
+          channel,
+          verified: true,
+          externalUserId,
+        };
+      }
     }
 
+    const result = await client.query<{ id: string; verified_at: Date | null }>(
+      `INSERT INTO engagement.customers (
+         id,
+         whatsapp_id_hash,
+         whatsapp_id_ciphertext,
+         verified_at
+       ) VALUES ($1, $2, $3, CASE WHEN $4 THEN now() ELSE NULL END)
+       ON CONFLICT (id) DO UPDATE
+       SET whatsapp_id_hash = COALESCE(
+             engagement.customers.whatsapp_id_hash,
+             EXCLUDED.whatsapp_id_hash
+           ),
+           whatsapp_id_ciphertext = COALESCE(
+             engagement.customers.whatsapp_id_ciphertext,
+             EXCLUDED.whatsapp_id_ciphertext
+           ),
+           verified_at = CASE
+             WHEN $4 THEN COALESCE(engagement.customers.verified_at, now())
+             ELSE engagement.customers.verified_at
+           END,
+           updated_at = now()
+       RETURNING id, verified_at`,
+      [candidateCustomerId, whatsappHash, whatsappCiphertext, isVerifiedWhatsapp],
+    );
     await client.query('COMMIT');
-    const row = result.rows[0];
     return {
-      id: row.id,
+      id: result.rows[0].id,
+      customerId: result.rows[0].id,
       channel,
-      customerId: row.customer_id ?? undefined,
-      verified: Boolean(row.verified_at || verifiedByChannel),
-      externalUserId: decryptExternalId(row.external_id_ciphertext),
+      verified: Boolean(result.rows[0].verified_at),
+      externalUserId,
     };
   } catch (error) {
     await client.query('ROLLBACK');
@@ -103,52 +143,36 @@ export const getOrCreateChannelIdentity = async (params: {
   }
 };
 
-export const getIdentityPrincipal = async (identityId: string): Promise<{
-  customerId?: string;
+export const getIdentityPrincipal = async (customerId: string): Promise<{
+  customerId: string;
   patientPhone?: string;
   verified: boolean;
   channel: Channel;
 }> => {
   const result = await pool.query<{
-    customer_id: string | null;
-    channel: Channel;
+    whatsapp_id_ciphertext: string | null;
     verified_at: Date | null;
-    own_external_id: string;
-    whatsapp_external_id: string | null;
   }>(
-    `SELECT
-       ci.customer_id,
-       ci.channel,
-       ci.verified_at,
-       ci.external_id_ciphertext AS own_external_id,
-       whatsapp.external_id_ciphertext AS whatsapp_external_id
-     FROM private.channel_identities ci
-     LEFT JOIN private.channel_identities whatsapp
-       ON whatsapp.customer_id = ci.customer_id
-      AND whatsapp.channel = 'whatsapp'
-      AND whatsapp.verified_at IS NOT NULL
-     WHERE ci.id = $1
-     ORDER BY whatsapp.verified_at DESC NULLS LAST
+    `SELECT whatsapp_id_ciphertext, verified_at
+     FROM engagement.customers
+     WHERE id = $1
      LIMIT 1`,
-    [identityId],
+    [customerId],
   );
-  if (!result.rowCount) throw new Error('Channel identity not found.');
+  if (!result.rowCount) throw new Error('Customer identity not found.');
   const row = result.rows[0];
-  const ownId = decryptExternalId(row.own_external_id);
   return {
-    customerId: row.customer_id ?? undefined,
-    patientPhone: row.channel === 'whatsapp'
-      ? ownId
-      : row.whatsapp_external_id
-        ? decryptExternalId(row.whatsapp_external_id)
-        : undefined,
-    verified: Boolean(row.verified_at && row.customer_id),
-    channel: row.channel,
+    customerId,
+    patientPhone: row.whatsapp_id_ciphertext
+      ? decryptExternalId(row.whatsapp_id_ciphertext)
+      : undefined,
+    verified: Boolean(row.verified_at && row.whatsapp_id_ciphertext),
+    channel: row.whatsapp_id_ciphertext ? 'whatsapp' : 'website',
   };
 };
 
 export const startPhoneVerification = async (
-  channelIdentityId: string,
+  customerId: string,
   phone: string,
   sendCode: (normalizedPhone: string, code: string) => Promise<void>,
 ): Promise<{ challengeId: string; expiresAt: string }> => {
@@ -158,11 +182,11 @@ export const startPhoneVerification = async (
   const destinationHash = hashExternalId('whatsapp', normalizedPhone);
   const recent = await pool.query<{ last_sent_at: Date }>(
     `SELECT last_sent_at
-     FROM private.identity_verification_challenges
-     WHERE channel_identity_id = $1
+     FROM engagement.verification_challenges
+     WHERE customer_id = $1
        AND created_at > now() - interval '1 hour'
      ORDER BY created_at DESC`,
-    [channelIdentityId],
+    [customerId],
   );
   if (recent.rowCount && Date.now() - new Date(recent.rows[0].last_sent_at).getTime() < 60_000) {
     throw new Error('Please wait one minute before requesting another code.');
@@ -175,13 +199,17 @@ export const startPhoneVerification = async (
   const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
   const expiresAt = new Date(Date.now() + 10 * 60_000);
   await pool.query(
-    `INSERT INTO private.identity_verification_challenges (
-       id, channel_identity_id, destination_hash, destination_ciphertext,
-       code_hash, expires_at
+    `INSERT INTO engagement.verification_challenges (
+       id,
+       customer_id,
+       destination_hash,
+       destination_ciphertext,
+       code_hash,
+       expires_at
      ) VALUES ($1, $2, $3, $4, $5, $6)`,
     [
       challengeId,
-      channelIdentityId,
+      customerId,
       destinationHash,
       encryptExternalId(normalizedPhone),
       hashVerificationCode(challengeId, code),
@@ -193,7 +221,7 @@ export const startPhoneVerification = async (
     await sendCode(normalizedPhone, code);
   } catch (error) {
     await pool.query(
-      `UPDATE private.identity_verification_challenges SET status = 'failed' WHERE id = $1`,
+      `UPDATE engagement.verification_challenges SET status = 'failed' WHERE id = $1`,
       [challengeId],
     );
     throw error;
@@ -202,7 +230,7 @@ export const startPhoneVerification = async (
 };
 
 export const confirmPhoneVerification = async (
-  channelIdentityId: string,
+  customerId: string,
   code: string,
 ): Promise<{ customerId: string }> => {
   if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit code sent to WhatsApp.');
@@ -219,66 +247,65 @@ export const confirmPhoneVerification = async (
       destination_ciphertext: string;
     }>(
       `SELECT id, code_hash, attempts, expires_at, destination_hash, destination_ciphertext
-       FROM private.identity_verification_challenges
-       WHERE channel_identity_id = $1 AND status = 'pending'
+       FROM engagement.verification_challenges
+       WHERE customer_id = $1 AND status = 'pending'
        ORDER BY created_at DESC
        LIMIT 1
        FOR UPDATE`,
-      [channelIdentityId],
+      [customerId],
     );
     if (!challenge.rowCount) throw new Error('No active verification challenge was found.');
     const row = challenge.rows[0];
     if (new Date(row.expires_at).getTime() <= Date.now()) {
-      await client.query(`UPDATE private.identity_verification_challenges SET status = 'expired' WHERE id = $1`, [row.id]);
+      await client.query(
+        `UPDATE engagement.verification_challenges SET status = 'expired' WHERE id = $1`,
+        [row.id],
+      );
       await client.query('COMMIT');
       committed = true;
       throw new Error('The verification code has expired. Request a new code.');
     }
 
-    const matches = secureCompare(hashVerificationCode(row.id, code), row.code_hash);
-    if (!matches) {
+    if (!secureCompare(hashVerificationCode(row.id, code), row.code_hash)) {
       const attempts = row.attempts + 1;
       await client.query(
-        `UPDATE private.identity_verification_challenges
-         SET attempts = $2, status = CASE WHEN $2 >= 5 THEN 'locked' ELSE status END
+        `UPDATE engagement.verification_challenges
+         SET attempts = $2,
+             status = CASE WHEN $2 >= 5 THEN 'locked' ELSE status END
          WHERE id = $1`,
         [row.id, attempts],
       );
       await client.query('COMMIT');
       committed = true;
-      throw new Error(attempts >= 5 ? 'Too many incorrect attempts. Request a new code later.' : 'The verification code is incorrect.');
-    }
-
-    let whatsappIdentity = await selectIdentity(client, 'whatsapp', 'default', row.destination_hash);
-    let customerId: string;
-    if (whatsappIdentity.rowCount) {
-      customerId = whatsappIdentity.rows[0].customer_id ?? '';
-      if (!customerId) {
-        const customer = await client.query<{ id: string }>('INSERT INTO private.customers DEFAULT VALUES RETURNING id');
-        customerId = customer.rows[0].id;
-        await client.query(
-          `UPDATE private.channel_identities SET customer_id = $2, verified_at = now() WHERE id = $1`,
-          [whatsappIdentity.rows[0].id, customerId],
-        );
-      }
-    } else {
-      const customer = await client.query<{ id: string }>('INSERT INTO private.customers DEFAULT VALUES RETURNING id');
-      customerId = customer.rows[0].id;
-      whatsappIdentity = await client.query(
-        `INSERT INTO private.channel_identities (
-           customer_id, channel, external_id_hash, external_id_ciphertext, verified_at
-         ) VALUES ($1, 'whatsapp', $2, $3, now())
-         RETURNING id, customer_id, verified_at, external_id_ciphertext`,
-        [customerId, row.destination_hash, row.destination_ciphertext],
+      throw new Error(
+        attempts >= 5
+          ? 'Too many incorrect attempts. Request a new code later.'
+          : 'The verification code is incorrect.',
       );
     }
 
+    const conflict = await client.query<{ id: string }>(
+      `SELECT id
+       FROM engagement.customers
+       WHERE whatsapp_id_hash = $1 AND id <> $2
+       LIMIT 1`,
+      [row.destination_hash, customerId],
+    );
+    if (conflict.rowCount) {
+      throw new Error('This WhatsApp number is already linked to another customer.');
+    }
+
     await client.query(
-      `UPDATE private.channel_identities SET customer_id = $2, verified_at = now() WHERE id = $1`,
-      [channelIdentityId, customerId],
+      `UPDATE engagement.customers
+       SET whatsapp_id_hash = $2,
+           whatsapp_id_ciphertext = $3,
+           verified_at = now(),
+           updated_at = now()
+       WHERE id = $1`,
+      [customerId, row.destination_hash, row.destination_ciphertext],
     );
     await client.query(
-      `UPDATE private.identity_verification_challenges
+      `UPDATE engagement.verification_challenges
        SET status = 'verified', consumed_at = now()
        WHERE id = $1`,
       [row.id],

@@ -1,212 +1,204 @@
-export type CatalogRole = 'admin' | 'staff' | 'clinician';
-export type ServiceStatus = 'draft' | 'active' | 'inactive' | 'retired';
-export type PriceType = 'fixed' | 'range' | 'starting_at' | 'included' | 'quote_required';
-export type PriceApprovalStatus = 'draft' | 'approved' | 'retired';
-export type CatalogOfferStatus = 'draft' | 'active' | 'inactive' | 'expired';
-export type CatalogOfferDisplayStatus =
-  | Exclude<CatalogOfferStatus, 'active'>
-  | 'effective'
-  | 'scheduled'
-  | 'ineffective';
+export type PublicationStatus = 'draft' | 'approved';
+export type PersonType =
+  | 'administrator'
+  | 'staff'
+  | 'doctor'
+  | 'lab_technician'
+  | 'stylist'
+  | 'technician'
+  | 'other';
+export type RuleType = 'preparation' | 'eligibility' | 'restriction' | 'aftercare' | 'warning';
 
-export interface CatalogVariant {
-  id: string;
-  serviceId: string;
-  code: string;
-  scopeType: 'service' | 'doctor' | 'department' | 'rank' | 'age';
-  doctorId: string | null;
-  department: string | null;
-  doctorRank: string | null;
-  adultApplicable: boolean | null;
-  pediatricApplicable: boolean | null;
-  minAgeYears: number | null;
-  maxAgeYears: number | null;
-  nameEn: string | null;
-  nameAr: string | null;
-  status: 'active' | 'inactive' | 'retired';
+export interface BusinessProfile {
+  id: number;
+  business_type: string;
+  name: string;
+  currency: string;
+  default_language: 'en';
+  timezone: string;
+  phone: string | null;
+  whatsapp_account_id: string | null;
+  address_text: string | null;
+  map_url: string | null;
+  parking_text: string | null;
+  booking_horizon_days: number;
+  slot_interval_minutes: number;
+  updated_at: string;
 }
 
-export interface CatalogPriceVersion {
-  id: string;
-  serviceId: string;
-  variantId: string | null;
-  variantCode: string | null;
-  variantNameEn: string | null;
-  variantNameAr: string | null;
-  version: number;
-  priceType: PriceType;
-  amountMin: number | null;
-  amountMax: number | null;
-  currency: 'SAR';
-  insuranceNoteEn: string;
-  insuranceNoteAr: string;
-  inclusionsEn: string[];
-  inclusionsAr: string[];
-  exclusionsEn: string[];
-  exclusionsAr: string[];
-  requiredConsumablesEn: string[];
-  requiredConsumablesAr: string[];
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  sourceKind: 'clinic' | 'benchmark';
-  source: string;
-  approvalStatus: PriceApprovalStatus;
-  approver: string | null;
-  reviewDate: string | null;
-  isCurrent: boolean;
+export interface OpeningHour {
+  day_of_week: number;
+  start_local: string;
+  end_local: string;
 }
 
-export interface PackageComponent {
-  packageServiceId: string;
-  serviceId: string;
-  serviceCode: string;
-  serviceNameEn: string;
-  serviceNameAr: string;
-  quantity: number;
-  notesEn: string;
-  notesAr: string;
+export interface Closure {
+  closed_on: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface CatalogCategory {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface CatalogService {
   id: string;
-  code: string;
-  nphiesCode: string | null;
-  loincCode: string | null;
-  nameEn: string;
-  nameAr: string;
-  descriptionEn: string;
-  descriptionAr: string;
-  category: string;
-  department: string | null;
-  unit: string;
-  adultApplicable: boolean;
-  pediatricApplicable: boolean;
-  minAgeYears: number | null;
-  maxAgeYears: number | null;
-  assessmentRequired: boolean;
-  prescriptionRequired: boolean;
-  physicianOrderRequired: boolean;
-  safetyLevel: string;
-  safetyNotesEn: string;
-  safetyNotesAr: string;
-  searchAliasesEn: string[];
-  searchAliasesAr: string[];
-  status: ServiceStatus;
-  source: string;
-  approver: string | null;
-  reviewDate: string | null;
-  updatedAt: string;
-  variants: CatalogVariant[];
-  priceVersions: CatalogPriceVersion[];
-  packageComponents: PackageComponent[];
+  category_id: string;
+  title: string;
+  description: string | null;
+  keywords: string[];
+  price: number | string;
+  duration_minutes: number;
+  buffer_before_minutes: number;
+  buffer_after_minutes: number;
+  publication_status: PublicationStatus;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface CatalogOffer {
+export interface CatalogPromotion {
   id: string;
-  code: string;
-  nameEn: string;
-  nameAr: string;
-  descriptionEn: string;
-  descriptionAr: string;
-  serviceId: string | null;
-  category: string | null;
-  department: string | null;
-  discountType: 'percentage' | 'fixed_amount' | 'fixed_price' | 'informational';
-  discountValue: number | null;
-  eligibility: Record<string, unknown>;
-  startsAt: string;
-  endsAt: string | null;
-  priority: number;
-  status: CatalogOfferStatus;
-  effectiveState?: CatalogOfferDisplayStatus;
-  isEffective: boolean;
-  approver: string | null;
-  reviewDate: string | null;
+  title: string;
+  description: string | null;
+  discount_type: 'percentage' | 'fixed';
+  discount_value: number | string;
+  starts_at: string | null;
+  ends_at: string | null;
+  publication_status: PublicationStatus;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface CatalogDoctorProfile {
-  doctorId: string;
-  name: string;
-  nameAr: string;
-  department: string;
-  rank: string;
-  languages: string[];
-  clinicalFocus: string;
-  scheduleSummary: string;
-  biographyEn: string;
-  biographyAr: string;
-  expertiseEn: string[];
-  expertiseAr: string[];
-  symptomKeywordsEn: string[];
-  symptomKeywordsAr: string[];
-  ageGroups: string[];
-  status: 'active' | 'inactive';
-  approver: string | null;
-  reviewDate: string | null;
+export interface PromotionService {
+  promotion_id: string;
+  service_id: string;
 }
 
-export interface CatalogGuidanceCard {
+export interface ServiceComponent {
+  package_service_id: string;
+  component_service_id: string;
+  quantity: number | string;
+}
+
+export interface ProfessionalData {
+  display_name_ar?: string | null;
+  department?: string | null;
+  specialty?: string | null;
+  rank?: string | null;
+  expertise_en?: string[];
+  expertise_ar?: string[];
+}
+
+export interface CatalogPerson {
   id: string;
-  code: string;
-  topicEn: string;
-  topicAr: string;
-  symptomKeywordsEn: string[];
-  symptomKeywordsAr: string[];
-  redFlagsEn: string[];
-  redFlagsAr: string[];
-  comfortGuidanceEn: string[];
-  comfortGuidanceAr: string[];
-  recommendedDepartment: string | null;
-  safetyLevel: 'routine' | 'urgent' | 'emergency';
-  escalationEn: string;
-  escalationAr: string;
-  status: 'draft' | 'approved' | 'retired';
-  clinicalApprover: string | null;
-  reviewDate: string | null;
+  auth_user_id: string | null;
+  person_type: PersonType;
+  display_name: string;
+  description: string | null;
+  spoken_languages: string[];
+  is_bookable: boolean;
+  professional_data: ProfessionalData;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface CatalogDepartment {
-  id: string;
-  nameEn: string;
-  nameAr: string;
-  createdAt: string;
-  updatedAt: string;
+export interface PersonService {
+  person_id: string;
+  service_id: string;
 }
 
-export interface CatalogChangeEvent {
+export interface PersonWorkingHour extends OpeningHour {
+  person_id: string;
+}
+
+export interface KnowledgeDocument {
   id: string;
-  entityType: string;
-  entityId: string | null;
-  entityCode: string;
-  action: string;
-  actorRole: string;
-  actorEmail: string | null;
-  beforeData: Record<string, unknown> | null;
-  afterData: Record<string, unknown> | null;
-  notes: string | null;
-  createdAt: string;
+  document_type: string;
+  service_id: string | null;
+  person_id: string | null;
+  source_content: string;
+  content_hash: string;
+  publication_status: PublicationStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalRule {
+  id: string;
+  service_id: string;
+  rule_type: RuleType;
+  rule_text: string | null;
+  rule_data: Record<string, unknown>;
+  publication_status: PublicationStatus;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface CatalogDashboardData {
-  access: {
-    role: CatalogRole;
-    canManage: boolean;
-    canApproveGuidance: boolean;
-  };
-  summary: {
-    catalogVersion: string | null;
-    importedAt: string | null;
-    services: number;
-    activeServices: number;
-    approvedCurrentPrices: number;
-    activeOffers: number;
-    pendingGuidance: number;
-    validationIssues: Array<{ code: string; entity: string; detail: string }>;
-  };
+  profile: BusinessProfile | null;
+  openingHours: OpeningHour[];
+  closures: Closure[];
+  categories: CatalogCategory[];
   services: CatalogService[];
-  offers: CatalogOffer[];
-  doctorProfiles: CatalogDoctorProfile[];
-  careGuidance: CatalogGuidanceCard[];
-  departments?: CatalogDepartment[];
-  recentChanges: CatalogChangeEvent[];
+  promotions: CatalogPromotion[];
+  promotionServices: PromotionService[];
+  serviceComponents: ServiceComponent[];
+  people: CatalogPerson[];
+  personServices: PersonService[];
+  personWorkingHours: PersonWorkingHour[];
+  knowledgeDocuments: KnowledgeDocument[];
+  clinicalRules: ClinicalRule[];
+}
+
+export interface ServiceInput {
+  categoryId: string;
+  title: string;
+  description: string | null;
+  keywords: string[];
+  price: number;
+  durationMinutes: number;
+  bufferBeforeMinutes: number;
+  bufferAfterMinutes: number;
+  publicationStatus: PublicationStatus;
+}
+
+export interface PromotionInput {
+  title: string;
+  description: string | null;
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  publicationStatus: PublicationStatus;
+  serviceIds: string[];
+}
+
+export interface PersonInput {
+  personType: PersonType;
+  displayName: string;
+  description: string | null;
+  spokenLanguages: string[];
+  isBookable: boolean;
+  professionalData: ProfessionalData;
+  serviceIds: string[];
+}
+
+export interface ClinicalRuleInput {
+  serviceId: string;
+  ruleType: RuleType;
+  ruleText: string | null;
+  ruleData: Record<string, unknown>;
+  publicationStatus: PublicationStatus;
+}
+
+export interface KnowledgeDocumentInput {
+  documentType: string;
+  serviceId: string | null;
+  personId: string | null;
+  sourceContent: string;
+  publicationStatus: PublicationStatus;
 }

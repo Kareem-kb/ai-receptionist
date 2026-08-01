@@ -1,14 +1,12 @@
 import { createApp } from './create-app.js';
 import { startBackgroundJobs } from './jobs.js';
 import { initializeCheckpointer } from '@/platform/database/checkpointer.js';
-import { pool } from '@/platform/database/pool.js';
-import { assertReceptionistV2CatalogReady } from '@/features/catalog/catalog-runtime.js';
+import { assertDatabaseReady, pool } from '@/platform/database/pool.js';
 
 export async function startServer() {
   await initializeCheckpointer();
-  await pool.query('SELECT 1');
-  if (process.env.RECEPTIONIST_V2_ENABLED === 'true') await assertReceptionistV2CatalogReady();
-  startBackgroundJobs();
+  await assertDatabaseReady();
+  await startBackgroundJobs();
 
   const app = createApp();
   const port = process.env.PORT || 3000;

@@ -5,9 +5,9 @@ test.describe('Dashboard (Authenticated)', () => {
     // Navigate to the root, which should redirect to /dashboard when authenticated
     await page.goto('/');
     
-    // Check for the dashboard content
-    const logo = page.getByRole('img', { name: /AI Clinic/i });
-    await expect(logo).toBeVisible();
+    // Check for the dashboard layout without coupling the test to a clinic name.
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
   });

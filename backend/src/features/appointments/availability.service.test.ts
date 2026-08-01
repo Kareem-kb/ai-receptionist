@@ -1,63 +1,135 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDaysToYmd, getClinicYmd } from '@/platform/time/clinic-time.js';
 
-const database = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('@/platform/database/pool.js', () => ({
-  pool: { query: database.query, connect: vi.fn() },
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(),
+  getClinicSettings: vi.fn(),
+}));
+vi.mock('@/platform/database/pool.js', () => ({ pool: { query: mocks.query } }));
+vi.mock('@/features/clinic/clinic.service.js', () => ({
+  getClinicSettings: mocks.getClinicSettings,
 }));
 
 import { checkAvailability } from './availability.service.js';
 
-beforeEach(() => database.query.mockReset());
+const serviceId = '00000000-0000-0000-0000-000000000101';
+const doctorId = '00000000-0000-0000-0000-000000000201';
+const requestedDate = addDaysToYmd(getClinicYmd(), 1);
 
-describe('structured availability modes', () => {
-  it('returns real contiguous windows for one requested date instead of a misleading first-to-last span', async () => {
-    database.query
-      .mockResolvedValueOnce({ rows: [{ table_name: null }] })
-      .mockResolvedValueOnce({ rows: [{ table_name: null }] })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            start_time: '2026-07-18T07:00:00.000Z',
-            end_time: '2026-07-18T07:30:00.000Z',
-            doctor_id: 'yasmin',
-            doctor_name: 'Dr. Yasmin Tariq',
-            department: 'Dental Clinic',
-            doctor_rank: 'General Dentist',
-          },
-          {
-            start_time: '2026-07-18T07:30:00.000Z',
-            end_time: '2026-07-18T08:00:00.000Z',
-            doctor_id: 'yasmin',
-            doctor_name: 'Dr. Yasmin Tariq',
-            department: 'Dental Clinic',
-            doctor_rank: 'General Dentist',
-          },
-          {
-            start_time: '2026-07-18T08:30:00.000Z',
-            end_time: '2026-07-18T09:00:00.000Z',
-            doctor_id: 'yasmin',
-            doctor_name: 'Dr. Yasmin Tariq',
-            department: 'Dental Clinic',
-            doctor_rank: 'General Dentist',
-          },
-        ],
-      });
+beforeEach(() => {
+  vi.clearAllMocks();
+  process.env.APPOINTMENT_ACTION_SECRET = 'a'.repeat(32);
+  mocks.getClinicSettings.mockResolvedValue({
+    settings: {
+      timezone: 'Asia/Riyadh',
+      booking_horizon_days: 30,
+    },
+    source: 'database',
+  });
+  mocks.query.mockResolvedValueOnce({
+    rowCount: 1,
+    rows: [
+      {
+        duration_minutes: 30,
+        buffer_before_minutes: 5,
+        buffer_after_minutes: 10,
+      },
+    ],
+  });
+});
 
-    const result = await checkAvailability({ mode: 'date_summary', date: '2026-07-18' });
-    expect(result).toEqual(
-      expect.objectContaining({ ok: true, mode: 'date_summary', status: 'available' })
-    );
-    expect(
-      (('choices' in result ? result.choices?.[0] : undefined) as { windows: unknown[] }).windows
-    ).toHaveLength(2);
-    expect(String(database.query.mock.calls.at(-1)?.[0])).toContain(
-      "(slot_time AT TIME ZONE 'Asia/Riyadh')::date ="
-    );
+describe('mode-specific availability queries', () => {
+  it('limits earliest availability to the first three SQL rows', async () => {
+    mocks.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [
+        {
+          start_time: `${requestedDate}T07:00:00.000Z`,
+          end_time: `${requestedDate}T07:30:00.000Z`,
+          slot_minute: 600,
+          doctor_id: doctorId,
+          doctor_name: 'Dr. Rowan',
+          department: 'Dental',
+          doctor_rank: 'consultant',
+        },
+      ],
+    });
+
+    const result = await checkAvailability({
+      mode: 'earliest',
+      serviceId,
+    });
+
+    expect(result).toMatchObject({ ok: true, status: 'available' });
+    const sql = String(mocks.query.mock.calls[1]?.[0]);
+    expect(sql).toMatch(/ORDER BY start_time, doctor_name\s+LIMIT 3/u);
   });
 
-  it('requires date and time for exact verification', async () => {
-    await expect(checkAvailability({ mode: 'exact_time' })).resolves.toEqual(
-      expect.objectContaining({ ok: false, status: 'missing_date_or_time' })
-    );
+  it('ranks exact and nearest times in SQL and returns at most three', async () => {
+    mocks.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [
+        {
+          start_time: `${requestedDate}T07:00:00.000Z`,
+          end_time: `${requestedDate}T07:30:00.000Z`,
+          slot_minute: 600,
+          doctor_id: doctorId,
+          doctor_name: 'Dr. Rowan',
+          department: 'Dental',
+          doctor_rank: 'consultant',
+        },
+      ],
+    });
+
+    const result = await checkAvailability({
+      mode: 'exact_time',
+      serviceId,
+      date: requestedDate,
+      exactTime: '10:00',
+    });
+
+    expect(result).toMatchObject({ ok: true, status: 'available' });
+    const [sql, values] = mocks.query.mock.calls[1] ?? [];
+    expect(String(sql)).toContain('(slot_minute = $11::int) DESC');
+    expect(String(sql)).toMatch(/LIMIT 3/u);
+    expect(values?.[10]).toBe(600);
+  });
+
+  it('queries only the requested date and aggregates windows in SQL', async () => {
+    mocks.query.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [
+        {
+          doctor_id: doctorId,
+          doctor_name: 'Dr. Rowan',
+          department: 'Dental',
+          doctor_rank: 'consultant',
+          slot_count: 4,
+          windows: [
+            {
+              start: `${requestedDate}T07:00:00.000Z`,
+              end: `${requestedDate}T09:00:00.000Z`,
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await checkAvailability({
+      mode: 'date_summary',
+      serviceId,
+      date: requestedDate,
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      status: 'available',
+      choices: [{ doctorName: 'Dr. Rowan', slotCount: 4 }],
+    });
+    const [sql, values] = mocks.query.mock.calls[1] ?? [];
+    expect(values?.[0]).toBe(requestedDate);
+    expect(values?.[1]).toBe(requestedDate);
+    expect(String(sql)).toContain('availability_windows AS');
+    expect(String(sql)).toContain('jsonb_agg');
   });
 });

@@ -8,1038 +8,591 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   groundPriceReply,
+  hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
   isContextualSalesFollowUp,
-  isServiceChoiceOfferFollowUp,
-  isServiceChoicePriceFollowUp,
   isServiceChoiceSalesFollowUp,
   requirePriceResolutionToolArguments,
+  shouldForceActivePromotionList,
   shouldForcePriceResolution,
 } from './price-grounding.js';
 
-const resolutionMessages = (
-  patient: string,
-  resolution: Record<string, unknown> | string,
-  draft = 'Draft reply'
+const matchedResolution = {
+  matchStatus: 'matched' as const,
+  service: {
+    serviceId: 'service-1',
+    title: 'Dental cleaning',
+    price: 250,
+    currency: 'SAR',
+  },
+  packageComponents: [],
+  promotions: [],
+  clinicalRules: [],
+};
+
+const toolExchange = (
+  humanText: string,
+  resolution: Record<string, unknown>,
+  options: {
+    callId?: string;
+    ok?: boolean;
+    preflight?: Record<string, unknown>;
+  } = {}
+): BaseMessage[] => {
+  const callId = options.callId ?? 'resolve-1';
+  return [
+    ...(options.preflight
+      ? [new SystemMessage(`[Deterministic Care Preflight] ${JSON.stringify(options.preflight)}`)]
+      : []),
+    new HumanMessage(humanText),
+    new AIMessage({
+      content: '',
+      tool_calls: [
+        {
+          id: callId,
+          name: 'resolve_service',
+          args: {
+            query: humanText,
+            language: 'en',
+            serviceId: null,
+            department: null,
+            includePricing: true,
+            includeOffers: false,
+          },
+          type: 'tool_call',
+        },
+      ],
+    }),
+    new ToolMessage({
+      content:
+        options.ok === false
+          ? JSON.stringify({
+              ok: false,
+              status: 'tool_unavailable',
+              error: {
+                code: 'tool_unavailable',
+                message: 'The requested operation is temporarily unavailable.',
+                retryable: true,
+              },
+            })
+          : JSON.stringify({
+              ok: true,
+              status:
+                typeof resolution.matchStatus === 'string' ? resolution.matchStatus : 'completed',
+              data: resolution,
+            }),
+      name: 'resolve_service',
+      tool_call_id: callId,
+    }),
+  ];
+};
+
+const promotionListExchange = (
+  humanText: string,
+  result: Record<string, unknown>,
+  options: { ok?: boolean; preflight?: Record<string, unknown> } = {}
 ): BaseMessage[] => [
-  new HumanMessage(patient),
+  ...(options.preflight
+    ? [new SystemMessage(`[Deterministic Care Preflight] ${JSON.stringify(options.preflight)}`)]
+    : []),
+  new HumanMessage(humanText),
   new AIMessage({
     content: '',
     tool_calls: [
-      { id: 'price-call', name: 'resolve_service', args: { query: patient, includePricing: true } },
+      {
+        id: 'promotions-1',
+        name: 'list_active_promotions',
+        args: { language: 'en' },
+        type: 'tool_call',
+      },
     ],
   }),
   new ToolMessage({
-    content: typeof resolution === 'string' ? resolution : JSON.stringify(resolution),
-    name: 'resolve_service',
-    tool_call_id: 'price-call',
+    content:
+      options.ok === false
+        ? JSON.stringify({
+            ok: false,
+            status: 'tool_unavailable',
+            error: {
+              code: 'tool_unavailable',
+              message: 'The requested operation is temporarily unavailable.',
+              retryable: true,
+            },
+          })
+        : JSON.stringify({
+            ok: true,
+            status:
+              Array.isArray(result.promotions) && result.promotions.length ? 'available' : 'none',
+            data: result,
+          }),
+    name: 'list_active_promotions',
+    tool_call_id: 'promotions-1',
   }),
-  new AIMessage(draft),
 ];
 
-describe('deterministic price routing', () => {
-  it('does not confuse offering clinical services with promotional offers', () => {
-    expect(hasOfferIntent('Hi, what services do you offer?')).toBe(false);
-    expect(hasOfferIntent('What special offers or discounts are available?')).toBe(true);
-  });
-
+describe('current catalog sales intent', () => {
   it.each([
-    'How much is a specialist consultation?',
-    'What is the cleaning price?',
-    'Does the service cost 200 SAR?',
-    'What do I pay for the consultation?',
-    'How much would cleaning be?',
-    'How much will the consultation be?',
-    'How much is a blood pressure check?',
+    'What is the price of a consultation?',
     'How much is the glucose test?',
-    'How much is cleaning, and how much time does it take?',
-    'How much is an extra appointment?',
-    'Is cleaning covered by insurance?',
-    'Is cleaning covered by my insurance?',
-    'Will my insurance cover cleaning?',
-    'Is it covered under insurance?',
-    'What does cleaning include?',
-    'Are X-rays extra?',
-    'Does this require separate consumables?',
+    'Does my insurance cover cleaning?',
     'كم سعر تنظيف الأسنان؟',
-    'بكم كشف الاستشاري؟',
-    'ما تكلفة الاستشارة؟',
-    'كم أدفع مقابل الاستشارة؟',
-    'هل يغطي التأمين تنظيف الأسنان؟',
-    'هل التنظيف مغطى بالتأمين؟',
-    'هل التنظيف مشمول في التأمين؟',
-    'هل الأشعة مشمولة؟',
-    'هل الأشعة شاملة؟',
-    'كم سعرها؟',
-    'كم سعره؟',
-    'كم تكلفتها؟',
-    'كم التنظيف؟',
-    'التنظيف كم؟',
-    'كم كشف الدكتور؟',
-  ])('recognizes explicit English and Arabic price intent: %s', (message) => {
-    expect(hasPriceIntent(message)).toBe(true);
-  });
-
-  it('does not classify ordinary booking quantities or times as prices', () => {
-    expect(hasPriceIntent('Can I book two appointments at 9?')).toBe(false);
-    expect(hasPriceIntent('How much time does cleaning take?')).toBe(false);
-    expect(hasPriceIntent('How much is my blood pressure?')).toBe(false);
-    expect(hasPriceIntent('أبغى أحجز موعدين الساعة ٩')).toBe(false);
-    expect(hasPriceIntent('I have insurance, can I book tomorrow?')).toBe(false);
-    expect(hasPriceIntent('Book an additional appointment.')).toBe(false);
-    expect(hasPriceIntent('Please include my phone number.')).toBe(false);
-    expect(hasPriceIntent('لدي تأمين وأريد حجز موعد غداً')).toBe(false);
-    expect(hasPriceIntent('أريد حجز موعد إضافي')).toBe(false);
-    expect(hasPriceIntent('Is an extra appointment available?')).toBe(false);
-    expect(hasPriceIntent('Are extra appointments available?')).toBe(false);
-    expect(hasPriceIntent('هل يمكنني حجز موعد إضافي؟')).toBe(false);
+    'هل التأمين يغطي الكشف؟',
+  ])('recognizes a grounded pricing question: %s', (text) => {
+    expect(hasPriceIntent(text)).toBe(true);
   });
 
   it.each([
-    'How much experience does Dr Yasmin have?',
     'How much insulin should I take?',
-    'How much water should a child drink?',
-    'How much time does the doctor need?',
-    'How much medication is safe?',
-    'How much is my insulin?',
-    'How much does the doctor experience?',
-    'What amount of insulin should I use?',
-  ])('does not treat a non-price how-much or dosage question as pricing: %s', (message) => {
-    expect(hasPriceIntent(message)).toBe(false);
+    'How much water should I drink?',
+    'I need two extra appointments',
+    'My blood glucose is 180',
+  ])('does not confuse clinical quantities with price: %s', (text) => {
+    expect(hasPriceIntent(text)).toBe(false);
   });
 
-  it.each([
-    'How much is a consultation?',
-    'How much would dental cleaning be?',
-    'How much for a CBC test?',
-    'How much to book a specialist consultation?',
-  ])('preserves service-price how-much phrasing: %s', (message) => {
-    expect(hasPriceIntent(message)).toBe(true);
-  });
-
-  it('forces resolution once for a price turn and stops after resolve_service returns', () => {
-    const patient = new HumanMessage('How much is cleaning?');
-    expect(shouldForcePriceResolution([patient])).toBe(true);
-    expect(
-      shouldForcePriceResolution(
-        resolutionMessages(patient.content as string, {
-          ok: true,
-          matchStatus: 'not_found',
-        })
-      )
-    ).toBe(false);
-  });
-
-  it('does not force pricing when deterministic care preflight suppresses it', () => {
-    const messages: BaseMessage[] = [
-      new SystemMessage(
-        '[Deterministic Care Preflight] {"safetyLevel":"emergency","suppressPricing":true,"escalation":"Call 997 now or go to the nearest emergency department.","approvedGuidance":[]}'
-      ),
-      new HumanMessage('I have severe chest pain; how much is a consultation?'),
-    ];
-
-    expect(shouldForcePriceResolution(messages)).toBe(false);
-  });
-
-  it.each([
-    'Dr Yasmin?',
-    'consultant?',
-    'for a child?',
-    'Does insurance cover it?',
-    'Is it covered under insurance?',
-    'What does it include?',
-    'د. ياسمين؟',
-    'استشاري؟',
-    'هل يغطيه التأمين؟',
-    'ماذا يشمل؟',
-  ])('forces a fresh catalog resolution for a contextual pricing refinement: %s', (followUp) => {
-    const messages: BaseMessage[] = [
-      new HumanMessage('How much is a consultation?'),
-      new AIMessage('The currently approved consultation price is SAR 200.'),
-      new HumanMessage(followUp),
-    ];
-
-    expect(isContextualSalesFollowUp(messages)).toBe(true);
-    expect(shouldForcePriceResolution(messages)).toBe(true);
-  });
-
-  it('does not treat a doctor name as a price refinement without a preceding sales turn', () => {
-    const messages: BaseMessage[] = [
-      new HumanMessage('Which doctors work today?'),
-      new AIMessage('Several doctors are available.'),
-      new HumanMessage('Dr Yasmin?'),
-    ];
-
-    expect(isContextualSalesFollowUp(messages)).toBe(false);
-    expect(shouldForcePriceResolution(messages)).toBe(false);
-  });
-
-  it.each(['card?', 'بطاقة؟'])(
-    'does not silently classify an ambiguous card reply as self-pay: %s',
-    (followUp) => {
-      expect(hasContextualSalesModifier(followUp)).toBe(false);
+  it.each(['Any promotions for cleaning?', 'هل توجد عروض لتنظيف الأسنان؟'])(
+    'recognizes promotion intent: %s',
+    (text) => {
+      expect(hasOfferIntent(text)).toBe(true);
     }
   );
 
-  it('forces a fresh priced resolution when the patient uniquely selects an ambiguous service', () => {
-    const messages: BaseMessage[] = [
-      ...resolutionMessages(
-        'How much is cleaning?',
-        {
-          ok: true,
-          matchStatus: 'ambiguous',
-          candidates: [{ name: 'Regular cleaning' }, { name: 'Deep cleaning' }],
-        },
-        'Which cleaning service do you mean?'
-      ),
-      new HumanMessage('deep cleaning'),
-    ];
+  it.each([
+    'What offers do you have now?',
+    'Any offers?',
+    'Promotions?',
+    'Are there any current promotions?',
+    'My name is Kareem. Do I have an offer?',
+    'ما العروض الحالية؟',
+    'هل لديكم أي خصومات؟',
+  ])('recognizes a broad promotion question: %s', (text) => {
+    expect(hasBroadOfferIntent(text)).toBe(true);
+  });
 
+  it.each(['What offers are there for dermatology?', 'هل يوجد خصم على استشارة الجلدية؟'])(
+    'keeps a named-service promotion question on service resolution: %s',
+    (text) => {
+      expect(hasBroadOfferIntent(text)).toBe(false);
+    }
+  );
+
+  it('keeps insurance and inclusion questions as contextual catalog refinements', () => {
+    expect(hasContextualSalesModifier('Does insurance cover it?')).toBe(true);
+    expect(
+      isContextualSalesFollowUp([
+        new HumanMessage('How much is cleaning?'),
+        new AIMessage('Which cleaning service?'),
+        new HumanMessage('Does insurance cover it?'),
+      ])
+    ).toBe(true);
+  });
+
+  it('preserves sales intent when the patient uniquely chooses an ambiguous service', () => {
+    const messages: BaseMessage[] = [
+      new HumanMessage('How much is cleaning?'),
+      new AIMessage({
+        content: '',
+        tool_calls: [
+          {
+            id: 'ambiguous-1',
+            name: 'resolve_service',
+            args: {},
+            type: 'tool_call',
+          },
+        ],
+      }),
+      new ToolMessage({
+        name: 'resolve_service',
+        tool_call_id: 'ambiguous-1',
+        content: JSON.stringify({
+          ok: true,
+          status: 'ambiguous',
+          data: {
+            matchStatus: 'ambiguous',
+            candidates: [
+              { serviceId: '1', title: 'Basic cleaning' },
+              { serviceId: '2', title: 'Deep cleaning' },
+            ],
+          },
+        }),
+      }),
+      new HumanMessage('Deep cleaning'),
+    ];
     expect(isServiceChoiceSalesFollowUp(messages)).toBe(true);
     expect(shouldForcePriceResolution(messages)).toBe(true);
   });
+});
 
-  it('does not force an ambiguous or unrelated reply as a service selection', () => {
-    const prior = resolutionMessages(
-      'How much is cleaning?',
-      {
-        ok: true,
-        matchStatus: 'ambiguous',
-        candidates: [{ name: 'Regular cleaning' }, { name: 'Deep cleaning' }],
-      },
-      'Which cleaning service do you mean?'
+describe('forced authoritative resolution', () => {
+  it('routes a broad promotion question to the active-promotion list', () => {
+    expect(shouldForceActivePromotionList([new HumanMessage('What offers do you have now?')])).toBe(
+      true
     );
-
-    expect(isServiceChoiceSalesFollowUp([...prior, new HumanMessage('cleaning')])).toBe(false);
-    expect(isServiceChoiceSalesFollowUp([...prior, new HumanMessage('thanks')])).toBe(false);
     expect(
-      isServiceChoiceSalesFollowUp([
-        new HumanMessage('Which cleaning services are available?'),
-        ...prior.slice(1),
-        new HumanMessage('deep cleaning'),
+      shouldForceActivePromotionList(
+        promotionListExchange('What offers do you have now?', { promotions: [], currency: 'SAR' })
+      )
+    ).toBe(false);
+    expect(shouldForcePriceResolution([new HumanMessage('What offers do you have now?')])).toBe(
+      false
+    );
+  });
+
+  it('keeps service-specific promotions on service resolution', () => {
+    const messages = [new HumanMessage('Any promotions for dental cleaning?')];
+    expect(shouldForceActivePromotionList(messages)).toBe(false);
+    expect(shouldForcePriceResolution(messages)).toBe(true);
+  });
+
+  it('forces a current-turn resolution exactly when a sales answer needs one', () => {
+    expect(shouldForcePriceResolution([new HumanMessage('How much is cleaning?')])).toBe(true);
+    expect(
+      shouldForcePriceResolution(toolExchange('How much is cleaning?', matchedResolution))
+    ).toBe(false);
+  });
+
+  it('does not force catalog pricing during an emergency', () => {
+    expect(
+      shouldForcePriceResolution([
+        new SystemMessage(
+          `[Deterministic Care Preflight] ${JSON.stringify({
+            urgency: 'emergency',
+            suppressPricing: true,
+          })}`
+        ),
+        new HumanMessage('I have chest pain. How much is a consultation?'),
       ])
     ).toBe(false);
   });
 
-  it('overrides model arguments so every forced resolver call requests approved pricing', () => {
+  it('overrides resolver arguments with the strict fixed-price contract', () => {
     const message = new AIMessage({
       content: '',
       tool_calls: [
         {
-          id: 'selected-service',
+          id: 'resolve-1',
           name: 'resolve_service',
-          args: { query: 'deep cleaning', includePricing: false },
+          args: { query: 'cleaning', language: 'en' },
+          type: 'tool_call',
         },
-        { id: 'other', name: 'find_qualified_doctors', args: { patientNeed: 'cleaning' } },
       ],
     });
-
-    requirePriceResolutionToolArguments(message, true);
-
+    requirePriceResolutionToolArguments(message, true, true);
     expect(message.tool_calls?.[0]?.args).toEqual({
-      query: 'deep cleaning',
-      includePricing: true,
-    });
-    expect(message.tool_calls?.[1]?.args).toEqual({ patientNeed: 'cleaning' });
-  });
-
-  it('preserves offer-only intent and tool arguments after a service clarification', () => {
-    const prior = resolutionMessages(
-      'Are there offers for cleaning?',
-      {
-        ok: true,
-        matchStatus: 'ambiguous',
-        candidates: [{ name: 'Regular cleaning' }, { name: 'Deep cleaning' }],
-      },
-      'Which cleaning service do you mean?'
-    );
-    const choiceMessages = [...prior, new HumanMessage('deep cleaning')];
-    const call = new AIMessage({
-      content: '',
-      tool_calls: [
-        {
-          id: 'offer-choice',
-          name: 'resolve_service',
-          args: { query: 'deep cleaning', includePricing: false, includeOffers: false },
-        },
-      ],
-    });
-
-    expect(isServiceChoiceSalesFollowUp(choiceMessages)).toBe(true);
-    expect(isServiceChoiceOfferFollowUp(choiceMessages)).toBe(true);
-    expect(isServiceChoicePriceFollowUp(choiceMessages)).toBe(false);
-    requirePriceResolutionToolArguments(call, true, true);
-    expect(call.tool_calls?.[0]?.args).toEqual({
-      query: 'deep cleaning',
+      query: 'cleaning',
+      language: 'en',
+      serviceId: null,
+      department: null,
       includePricing: true,
       includeOffers: true,
     });
-
-    const completed: BaseMessage[] = [
-      ...choiceMessages,
-      call,
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Deep cleaning' },
-          price: { priceType: 'fixed', amountMin: 400, amountMax: 400, currency: 'SAR' },
-          offer: {
-            name: 'Deep cleaning cash offer',
-            description: 'For eligible cash patients.',
-            discountType: 'percentage',
-            discountValue: 20,
-          },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'offer-choice',
-      }),
-      new AIMessage('The offer is 90% off and the price is SAR 1.'),
-    ];
-    const reply = groundPriceReply('The offer is 90% off and the price is SAR 1.', completed, 'en');
-    expect(reply).toContain('Deep cleaning cash offer — 20% discount');
-    expect(reply).not.toMatch(/90%|SAR 400|SAR 1/);
-  });
-
-  it('renders both approved price and offer after a combined clarification', () => {
-    const prior = resolutionMessages(
-      'What is the price and offer for cleaning?',
-      {
-        ok: true,
-        matchStatus: 'ambiguous',
-        candidates: [{ name: 'Regular cleaning' }, { name: 'Deep cleaning' }],
-      },
-      'Which cleaning service do you mean?'
-    );
-    const choice = new HumanMessage('deep cleaning');
-    const call = new AIMessage({
-      content: '',
-      tool_calls: [
-        {
-          id: 'combined-choice',
-          name: 'resolve_service',
-          args: { query: 'deep cleaning', includePricing: true, includeOffers: true },
-        },
-      ],
-    });
-    const messages: BaseMessage[] = [
-      ...prior,
-      choice,
-      call,
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Deep cleaning' },
-          price: { priceType: 'fixed', amountMin: 400, amountMax: 400, currency: 'SAR' },
-          offer: {
-            name: 'Deep cleaning cash offer',
-            description: 'For eligible cash patients.',
-            discountType: 'percentage',
-            discountValue: 20,
-          },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'combined-choice',
-      }),
-      new AIMessage('Draft'),
-    ];
-
-    expect(isServiceChoicePriceFollowUp([...prior, choice])).toBe(true);
-    expect(isServiceChoiceOfferFollowUp([...prior, choice])).toBe(true);
-    const reply = groundPriceReply('Draft', messages, 'en');
-    expect(reply).toContain('Deep cleaning is SAR 400');
-    expect(reply).toContain('Deep cleaning cash offer — 20% discount');
   });
 });
 
-describe('fail-closed price replies', () => {
-  it.each([
-    ['not_found', "I couldn't find that service"],
-    ['inactive', 'not currently confirmed'],
-    ['price_not_listed', 'no approved price'],
-    ['quote_required', 'requires an individual quote'],
-    ['age_ineligible', 'cannot quote a price'],
-    ['doctor_not_found', "couldn't find the specified doctor"],
-    ['price_ambiguous', 'equally specific approved price'],
-  ])('removes invented amounts when the status is %s', (matchStatus, expected) => {
-    const messages = resolutionMessages(
-      'How much is this service?',
-      { ok: true, matchStatus },
-      'It costs SAR 999.'
-    );
-    const reply = groundPriceReply('It costs SAR 999.', messages, 'en');
-    expect(reply).toContain(expected);
-    expect(reply).not.toMatch(/999|SAR\s*999/);
-  });
-
-  it('asks the patient to choose an ambiguous service without quoting a price', () => {
-    const messages = resolutionMessages(
-      'What is the price of the scan?',
-      {
-        ok: true,
-        matchStatus: 'ambiguous',
-        candidates: [{ name: 'Dental scan' }, { name: 'Bone scan' }],
-      },
-      'Dental scan is SAR 300.'
-    );
-    const reply = groundPriceReply('Dental scan is SAR 300.', messages, 'en');
-    expect(reply).toContain('Dental scan, Bone scan');
-    expect(reply).not.toContain('300');
-  });
-
-  it('asks the patient to choose an ambiguous doctor without quoting a price', () => {
-    const messages = resolutionMessages(
-      'What is the consultation price with Yasmin?',
-      {
-        ok: true,
-        matchStatus: 'doctor_ambiguous',
-        doctorCandidates: [{ name: 'Dr. Yasmin Tariq' }, { name: 'Dr. Yasmin Ali' }],
-      },
-      'The consultation is SAR 300.'
-    );
-    const reply = groundPriceReply('The consultation is SAR 300.', messages, 'en');
-    expect(reply).toContain('Dr. Yasmin Tariq, Dr. Yasmin Ali');
-    expect(reply).not.toContain('300');
-  });
-
-  it('fails closed when the resolver output is missing or invalid', () => {
-    const messages = resolutionMessages('كم سعر التنظيف؟', 'not-json', 'السعر ٩٩٩ ريال.');
-    const reply = groundPriceReply('السعر ٩٩٩ ريال.', messages, 'ar');
-    expect(reply).toContain('لا يوجد سعر معتمد');
-    expect(reply).not.toContain('٩٩٩');
-  });
-
-  it('renders even a correct amount deterministically from the database payload', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Specialist consultation' },
-      price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-    };
-    const draft = 'The approved price is SAR 200.';
-    const messages = resolutionMessages(
-      'How much is a specialist consultation?',
-      resolution,
-      draft
-    );
-    expect(groundPriceReply(draft, messages, 'en')).toBe(
-      'The currently approved price for Specialist consultation is SAR 200.'
-    );
-  });
-
-  it('replaces an unsupported amount with the approved database amount', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Specialist consultation' },
-      price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-    };
-    const messages = resolutionMessages(
-      'How much is a specialist consultation?',
-      resolution,
-      'It costs SAR 250.'
-    );
-    const reply = groundPriceReply('It costs SAR 250.', messages, 'en');
-    expect(reply).toBe('The currently approved price for Specialist consultation is SAR 200.');
-  });
-
-  it.each([
-    [
-      'en',
-      'How much is laser treatment?',
-      'Laser treatment',
-      'The currently approved price for Laser treatment starts at SAR 500.',
-    ],
-    [
-      'ar',
-      'كم سعر العلاج بالليزر؟',
-      'العلاج بالليزر',
-      'يبدأ السعر المعتمد حالياً لخدمة العلاج بالليزر من 500 ر.س.',
-    ],
-  ] as const)(
-    'renders a grammatical %s starting-at sentence',
-    (language, patient, serviceName, expected) => {
-      const resolution = {
-        ok: true,
-        matchStatus: 'priced',
-        service: { name: serviceName },
-        price: {
-          priceType: 'starting_at',
-          amountMin: 500,
-          amountMax: null,
-          currency: 'SAR',
-        },
-      };
-      const messages = resolutionMessages(patient, resolution, 'It starts from SAR 99.');
-
-      expect(groundPriceReply('It starts from SAR 99.', messages, language)).toBe(expected);
-    }
-  );
-
-  it('grounds every resolved service when one turn asks for multiple prices', () => {
-    const patient = 'How much are dental cleaning and a specialist consultation?';
-    const messages: BaseMessage[] = [
-      new HumanMessage(patient),
-      new AIMessage({
-        content: '',
-        tool_calls: [
-          { id: 'cleaning-price', name: 'resolve_service', args: { query: 'dental cleaning' } },
+describe('deterministic bilingual sales rendering', () => {
+  it('renders broad approved promotions without requiring a service name', () => {
+    const reply = groundPriceReply(
+      'I cannot find a matching service.',
+      promotionListExchange('What offers do you have now?', {
+        currency: 'SAR',
+        promotions: [
           {
-            id: 'consultation-price',
-            name: 'resolve_service',
-            args: { query: 'specialist consultation' },
+            promotionId: 'promotion-1',
+            title: 'Welcome offer',
+            description: 'SAR 50 off selected first consultations.',
+            discountType: 'fixed',
+            discountValue: 50,
+            services: [
+              { serviceId: 'service-1', title: 'Family Medicine Consultation' },
+              { serviceId: 'service-2', title: 'Pediatric Consultation' },
+            ],
+          },
+          {
+            promotionId: 'promotion-2',
+            title: 'Package saving',
+            description: null,
+            discountType: 'percentage',
+            discountValue: 10,
+            services: [{ serviceId: 'service-3', title: 'Dermatology Care Package' }],
           },
         ],
       }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Dental cleaning' },
-          price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'cleaning-price',
-      }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Specialist consultation' },
-          price: { priceType: 'fixed', amountMin: 300, amountMax: 300, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'consultation-price',
-      }),
-      new AIMessage('Both services cost SAR 999.'),
-    ];
+      'en'
+    );
 
-    const reply = groundPriceReply('Both services cost SAR 999.', messages, 'en');
-    expect(reply).toContain('Dental cleaning is SAR 200');
-    expect(reply).toContain('Specialist consultation is SAR 300');
-    expect(reply).not.toContain('999');
+    expect(reply).toContain('Approved active promotions:');
+    expect(reply).toContain('Welcome offer: SAR 50 discount.');
+    expect(reply).toContain('Services: Family Medicine Consultation, Pediatric Consultation.');
+    expect(reply).toContain('Package saving: 10% discount.');
+    expect(reply).not.toContain('matching service');
   });
 
-  it('uses only the latest resolver retry batch while preserving its parallel results', () => {
-    const patient = 'How much are dental cleaning and a specialist consultation?';
-    const messages: BaseMessage[] = [
-      new HumanMessage(patient),
-      new AIMessage({
-        content: '',
-        tool_calls: [
-          { id: 'stale-cleaning-price', name: 'resolve_service', args: { query: 'cleaning' } },
-        ],
-      }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Dental cleaning' },
-          price: { priceType: 'fixed', amountMin: 100, amountMax: 100, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'stale-cleaning-price',
-      }),
-      new AIMessage({
-        content: '',
-        tool_calls: [
-          { id: 'latest-cleaning-price', name: 'resolve_service', args: { query: 'cleaning' } },
+  it('renders broad promotions in Arabic with Western digits', () => {
+    const reply = groundPriceReply(
+      'لا توجد عروض.',
+      promotionListExchange('ما العروض الحالية؟', {
+        currency: 'SAR',
+        promotions: [
           {
-            id: 'latest-consultation-price',
-            name: 'resolve_service',
-            args: { query: 'specialist consultation' },
+            promotionId: 'promotion-1',
+            title: 'عرض ترحيبي',
+            description: null,
+            discountType: 'percentage',
+            discountValue: 25,
+            services: [{ serviceId: 'service-1', title: 'استشارة طب الأسرة' }],
           },
         ],
       }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Dental cleaning' },
-          price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'latest-cleaning-price',
-      }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Specialist consultation' },
-          price: { priceType: 'fixed', amountMin: 300, amountMax: 300, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'latest-consultation-price',
-      }),
-      new AIMessage('Both services cost SAR 999.'),
-    ];
-
-    const reply = groundPriceReply('Both services cost SAR 999.', messages, 'en');
-    expect(reply).toContain('Dental cleaning is SAR 200');
-    expect(reply).toContain('Specialist consultation is SAR 300');
-    expect(reply).not.toContain('SAR 100');
-    expect(reply).not.toContain('999');
-  });
-
-  it('does not mistake a thousands separator for a supported decimal amount', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Consultation' },
-      price: { priceType: 'fixed', amountMin: 120, amountMax: 120, currency: 'SAR' },
-    };
-    const messages = resolutionMessages(
-      'What is the consultation price?',
-      resolution,
-      'It costs SAR 1,200.'
-    );
-    const reply = groundPriceReply('It costs SAR 1,200.', messages, 'en');
-    expect(reply).toBe('The currently approved price for Consultation is SAR 120.');
-  });
-
-  it('renders approved Arabic price options when the draft is ungrounded', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'price_options',
-      priceOptions: [
-        {
-          variantName: 'أخصائي',
-          priceType: 'fixed',
-          amountMin: 200,
-          amountMax: 200,
-          currency: 'SAR',
-        },
-        {
-          variantName: 'استشاري',
-          priceType: 'fixed',
-          amountMin: 300,
-          amountMax: 300,
-          currency: 'SAR',
-        },
-      ],
-    };
-    const messages = resolutionMessages('كم سعر الكشف؟', resolution, 'السعر ٩٩٩ ريال.');
-    const reply = groundPriceReply('السعر ٩٩٩ ريال.', messages, 'ar');
-    expect(reply).toContain('أخصائي: 200 ر.س');
-    expect(reply).toContain('استشاري: 300 ر.س');
-    expect(reply).not.toContain('٩٩٩');
-  });
-
-  it('keeps each option paired with its database amount when the draft swaps them', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'price_options',
-      priceOptions: [
-        {
-          variantName: 'Specialist',
-          priceType: 'fixed',
-          amountMin: 200,
-          amountMax: 200,
-          currency: 'SAR',
-        },
-        {
-          variantName: 'Consultant',
-          priceType: 'fixed',
-          amountMin: 300,
-          amountMax: 300,
-          currency: 'SAR',
-        },
-      ],
-    };
-    const messages = resolutionMessages(
-      'What are the consultation prices?',
-      resolution,
-      'Specialist: SAR 300; Consultant: SAR 200.'
+      'ar'
     );
 
-    expect(groundPriceReply('Specialist: SAR 300; Consultant: SAR 200.', messages, 'en')).toBe(
-      'The currently approved price options are Specialist: SAR 200; Consultant: SAR 300. Which option do you mean?'
-    );
+    expect(reply).toContain('العروض النشطة المعتمدة:');
+    expect(reply).toContain('عرض ترحيبي: خصم 25%.');
+    expect(reply).toContain('الخدمات: استشارة طب الأسرة.');
+    expect(reply).not.toMatch(/[٠-٩]/u);
   });
 
-  it('does not preserve an invented surcharge for an included service', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Follow-up' },
-      price: { priceType: 'included', amountMin: null, amountMax: null, currency: 'SAR' },
-    };
-    const messages = resolutionMessages(
-      'Is the follow-up included in the price?',
-      resolution,
-      'It is included, with an extra charge of 50.'
-    );
-
-    expect(groundPriceReply('It is included, with an extra charge of 50.', messages, 'en')).toBe(
-      'Follow-up is included with no separate approved price.'
-    );
-  });
-
-  it('describes an included service naturally in Arabic', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'المتابعة' },
-      price: { priceType: 'included', amountMin: null, amountMax: null, currency: 'SAR' },
-    };
-    const messages = resolutionMessages('هل المتابعة مشمولة؟', resolution, 'سعرها صفر ريال.');
-
-    expect(groundPriceReply('سعرها صفر ريال.', messages, 'ar')).toBe(
-      'خدمة المتابعة مشمولة دون سعر منفصل معتمد.'
-    );
-  });
-
-  it('answers insurance questions with the authoritative database note', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Dental cleaning' },
-      price: {
-        priceType: 'fixed',
-        amountMin: 200,
-        amountMax: 200,
+  it('lists approved conditions but does not claim personal eligibility', () => {
+    const reply = groundPriceReply(
+      'Yes, you qualify.',
+      promotionListExchange('My name is Kareem. Do I have an offer?', {
         currency: 'SAR',
-        insuranceNote: 'Coverage and copay depend on the patient policy.',
-        inclusions: ['Cleaning'],
-        exclusions: ['X-rays'],
-      },
-    };
-    const messages = resolutionMessages(
-      'Does my insurance cover dental cleaning?',
-      resolution,
-      'Yes, it is covered.'
-    );
-
-    const reply = groundPriceReply('Yes, it is covered.', messages, 'en');
-    expect(reply).toContain('SAR 200');
-    expect(reply).toContain('Insurance note: Coverage and copay depend on the patient policy.');
-    expect(reply).not.toContain('Yes, it is covered');
-  });
-
-  it('keeps the insurance note when an exact amount requires a quote', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'quote_required',
-      service: { name: 'CBC test' },
-      price: {
-        priceType: 'quote_required',
-        amountMin: null,
-        amountMax: null,
-        currency: 'SAR',
-        insuranceNote: 'Coverage and approval depend on the patient policy.',
-      },
-    };
-    const messages = resolutionMessages(
-      'Does insurance cover a CBC test?',
-      resolution,
-      'It costs SAR 50.'
-    );
-
-    const reply = groundPriceReply('It costs SAR 50.', messages, 'en');
-    expect(reply).toContain('requires an individual quote');
-    expect(reply).toContain('Insurance note: Coverage and approval depend on the patient policy.');
-    expect(reply).not.toContain('SAR 50');
-  });
-
-  it('answers inclusion questions from the structured inclusion and exclusion fields', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Dental cleaning' },
-      price: {
-        priceType: 'fixed',
-        amountMin: 200,
-        amountMax: 200,
-        currency: 'SAR',
-        inclusions: ['Cleaning', 'Polishing'],
-        exclusions: ['X-rays'],
-      },
-    };
-    const messages = resolutionMessages(
-      'What is included in the price, and are X-rays extra?',
-      resolution,
-      'Everything is included.'
-    );
-
-    const reply = groundPriceReply('Everything is included.', messages, 'en');
-    expect(reply).toContain('Includes: Cleaning, Polishing');
-    expect(reply).toContain('Not included: X-rays');
-    expect(reply).not.toContain('Everything is included');
-  });
-
-  it('includes only the eligible dashboard offer when price and offer are requested together', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Dental cleaning' },
-      price: {
-        priceType: 'fixed',
-        amountMin: 200,
-        amountMax: 200,
-        currency: 'SAR',
-      },
-      offer: {
-        name: 'Cash cleaning offer',
-        description: 'Available to eligible cash patients.',
-        discountType: 'percentage',
-        discountValue: 15,
-      },
-    };
-    const messages = resolutionMessages(
-      'What is the cleaning price, and is there an offer?',
-      resolution,
-      'It is SAR 99 with a 50% discount.'
-    );
-
-    const reply = groundPriceReply('It is SAR 99 with a 50% discount.', messages, 'en');
-    expect(reply).toContain('SAR 200');
-    expect(reply).toContain(
-      'Eligible offer: Cash cleaning offer — 15% discount — Available to eligible cash patients'
-    );
-    expect(reply).not.toMatch(/SAR 99|50%/);
-  });
-
-  it('does not invent an offer when none is eligible for the supplied details', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Dental cleaning' },
-      price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-      offer: null,
-    };
-    const messages = resolutionMessages(
-      'What is the cleaning price and discount?',
-      resolution,
-      'The price is SAR 200 with a 10% discount.'
-    );
-
-    const reply = groundPriceReply('The price is SAR 200 with a 10% discount.', messages, 'en');
-    expect(reply).toContain('SAR 200');
-    expect(reply).toContain('could not verify an active eligible offer');
-    expect(reply).not.toContain('10%');
-  });
-
-  it('asks cash versus insurance when offer eligibility needs payment type', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Dental cleaning' },
-      price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-      offer: null,
-      offerEligibility: { status: 'needs_input', missingFields: ['paymentType'] },
-    };
-    const messages = resolutionMessages(
-      'Are there any offers for dental cleaning?',
-      resolution,
-      'Yes, everyone gets 50% off.'
-    );
-
-    const reply = groundPriceReply('Yes, everyone gets 50% off.', messages, 'en');
-    expect(reply).toContain('will you pay cash/self-pay or use insurance?');
-    expect(reply).not.toContain('?.');
-    expect(reply).not.toContain('50%');
-  });
-
-  it('returns the eligible offer after cash is supplied as the contextual follow-up', () => {
-    const messages: BaseMessage[] = [
-      new HumanMessage('Are there any offers for dental cleaning?'),
-      new AIMessage('Will you pay cash/self-pay or use insurance?'),
-      new HumanMessage('cash?'),
-      new AIMessage({
-        content: '',
-        tool_calls: [
+        promotions: [
           {
-            id: 'cash-offer-follow-up',
-            name: 'resolve_service',
-            args: { query: 'dental cleaning', paymentType: 'cash', includeOffers: true },
+            promotionId: 'promotion-1',
+            title: "Kareem's Offer",
+            description: 'If your name is Kareem, you receive a 75% discount.',
+            discountType: 'percentage',
+            discountValue: 75,
+            services: [{ serviceId: 'service-1', title: 'Dermatology Consultation' }],
           },
         ],
       }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Dental cleaning' },
-          price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-          offer: {
-            name: 'Cash cleaning offer',
-            description: 'For cash patients.',
+      'en'
+    );
+
+    expect(reply).toContain("Kareem's Offer: 75% discount.");
+    expect(reply).toContain('If your name is Kareem, you receive a 75% discount.');
+    expect(reply).toContain('does not verify individual eligibility');
+    expect(reply).not.toContain('Yes, you qualify');
+  });
+
+  it('handles an empty or unavailable promotion list without inventing offers', () => {
+    expect(
+      groundPriceReply(
+        'There is a 90% discount.',
+        promotionListExchange('What offers do you have?', {
+          currency: 'SAR',
+          promotions: [],
+        }),
+        'en'
+      )
+    ).toBe('There are no approved active promotions right now.');
+    expect(
+      groundPriceReply(
+        'There is a 90% discount.',
+        promotionListExchange('What offers do you have?', {}, { ok: false }),
+        'en'
+      )
+    ).toBe('I could not verify the approved active promotions right now.');
+  });
+
+  it('replaces an invented amount with the approved fixed price in English', () => {
+    const reply = groundPriceReply(
+      'It costs SAR 9999.',
+      toolExchange('How much is dental cleaning?', matchedResolution),
+      'en'
+    );
+    expect(reply).toBe('The approved fixed price for Dental cleaning is SAR 250.');
+    expect(reply).not.toContain('9999');
+  });
+
+  it('uses Western digits in the deterministic Arabic price reply', () => {
+    const reply = groundPriceReply(
+      'السعر ٩٩٩ ريال.',
+      toolExchange('كم سعر تنظيف الأسنان؟', {
+        ...matchedResolution,
+        service: { ...matchedResolution.service, title: 'تنظيف الأسنان' },
+      }),
+      'ar'
+    );
+    expect(reply).toBe('السعر الثابت المعتمد لخدمة تنظيف الأسنان هو 250 SAR.');
+    expect(reply).not.toMatch(/[٠-٩]/u);
+  });
+
+  it('renders active percentage and fixed-amount promotions only from the result', () => {
+    const reply = groundPriceReply(
+      'There is a 90% discount.',
+      toolExchange('What promotions are active for cleaning?', {
+        ...matchedResolution,
+        promotions: [
+          {
+            promotionId: 'promotion-1',
+            title: 'Summer offer',
             discountType: 'percentage',
             discountValue: 15,
           },
-          offerEligibility: { status: 'eligible', missingFields: [] },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'cash-offer-follow-up',
-      }),
-      new AIMessage('The offer is 90%.'),
-    ];
-
-    const reply = groundPriceReply('The offer is 90%.', messages, 'en');
-    expect(reply).toContain('Cash cleaning offer — 15% discount — For cash patients');
-    expect(reply).not.toContain('90%');
-    expect(reply).not.toContain('SAR 200');
-  });
-
-  it('renders broad active offers returned without a service match', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'offers',
-      offers: [
-        {
-          name: 'Laboratory cash offer',
-          description: 'For eligible cash patients.',
-          discountType: 'percentage',
-          discountValue: 15,
-        },
-        {
-          name: 'Installments',
-          description: 'For eligible treatments.',
-          discountType: 'informational',
-          discountValue: null,
-        },
-      ],
-      offerEligibility: { status: 'eligible', missingFields: [] },
-    };
-    const messages = resolutionMessages('What offers are available?', resolution, '90% off.');
-
-    const reply = groundPriceReply('90% off.', messages, 'en');
-    expect(reply).toContain('Laboratory cash offer — 15% discount');
-    expect(reply).toContain('Installments — For eligible treatments');
-    expect(reply).not.toContain('90%');
-  });
-
-  it('lists catalog package components before any additional price inclusions', () => {
-    const resolution = {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: 'Child growth package' },
-      packageComponents: [
-        { name: 'Pediatric consultation', quantity: 2, notes: 'Scheduled visits' },
-        { name: 'CBC test', quantity: 1, notes: '' },
-      ],
-      price: {
-        priceType: 'fixed',
-        amountMin: 800,
-        amountMax: 800,
-        currency: 'SAR',
-        inclusions: ['Registration'],
-      },
-    };
-    const messages = resolutionMessages(
-      'How much is the child growth package and what does it include?',
-      resolution,
-      'It includes unlimited visits for SAR 99.'
-    );
-
-    const reply = groundPriceReply('It includes unlimited visits for SAR 99.', messages, 'en');
-    expect(reply).toContain(
-      'Package components: 2 × Pediatric consultation (Scheduled visits), CBC test'
-    );
-    expect(reply).toContain('Additional approved price inclusions: Registration');
-    expect(reply.indexOf('Package components')).toBeLessThan(
-      reply.indexOf('Additional approved price inclusions')
-    );
-    expect(reply).not.toContain('unlimited');
-    expect(reply).not.toContain('SAR 99');
-  });
-
-  it('grounds a contextual doctor follow-up from the latest resolver result', () => {
-    const messages: BaseMessage[] = [
-      new HumanMessage('How much is a consultation?'),
-      new AIMessage('The currently approved consultation price is SAR 200.'),
-      new HumanMessage('Dr Yasmin?'),
-      new AIMessage({
-        content: '',
-        tool_calls: [
           {
-            id: 'doctor-follow-up',
-            name: 'resolve_service',
-            args: { query: 'consultation', doctorName: 'Yasmin', includePricing: true },
+            promotionId: 'promotion-2',
+            title: 'Fixed saving',
+            discountType: 'fixed',
+            discountValue: 20,
           },
         ],
       }),
-      new ToolMessage({
-        content: JSON.stringify({
-          ok: true,
-          matchStatus: 'priced',
-          service: { name: 'Consultation with Dr. Yasmin' },
-          price: { priceType: 'fixed', amountMin: 300, amountMax: 300, currency: 'SAR' },
-        }),
-        name: 'resolve_service',
-        tool_call_id: 'doctor-follow-up',
-      }),
-      new AIMessage('It is still SAR 200.'),
-    ];
-
-    expect(groundPriceReply('It is still SAR 200.', messages, 'en')).toBe(
-      'The currently approved price for Consultation with Dr. Yasmin is SAR 300.'
+      'en'
     );
+    expect(reply).toContain('Summer offer: 15% discount.');
+    expect(reply).toContain('Fixed saving: SAR 20 discount.');
+    expect(reply).not.toContain('90%');
+  });
+
+  it('renders approved package components for an inclusion question', () => {
+    const reply = groundPriceReply(
+      'Everything is included.',
+      toolExchange('What does the dental package include?', {
+        ...matchedResolution,
+        packageComponents: [
+          { serviceId: 'service-2', title: 'Consultation', quantity: 2 },
+          { serviceId: 'service-3', title: 'Cleaning', quantity: 1 },
+        ],
+      }),
+      'en'
+    );
+    expect(reply).toContain('Approved package components: 2 × Consultation, Cleaning.');
+    expect(reply).not.toContain('Everything');
   });
 
   it.each([
-    ['Are there any offers for cleaning?', 'en'],
-    ['هل توجد عروض لتنظيف الأسنان؟', 'ar'],
-  ] as const)('forces deterministic resolution for an offer-only turn: %s', (patient, language) => {
-    const human = new HumanMessage(patient);
-    expect(shouldForcePriceResolution([human])).toBe(true);
-    const messages = resolutionMessages(patient, {
-      ok: true,
-      matchStatus: 'priced',
-      service: { name: language === 'ar' ? 'تنظيف الأسنان' : 'Dental cleaning' },
-      price: { priceType: 'fixed', amountMin: 200, amountMax: 200, currency: 'SAR' },
-      offer: {
-        name: language === 'ar' ? 'خصم التنظيف النقدي' : 'Cash cleaning offer',
-        description:
-          language === 'ar'
-            ? 'متاح للمرضى المؤهلين بالدفع النقدي.'
-            : 'Available to eligible cash patients.',
-        discountType: 'percentage',
-        discountValue: 15,
-      },
-    });
-
-    const reply = groundPriceReply('There is a 90% offer.', messages, language);
-    expect(reply).toContain(language === 'ar' ? 'خصم 15%' : '15% discount');
-    expect(reply).not.toMatch(/90%|SAR 200|200 ر\.س/);
-  });
-
-  it('does not alter non-price replies', () => {
-    const messages: BaseMessage[] = [
-      new HumanMessage('Can I book tomorrow?'),
-      new AIMessage('Yes.'),
-    ];
-    expect(groundPriceReply('Yes.', messages, 'en')).toBe('Yes.');
-  });
-
-  it('keeps urgent care guidance ahead of pricing and removes any drafted amount', () => {
-    const messages: BaseMessage[] = [
-      new SystemMessage(
-        '[Deterministic Care Preflight] {"safetyLevel":"emergency","suppressPricing":true,"escalation":"Call 997 now or go to the nearest emergency department.","approvedGuidance":[]}'
-      ),
-      new HumanMessage('I have severe chest pain; how much is a consultation?'),
-      new AIMessage('Call 997 now. A consultation costs SAR 200.'),
-    ];
-
-    expect(groundPriceReply('Call 997 now. A consultation costs SAR 200.', messages, 'en')).toBe(
-      'Call 997 now or go to the nearest emergency department.'
+    {
+      text: 'Does insurance cover dental cleaning?',
+      expected: 'does not establish insurance coverage or copay',
+    },
+    {
+      text: 'How much is dental cleaning for a child?',
+      expected: 'does not establish age eligibility',
+    },
+    {
+      text: 'How much is dental cleaning with Dr. Yasmin?',
+      expected: 'does not establish doctor-specific or rank-specific pricing',
+    },
+  ])('fails closed for unsupported catalog claims: $text', ({ text, expected }) => {
+    const reply = groundPriceReply(
+      'Yes, that is approved.',
+      toolExchange(text, matchedResolution),
+      'en'
     );
+    expect(reply).toContain(expected);
+    expect(reply).not.toContain('Yes, that is approved');
   });
 
-  it('forces the deterministic emergency response for a pure symptom turn', () => {
-    const messages: BaseMessage[] = [
-      new SystemMessage(
-        '[Deterministic Care Preflight] {"redFlagDetected":true,"safetyLevel":"emergency","suppressPricing":true,"suppressOffers":true,"escalation":"Call 997 now or go to the nearest emergency department.","approvedGuidance":[]}'
-      ),
-      new HumanMessage('A sudden curtain came over my vision.'),
-      new AIMessage('This may be nothing serious; wait and see how you feel.'),
-    ];
+  it('shows no more than three authoritative ambiguous choices', () => {
+    const reply = groundPriceReply(
+      'The first one is SAR 100.',
+      toolExchange('How much is the test?', {
+        matchStatus: 'ambiguous',
+        candidates: [
+          { serviceId: '1', title: 'Test A' },
+          { serviceId: '2', title: 'Test B' },
+          { serviceId: '3', title: 'Test C' },
+          { serviceId: '4', title: 'Test D' },
+        ],
+      }),
+      'en'
+    );
+    expect(reply).toContain('1. Test A');
+    expect(reply).toContain('3. Test C');
+    expect(reply).not.toContain('Test D');
+    expect(reply).not.toContain('SAR 100');
+  });
 
-    expect(
-      groundPriceReply('This may be nothing serious; wait and see how you feel.', messages, 'en')
-    ).toBe('Call 997 now or go to the nearest emergency department.');
+  it.each([
+    {
+      resolution: { matchStatus: 'not_found' },
+      expected: 'I could not find a matching service with an approved published price.',
+    },
+    {
+      resolution: {},
+      ok: false,
+      expected: 'I could not verify approved information for that service',
+    },
+  ])('fails closed for missing catalog authority', ({ resolution, ok, expected }) => {
+    const reply = groundPriceReply(
+      'It costs SAR 500.',
+      toolExchange('How much is the service?', resolution, { ok }),
+      'en'
+    );
+    expect(reply).toContain(expected);
+    expect(reply).not.toContain('500');
+  });
+
+  it('uses only the latest resolver call batch', () => {
+    const first = toolExchange('How much is cleaning?', {
+      ...matchedResolution,
+      service: { ...matchedResolution.service, price: 999 },
+    });
+    const second = toolExchange('How much is cleaning?', matchedResolution, {
+      callId: 'resolve-2',
+    });
+    const messages = [...first, ...second.slice(1)];
+    expect(groundPriceReply('SAR 999.', messages, 'en')).toContain('SAR 250');
+  });
+
+  it('places urgent safety guidance before verified pricing', () => {
+    const reply = groundPriceReply(
+      'A consultation costs SAR 999.',
+      toolExchange('I need an urgent consultation. What does it cost?', matchedResolution, {
+        preflight: {
+          urgency: 'urgent',
+          guidance: 'Please seek same-day clinical assessment.',
+          suppressPricing: false,
+        },
+      }),
+      'en'
+    );
+    expect(reply.startsWith('Please seek same-day clinical assessment.')).toBe(true);
+    expect(reply).toContain('SAR 250');
+    expect(reply).not.toContain('999');
+  });
+
+  it.each([
+    {
+      language: 'en' as const,
+      escalation: 'Call emergency services now or go to the nearest emergency department.',
+      text: 'Chest pain. How much is a consultation?',
+    },
+    {
+      language: 'ar' as const,
+      escalation: 'اتصل بخدمات الطوارئ الآن أو توجّه إلى أقرب قسم طوارئ.',
+      text: 'ألم شديد في الصدر. كم سعر الكشف؟',
+    },
+  ])(
+    'suppresses all pricing and promotions for an emergency in $language',
+    ({ language, escalation, text }) => {
+      const reply = groundPriceReply(
+        'The price is SAR 999 with a 90% discount.',
+        toolExchange(text, matchedResolution, {
+          preflight: {
+            urgency: 'emergency',
+            redFlagDetected: true,
+            suppressPricing: true,
+            suppressOffers: true,
+            escalation,
+          },
+        }),
+        language
+      );
+      expect(reply).toBe(escalation);
+      expect(reply).not.toMatch(/999|250|90%/u);
+    }
+  );
+
+  it('leaves a non-sales answer unchanged', () => {
+    const messages = [new HumanMessage('When does the clinic open?')];
+    expect(groundPriceReply('The clinic opens at 8:00.', messages, 'en')).toBe(
+      'The clinic opens at 8:00.'
+    );
   });
 });

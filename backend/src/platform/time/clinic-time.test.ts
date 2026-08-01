@@ -22,9 +22,8 @@ describe('clinic time helpers', () => {
     expect(parseClinicExactTimeToMinutes('٤ ونص', 'afternoon')).toBe(16 * 60 + 30);
   });
 
-  it('describes the system clock as Jeddah time without exposing Riyadh as the clinic city', () => {
+  it('describes the system clock with the configured IANA timezone', () => {
     const context = formatClinicDateTimeForPrompt(tuesdayInJeddah);
-    expect(context).toContain('Jeddah time (UTC+03:00)');
-    expect(context).not.toContain('Riyadh');
+    expect(context).toContain('Jeddah time (Asia/Riyadh)');
   });
 });

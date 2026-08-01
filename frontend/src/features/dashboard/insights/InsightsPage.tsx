@@ -7,13 +7,21 @@ import { getInsights } from './insights.api';
 import type { InsightChannel } from './insights.types';
 import ResourceErrorState from '@/features/dashboard/ResourceErrorState';
 
-interface InsightsPageProps { session: Session; onUpdated: (date: Date) => void }
+interface InsightsPageProps {
+  session: Session;
+  onUpdated: (date: Date) => void;
+  timeZone: string;
+}
 
-export default function InsightsPage({ session, onUpdated }: InsightsPageProps) {
+export default function InsightsPage({ session, onUpdated, timeZone }: InsightsPageProps) {
   const { t } = useTranslation();
   const [days, setDays] = useState(30);
   const [channel, setChannel] = useState<InsightChannel>('all');
-  const load = useCallback((bypassCache: boolean) => getInsights(session.access_token, days, channel, bypassCache), [channel, days, session.access_token]);
+  const load = useCallback(
+    (bypassCache: boolean) =>
+      getInsights(session.access_token, days, channel, timeZone, bypassCache),
+    [channel, days, session.access_token, timeZone]
+  );
   const resource = usePollingResource(load, onUpdated);
   if (!resource.loading && resource.error && !resource.data) {
     return <ResourceErrorState title={t('insights.unavailable')} description={t('insights.unavailableDescription')} onRetry={() => void resource.reload(true, true)} />;

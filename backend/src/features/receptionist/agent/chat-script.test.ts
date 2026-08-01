@@ -11,8 +11,16 @@ describe('interactive chat startup contract', () => {
   });
 
   it('validates catalog readiness and disables local tracing unless explicitly enabled', () => {
-    expect(script).toContain('assertReceptionistV2CatalogReady()');
+    expect(script).toContain('assertCatalogReady()');
     expect(script).toContain("process.env.CLI_LANGSMITH_TRACING !== 'true'");
     expect(script).toContain("process.env.LANGSMITH_TRACING = 'false'");
+  });
+
+  it('uses the same care-preflight receptionist pipeline as messaging channels', () => {
+    expect(script).toContain('@/features/receptionist/receptionist.service.js');
+    expect(script).toContain('streamReceptionistTurn({');
+    expect(script).toContain('text: input');
+    expect(script).toContain('threadId');
+    expect(script).not.toContain('agent.invoke(');
   });
 });
