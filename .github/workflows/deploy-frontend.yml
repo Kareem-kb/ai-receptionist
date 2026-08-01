@@ -1,0 +1,191 @@
+name: Deploy frontend
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/deploy-frontend.yml"
+      - ".github/workflows/deploy-backend.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/deploy-frontend.yml"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-mind-production
+  cancel-in-progress: false
+
+env:
+  VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+  VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Validate frontend configuration
+        shell: bash
+        run: |
+          missing=()
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+
+          if [ "${#missing[@]}" -ne 0 ]; then
+            printf '::error title=Missing GitHub Actions secrets::Configure: %s\n' "${missing[*]}"
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.30.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm --filter @ai-mind/frontend build
+
+      - name: Lint
+        run: pnpm --filter @ai-mind/frontend lint
+
+      - name: Test
+        run: pnpm --filter @ai-mind/frontend test
+
+      - name: Build production Docker image
+        run: |
+          docker build \
+            --file frontend/Dockerfile \
+            --build-arg VITE_SUPABASE_URL="$VITE_SUPABASE_URL" \
+            --build-arg VITE_SUPABASE_ANON_KEY="$VITE_SUPABASE_ANON_KEY" \
+            --tag ai-mind-frontend:ci \
+            .
+
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.stealthnode.link
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Package frontend workspace
+        run: tar -czf "frontend-${GITHUB_SHA}.tar.gz" package.json pnpm-lock.yaml pnpm-workspace.yaml frontend
+
+      - name: Configure SSH
+        env:
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+
+      - name: Upload frontend
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          scp "frontend-${GITHUB_SHA}.tar.gz" \
+            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-mind-frontend-${GITHUB_SHA}.tar.gz"
+
+      - name: Build and restart frontend
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" \
+            "bash -s -- '${GITHUB_SHA}' '${VITE_SUPABASE_URL}' '${VITE_SUPABASE_ANON_KEY}'" <<'REMOTE'
+          set -euo pipefail
+
+          SHA="$1"
+          SUPABASE_URL="$2"
+          SUPABASE_ANON_KEY="$3"
+          ARCHIVE="/tmp/ai-mind-frontend-${SHA}.tar.gz"
+          RELEASE="/opt/ai-mind/frontend-releases/${SHA}"
+
+          mkdir -p "$RELEASE"
+          tar -xzf "$ARCHIVE" -C "$RELEASE"
+          cd "$RELEASE"
+
+          docker build --pull \
+            -f frontend/Dockerfile \
+            --build-arg VITE_SUPABASE_URL="$SUPABASE_URL" \
+            --build-arg VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            -t "ai-mind-frontend:${SHA}" \
+            .
+
+          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-frontend 2>/dev/null || true)"
+
+          docker network inspect ai-mind >/dev/null 2>&1 || docker network create ai-mind
+          docker network connect ai-mind ai-mind-backend >/dev/null 2>&1 || true
+
+          run_frontend() {
+            docker run -d \
+              --name ai-mind-frontend \
+              --network ai-mind \
+              --restart unless-stopped \
+              --publish 127.0.0.1:8080:8080 \
+              --log-opt max-size=10m \
+              --log-opt max-file=3 \
+              "$1"
+          }
+
+          docker rm -f ai-mind-frontend >/dev/null 2>&1 || true
+          run_frontend "ai-mind-frontend:${SHA}"
+
+          HEALTHY=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz >/dev/null \
+              && curl -fsS http://127.0.0.1:8080/api/health >/dev/null; then
+              HEALTHY=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$HEALTHY" != "true" ]; then
+            docker logs --tail 100 ai-mind-frontend || true
+            docker rm -f ai-mind-frontend >/dev/null 2>&1 || true
+
+            if [ -n "$OLD_IMAGE" ]; then
+              run_frontend "$OLD_IMAGE"
+            fi
+
+            exit 1
+          fi
+
+          ln -sfn "$RELEASE" /opt/ai-mind/frontend-current
+          rm -f "$ARCHIVE"
+          REMOTE
