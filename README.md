@@ -297,6 +297,13 @@ curl -I https://YOUR_FRONTEND_HOST/login
 curl -fsS https://YOUR_FRONTEND_HOST/api/health
 ```
 
+The GitHub workflows deploy the backend and frontend independently after a
+successful push to `main`. Pull requests run build, lint, test, and Docker image
+checks without changing the VPS. Production uses `api.stealthnode.link` for the
+backend and `app.stealthnode.link` for the frontend. Both containers join the
+private `ai-mind` Docker network, while the host publishes only loopback ports
+for Nginx.
+
 See [docs/FRONTEND_PRODUCTION_REVIEW.md](docs/FRONTEND_PRODUCTION_REVIEW.md) for the frontend audit, remaining risks, and release checklist.
 
 ## 🧪 Testing Architecture

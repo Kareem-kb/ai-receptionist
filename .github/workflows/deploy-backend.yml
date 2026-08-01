@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-mind-backend-production
+  group: ai-mind-production
   cancel-in-progress: false
 
 jobs:
@@ -114,9 +114,12 @@ jobs:
 
           OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-backend 2>/dev/null || true)"
 
+          docker network inspect ai-mind >/dev/null 2>&1 || docker network create ai-mind
+
           run_backend() {
             docker run -d \
               --name ai-mind-backend \
+              --network ai-mind \
               --restart unless-stopped \
               --init \
               --env-file /opt/ai-mind/shared/backend.env \
