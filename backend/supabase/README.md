@@ -53,23 +53,22 @@ URL to the reset command.
 
 Use the `API_URL`, `ANON_KEY`, and `DB_URL` printed by the status command for
 the local backend and frontend environment files. Both applications must point
-to this same local Supabase instance for the seeded dashboard login to work.
+to this same local Supabase instance to use the seeded catalog data.
 
-The seed creates a complete fictional demo clinic:
+The seed creates a fictional demo clinic catalog:
 
 ```text
 Business: Naseem Jeddah Medical Center
 Timezone: Asia/Riyadh (Jeddah, Saudi Arabia)
-Email: owner@naseem-clinic.test
-Password: DemoJeddah2026!
 ```
 
 The seed includes four doctors, SAR services, a package, active promotions,
 opening and working hours, approved clinical rules, and approved knowledge.
-It intentionally excludes patients, appointments, conversations, messages,
-and AI activity. These records are only for a dedicated demo project. Rotate
-the initial password after hosted deployment and never apply `seed.sql` to a
-live clinic, customer, staging, or production database.
+It intentionally excludes authentication users, dashboard administrators,
+patients, appointments, conversations, messages, and AI activity. Create and
+link dashboard users separately. These records are only for a dedicated demo
+project; never apply `seed.sql` to a live clinic, customer, staging, or
+production database.
 
 To verify migration history:
 

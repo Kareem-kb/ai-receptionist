@@ -226,9 +226,9 @@ describe('authoritative service resolution contract', () => {
   });
 
   it('does not serialize a database failure into a pseudo-authoritative result', async () => {
-    database.query.mockRejectedValueOnce(new Error('password=do-not-leak'));
+    database.query.mockRejectedValueOnce(new Error('database connection refused'));
     await expect(
       resolveService({ query: 'cleaning', language: 'en', includePricing: true })
-    ).rejects.toThrow('password=do-not-leak');
+    ).rejects.toThrow('database connection refused');
   });
 });

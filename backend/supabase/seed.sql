@@ -1,7 +1,8 @@
 -- DEDICATED DEMO PROJECT DATA ONLY.
--- This seed creates a fictional but realistic Jeddah clinic for demonstrations.
+-- This seed creates a fictional but realistic Jeddah clinic catalog for demonstrations.
 -- It may be used for a local database or an empty, dedicated hosted demo project.
 -- Never apply it to a live clinic, customer, staging, or production database.
+-- Authentication users and dashboard administrators must be created separately.
 
 BEGIN;
 
@@ -20,79 +21,6 @@ BEGIN
   END IF;
 END
 $$;
-
--- Initial dashboard login. Rotate this password after applying the seed to a
--- hosted demo project.
---   Email: owner@naseem-clinic.test
---   Password: DemoJeddah2026!
-INSERT INTO auth.users (
-  instance_id,
-  id,
-  aud,
-  role,
-  email,
-  encrypted_password,
-  email_confirmed_at,
-  raw_app_meta_data,
-  raw_user_meta_data,
-  created_at,
-  updated_at,
-  confirmation_token,
-  email_change,
-  email_change_token_new,
-  recovery_token
-) VALUES (
-  '00000000-0000-0000-0000-000000000000',
-  '10000000-0000-4000-8000-000000000001',
-  'authenticated',
-  'authenticated',
-  'owner@naseem-clinic.test',
-  extensions.crypt('DemoJeddah2026!', extensions.gen_salt('bf')),
-  now(),
-  '{"provider":"email","providers":["email"]}'::JSONB,
-  '{"display_name":"Reem Al-Salem"}'::JSONB,
-  now(),
-  now(),
-  '',
-  '',
-  '',
-  ''
-)
-ON CONFLICT (id) DO UPDATE
-SET email = EXCLUDED.email,
-    encrypted_password = EXCLUDED.encrypted_password,
-    email_confirmed_at = EXCLUDED.email_confirmed_at,
-    raw_app_meta_data = EXCLUDED.raw_app_meta_data,
-    raw_user_meta_data = EXCLUDED.raw_user_meta_data,
-    updated_at = EXCLUDED.updated_at;
-
-INSERT INTO auth.identities (
-  id,
-  provider_id,
-  user_id,
-  identity_data,
-  provider,
-  last_sign_in_at,
-  created_at,
-  updated_at
-) VALUES (
-  '11000000-0000-4000-8000-000000000001',
-  '10000000-0000-4000-8000-000000000001',
-  '10000000-0000-4000-8000-000000000001',
-  jsonb_build_object(
-    'sub', '10000000-0000-4000-8000-000000000001',
-    'email', 'owner@naseem-clinic.test',
-    'email_verified', true
-  ),
-  'email',
-  now(),
-  now(),
-  now()
-)
-ON CONFLICT (id) DO UPDATE
-SET provider_id = EXCLUDED.provider_id,
-    identity_data = EXCLUDED.identity_data,
-    updated_at = EXCLUDED.updated_at;
 
 INSERT INTO business.profile (
   id,
@@ -149,18 +77,6 @@ INSERT INTO business.people (
   created_at,
   updated_at
 ) VALUES
-  (
-    '20000000-0000-4000-8000-000000000001',
-    '10000000-0000-4000-8000-000000000001',
-    'administrator',
-    'Reem Al-Salem',
-    'Clinic owner and demo workspace administrator.',
-    ARRAY['Arabic', 'English'],
-    false,
-    '{}'::JSONB,
-    now(),
-    now()
-  ),
   (
     '20000000-0000-4000-8000-000000000101',
     NULL,

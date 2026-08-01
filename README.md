@@ -156,18 +156,13 @@ demo seed to a hosted production project.
 
 This is an invite/admin-created application. In Supabase **Authentication → General Configuration**, turn off **Allow new users to sign up** and **Allow anonymous sign-ins**. Disabling the first setting ensures that only existing users can sign in even if someone calls the public Auth API directly; hiding a registration page is not a security boundary. See Supabase's [general Auth configuration](https://supabase.com/docs/guides/auth/general-configuration).
 
-The seed creates this initial login:
-
-```text
-Email: owner@naseem-clinic.test
-Password: DemoJeddah2026!
-```
-
-For a hosted demo, rotate this initial password immediately in
-**Supabase Dashboard → Authentication → Users**. Dashboard authorization comes
-from the linked `business.people.person_type`; `GET /api/dashboard/me` supplies
-the resulting role to the frontend. Administrators can also add other
-administrators from the **Admin users** page.
+The catalog seed intentionally does not create an Auth user or store a password.
+Create the first dashboard account in **Supabase Dashboard → Authentication →
+Users**, then link its Auth user ID to an administrator record in
+`business.people`. Dashboard authorization comes from the linked
+`business.people.person_type`; `GET /api/dashboard/me` supplies the resulting
+role to the frontend. Administrators can then add other administrators from the
+dashboard settings page.
 
 Password recovery requires email delivery. Configure a production SMTP provider and test the reset email before launch; Supabase describes its built-in sender as best-effort and recommends custom SMTP for production in the [password Auth guide](https://supabase.com/docs/guides/auth/passwords#email-sending).
 
