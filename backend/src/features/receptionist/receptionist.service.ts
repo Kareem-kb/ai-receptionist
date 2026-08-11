@@ -184,9 +184,25 @@ export const processChannelMessages = async (
       catalogMetadata,
     } = turn;
     if (!finalReply) {
+      const fallbackReply =
+        language === 'ar'
+          ? 'عذرًا، ما قدرت أكمل الرد الآن. حاول مرة أخرى، وإذا استمر الخلل تواصل مع قسم الاستقبال.'
+          : 'Sorry, I could not complete the reply right now. Please try again, or contact reception if the issue continues.';
+      const delivery = await input.sendText(input.externalUserId, fallbackReply);
       await Promise.all([
-        runNoncriticalAnalytics('mark inbound message failed', () =>
-          markInboundMessagesProcessed(input.channel, accepted, 'failed')
+        runNoncriticalAnalytics('record no-reply fallback', () =>
+          recordOutboundMessage({
+            conversationId,
+            aiRunId,
+            channelIdentityId: identity.id,
+            channel: input.channel,
+            providerMessageId: delivery.providerMessageId,
+            purpose: 'fallback',
+            status: 'sent',
+          })
+        ),
+        runNoncriticalAnalytics('mark fallback-covered inbound message processed', () =>
+          markInboundMessagesProcessed(input.channel, accepted, 'processed')
         ),
         runNoncriticalAnalytics('complete no-reply AI run', () =>
           completeAiRun({
@@ -204,7 +220,7 @@ export const processChannelMessages = async (
           })
         ),
       ]);
-      return { reply: '', duplicate: false, conversationId };
+      return { reply: fallbackReply, duplicate: false, conversationId };
     }
 
     const delivery = await input.sendText(input.externalUserId, finalReply);

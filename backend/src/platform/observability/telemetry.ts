@@ -1,8 +1,8 @@
 import { pool } from '@/platform/database/pool.js';
 import type { Channel } from '@/shared/contracts.js';
 
-export const PROMPT_VERSION = 'lean-receptionist-v5';
-export const AGENT_VERSION = 'langgraph-single-model-v4';
+export const PROMPT_VERSION = 'lean-receptionist-v7';
+export const AGENT_VERSION = 'langgraph-single-model-v6';
 
 export interface ModelUsageTotals {
   inputTokens: number;

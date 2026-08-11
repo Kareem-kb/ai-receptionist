@@ -1,4 +1,4 @@
-import { HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { hasServiceDiscoveryIntent } from './service-discovery.js';
 import { unwrapServiceResolution } from './pricing-results.js';
 
@@ -133,6 +133,9 @@ const normalizeChoice = (value: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
+const acknowledgementOnly =
+  /^(?:thanks?|thank\s+you|ok(?:ay)?|yes|no|شكراً?|شكرا|تمام|طيب|نعم|ايوه|أيوه|لا)$/iu;
+
 export interface SalesIntent {
   price: boolean;
   offer: boolean;
@@ -203,12 +206,71 @@ const serviceChoiceSalesIntent = (messages: readonly BaseMessage[]): SalesIntent
   return partial.length === 1 ? intent : undefined;
 };
 
+const previousSalesIntent = (
+  messages: readonly BaseMessage[],
+  humanIndex: number
+): { intent: SalesIntent; previousIndex: number } | undefined => {
+  const previousIndex = previousHumanIndex(messages, humanIndex);
+  if (previousIndex < 0) return undefined;
+  const previous = messageText(messages[previousIndex]);
+  const intent = {
+    price: hasPriceIntent(previous),
+    offer: hasOfferIntent(previous),
+    broadOffer: hasBroadOfferIntent(previous),
+    personalOffer: hasPersonalOfferIntent(previous),
+    ...detailedSalesIntent(previous),
+  };
+  return intent.price || intent.offer ? { intent, previousIndex } : undefined;
+};
+
+const unmatchedServiceSalesIntent = (messages: readonly BaseMessage[]): SalesIntent | undefined => {
+  const humanIndex = latestHumanIndex(messages);
+  if (humanIndex < 0) return undefined;
+  const latest = messageText(messages[humanIndex]).trim();
+  if (!latest || latest.length > 120 || acknowledgementOnly.test(latest)) return undefined;
+
+  const previousSales = previousSalesIntent(messages, humanIndex);
+  if (!previousSales) return undefined;
+  for (let index = humanIndex - 1; index > previousSales.previousIndex; index -= 1) {
+    const message = messages[index];
+    if (!(message instanceof ToolMessage) && message._getType() !== 'tool') continue;
+    if ((message as ToolMessage & { name?: string }).name !== 'resolve_service') continue;
+    if (unwrapServiceResolution(messageText(message))?.matchStatus === 'not_found') {
+      return previousSales.intent;
+    }
+  }
+  return undefined;
+};
+
 export const isServiceChoiceSalesFollowUp = (messages: readonly BaseMessage[]): boolean =>
   serviceChoiceSalesIntent(messages) !== undefined;
 export const isServiceChoicePriceFollowUp = (messages: readonly BaseMessage[]): boolean =>
   serviceChoiceSalesIntent(messages)?.price === true;
 export const isServiceChoiceOfferFollowUp = (messages: readonly BaseMessage[]): boolean =>
   serviceChoiceSalesIntent(messages)?.offer === true;
+export const isUnmatchedServiceSalesFollowUp = (messages: readonly BaseMessage[]): boolean =>
+  unmatchedServiceSalesIntent(messages) !== undefined;
+
+export const getUnmatchedServiceClarificationQuery = (
+  messages: readonly BaseMessage[]
+): string | undefined => {
+  if (!isUnmatchedServiceSalesFollowUp(messages)) return undefined;
+  const humanIndex = latestHumanIndex(messages);
+  const latest = messageText(messages[humanIndex]).trim();
+  for (let index = humanIndex - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!(message instanceof AIMessage) && message._getType() !== 'ai') continue;
+    const call = ((message as AIMessage).tool_calls ?? []).find(
+      (candidate) => candidate.name === 'resolve_service'
+    );
+    const previousQuery = typeof call?.args?.query === 'string' ? call.args.query.trim() : '';
+    if (!previousQuery) continue;
+    return normalizeChoice(previousQuery) === normalizeChoice(latest)
+      ? previousQuery
+      : `${previousQuery} ${latest}`;
+  }
+  return latest || undefined;
+};
 
 export const getEffectiveSalesIntent = (messages: readonly BaseMessage[]): SalesIntent => {
   const humanIndex = latestHumanIndex(messages);
@@ -237,6 +299,8 @@ export const getEffectiveSalesIntent = (messages: readonly BaseMessage[]): Sales
       ...detailedSalesIntent(`${previous} ${current}`),
     };
   }
+  const clarificationIntent = unmatchedServiceSalesIntent(messages);
+  if (clarificationIntent) return clarificationIntent;
   return {
     price: hasPriceIntent(current),
     offer: hasOfferIntent(current),

@@ -2,6 +2,7 @@ import type { AIMessage, BaseMessage } from '@langchain/core/messages';
 import type { PatientLanguage } from './formatting.js';
 import {
   getEffectiveSalesIntent,
+  getUnmatchedServiceClarificationQuery,
   hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
@@ -10,6 +11,7 @@ import {
   isServiceChoiceOfferFollowUp,
   isServiceChoicePriceFollowUp,
   isServiceChoiceSalesFollowUp,
+  isUnmatchedServiceSalesFollowUp,
 } from './pricing-intent.js';
 import {
   getLatestCarePreflight,
@@ -33,6 +35,16 @@ export {
   isServiceChoiceOfferFollowUp,
   isServiceChoicePriceFollowUp,
   isServiceChoiceSalesFollowUp,
+  isUnmatchedServiceSalesFollowUp,
+};
+
+export const getSalesResolutionToolRequirements = (messages: readonly BaseMessage[]) => {
+  const intent = getEffectiveSalesIntent(messages);
+  return {
+    includePricing: intent.price,
+    includeOffers: intent.offer,
+    queryOverride: getUnmatchedServiceClarificationQuery(messages),
+  };
 };
 
 export const shouldForceActivePromotionList = (messages: readonly BaseMessage[]): boolean => {
@@ -51,15 +63,20 @@ export const shouldForceActivePromotionList = (messages: readonly BaseMessage[])
 export const requirePriceResolutionToolArguments = (
   message: AIMessage,
   required: boolean,
-  includeOffers = false
+  requirements: {
+    includePricing: boolean;
+    includeOffers: boolean;
+    queryOverride?: string;
+  }
 ): AIMessage => {
   if (!required) return message;
   for (const toolCall of message.tool_calls ?? []) {
     if (toolCall.name !== 'resolve_service') continue;
     toolCall.args = {
       ...toolCall.args,
-      includePricing: true,
-      includeOffers: includeOffers || toolCall.args.includeOffers === true,
+      ...(requirements.queryOverride ? { query: requirements.queryOverride } : {}),
+      includePricing: requirements.includePricing,
+      includeOffers: requirements.includeOffers,
       serviceId: toolCall.args.serviceId ?? null,
       department: toolCall.args.department ?? null,
     };

@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const database = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('@/platform/database/pool.js', () => ({ pool: { query: database.query } }));
 
-import { listActivePromotions, resolveService } from './service-resolution.service.js';
+import {
+  listActivePromotions,
+  listCatalogServices,
+  resolveService,
+} from './service-resolution.service.js';
 
 const discovery = {
   service_id: '00000000-0000-0000-0000-000000000101',
@@ -66,6 +70,98 @@ beforeEach(() => {
 });
 
 describe('authoritative service resolution contract', () => {
+  it.each([
+    {
+      language: 'en' as const,
+      expectedCategory: 'Dermatology',
+      expectedService: 'Dermatology Consultation',
+    },
+    {
+      language: 'ar' as const,
+      expectedCategory: 'الجلدية',
+      expectedService: 'استشارة جلدية',
+    },
+  ])('localizes service discovery labels for $language', async (input) => {
+    database.query.mockResolvedValueOnce({
+      rows: [
+        {
+          category_name: 'Dermatology',
+          service_count: '1',
+          examples: [
+            {
+              title: 'Dermatology Consultation',
+              keywords: ['skin doctor', 'استشارة جلدية', 'طبيب جلدية'],
+            },
+          ],
+        },
+      ],
+      rowCount: 1,
+    });
+
+    await expect(listCatalogServices({ language: input.language })).resolves.toEqual({
+      ok: true,
+      totalCategories: 1,
+      categories: [
+        {
+          name: input.expectedCategory,
+          serviceCount: 1,
+          examples: [input.expectedService],
+        },
+      ],
+    });
+    expect(database.query.mock.calls[0]?.[0]).toContain("'keywords', keywords");
+  });
+
+  it('returns the three observed service examples entirely in Arabic', async () => {
+    database.query.mockResolvedValueOnce({
+      rows: [
+        {
+          category_name: 'Dermatology',
+          service_count: '1',
+          examples: [
+            {
+              title: 'Dermatology Consultation',
+              keywords: ['skin doctor', 'استشارة جلدية'],
+            },
+          ],
+        },
+        {
+          category_name: 'Family Medicine',
+          service_count: '1',
+          examples: [
+            {
+              title: 'Family Medicine Consultation',
+              keywords: ['family doctor', 'استشارة طب الأسرة'],
+            },
+          ],
+        },
+        {
+          category_name: 'Pediatrics',
+          service_count: '1',
+          examples: [
+            {
+              title: 'Pediatric Consultation',
+              keywords: ['child doctor', 'استشارة أطفال'],
+            },
+          ],
+        },
+      ],
+      rowCount: 3,
+    });
+
+    const result = await listCatalogServices({ language: 'ar' });
+
+    expect(result.categories).toEqual([
+      { name: 'الجلدية', serviceCount: 1, examples: ['استشارة جلدية'] },
+      { name: 'طب الأسرة', serviceCount: 1, examples: ['استشارة طب الأسرة'] },
+      { name: 'طب الأطفال', serviceCount: 1, examples: ['استشارة أطفال'] },
+    ]);
+    const visibleLabels = result.categories
+      .flatMap((category) => [category.name, ...category.examples])
+      .join(' ');
+    expect(visibleLabels).not.toMatch(/[A-Za-z]/u);
+  });
+
   it('lists active promotions and their approved services in one round trip', async () => {
     database.query.mockResolvedValueOnce({
       rows: [
@@ -120,6 +216,45 @@ describe('authoritative service resolution contract', () => {
     expect(database.query).toHaveBeenCalledTimes(1);
   });
 
+  it('uses Arabic service aliases and suppresses untranslated promotion copy', async () => {
+    database.query.mockResolvedValueOnce({
+      rows: [
+        {
+          promotion_id: 'promotion-1',
+          title: 'Welcome offer',
+          description: 'SAR 50 off selected consultations.',
+          discount_type: 'fixed',
+          discount_value: '50',
+          currency: 'SAR',
+          services: [
+            {
+              serviceId: 'service-1',
+              title: 'Family Medicine Consultation',
+              keywords: ['family doctor', 'استشارة طب الأسرة'],
+            },
+          ],
+        },
+      ],
+      rowCount: 1,
+    });
+
+    await expect(listActivePromotions({ language: 'ar' })).resolves.toEqual({
+      ok: true,
+      status: 'available',
+      currency: 'SAR',
+      promotions: [
+        {
+          promotionId: 'promotion-1',
+          title: 'عرض معتمد',
+          description: null,
+          discountType: 'fixed',
+          discountValue: 50,
+          services: [{ serviceId: 'service-1', title: 'استشارة طب الأسرة' }],
+        },
+      ],
+    });
+  });
+
   it('uses exactly two round trips for a matched service and returns current capabilities', async () => {
     database.query
       .mockResolvedValueOnce({ rows: [discovery], rowCount: 1 })
@@ -172,6 +307,59 @@ describe('authoritative service resolution contract', () => {
       ],
       clinicalRules: details.clinical_rules,
     });
+  });
+
+  it('returns Arabic display labels while preserving the English lookup authority', async () => {
+    database.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...discovery,
+            keywords: ['cleaning', 'تنظيف الأسنان'],
+          },
+        ],
+        rowCount: 1,
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...details,
+            keywords: ['cleaning', 'تنظيف الأسنان'],
+            category_name: 'Dental',
+            package_components: [
+              {
+                serviceId: '00000000-0000-0000-0000-000000000102',
+                title: 'Consultation',
+                keywords: ['consultation', 'استشارة أسنان'],
+                quantity: '2',
+              },
+            ],
+          },
+        ],
+        rowCount: 1,
+      });
+
+    const result = await resolveService({
+      query: 'تنظيف الأسنان',
+      language: 'ar',
+      includePricing: true,
+      includeOffers: true,
+    });
+
+    expect(result).toMatchObject({
+      matchStatus: 'matched',
+      service: {
+        title: 'تنظيف الأسنان',
+        categoryName: 'الأسنان',
+        description: null,
+      },
+      packageComponents: [{ title: 'استشارة أسنان' }],
+      promotions: [
+        { title: 'عرض معتمد', description: null },
+        { title: 'عرض معتمد', description: null },
+      ],
+    });
+    expect(database.query.mock.calls[0]?.[1]).toEqual(['تنظيف الأسنان', null, null]);
   });
 
   it('fails closed by omitting pricing and promotions when they were not requested', async () => {

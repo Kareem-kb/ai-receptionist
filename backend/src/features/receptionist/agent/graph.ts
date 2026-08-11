@@ -29,9 +29,10 @@ import {
 } from './formatting.js';
 import {
   groundPriceReply,
+  getSalesResolutionToolRequirements,
   isContextualSalesFollowUp,
-  isServiceChoiceOfferFollowUp,
   isServiceChoiceSalesFollowUp,
+  isUnmatchedServiceSalesFollowUp,
   requirePriceResolutionToolArguments,
   shouldForceActivePromotionList,
   shouldForcePriceResolution,
@@ -165,7 +166,8 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     const mustListServices = !mustResolvePricing && shouldForceServiceDiscovery(state.messages);
     const contextualSalesFollowUp = isContextualSalesFollowUp(state.messages);
     const serviceChoiceSalesFollowUp = isServiceChoiceSalesFollowUp(state.messages);
-    const serviceChoiceOfferFollowUp = isServiceChoiceOfferFollowUp(state.messages);
+    const unmatchedServiceSalesFollowUp = isUnmatchedServiceSalesFollowUp(state.messages);
+    const salesToolRequirements = getSalesResolutionToolRequirements(state.messages);
     const configuredClinicName =
       typeof config.configurable?.clinicName === 'string'
         ? config.configurable.clinicName
@@ -195,6 +197,9 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
         mustResolvePricing && serviceChoiceSalesFollowUp
           ? '[Deterministic Pricing Clarification] The current message uniquely selects one of the preceding service candidates. Resolve that selected service and include active promotions only when requested.'
           : undefined,
+        mustResolvePricing && unmatchedServiceSalesFollowUp
+          ? '[Deterministic Sales Clarification] The latest message clarifies the named service from the preceding unresolved sales question. Preserve the preceding price or offer intent and resolve the combined service description without asking the patient to repeat it.'
+          : undefined,
         `Clinic time: ${
           dependencies.clinicTime
             ? dependencies.clinicTime()
@@ -220,11 +225,7 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     });
     return {
       messages: [
-        requirePriceResolutionToolArguments(
-          response,
-          mustResolvePricing,
-          serviceChoiceOfferFollowUp
-        ),
+        requirePriceResolutionToolArguments(response, mustResolvePricing, salesToolRequirements),
       ],
     };
   };

@@ -174,6 +174,34 @@ describe('receptionist turn parity', () => {
     expect(sendText).not.toHaveBeenCalledWith('external-1', rawDraft.content);
   });
 
+  it('delivers and records a safe fallback when the agent produces no final reply', async () => {
+    const sendText = vi.fn().mockResolvedValue({ providerMessageId: 'fallback-1' });
+
+    const result = await processChannelMessages({
+      channel: 'whatsapp',
+      channelAccountId: 'account-1',
+      externalUserId: 'external-1',
+      providerMessageIds: ['inbound-1'],
+      texts: ['Do you provide teeth whitening?'],
+      verifiedByChannel: true,
+      sendText,
+    });
+
+    expect(result.reply).toContain('could not complete the reply');
+    expect(sendText).toHaveBeenCalledWith('external-1', result.reply);
+    expect(mocks.recordOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerMessageId: 'fallback-1',
+        purpose: 'fallback',
+        status: 'sent',
+      })
+    );
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['inbound-1'], 'processed');
+    expect(mocks.completeAiRun).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'no_reply', errorCode: 'empty_agent_reply' })
+    );
+  });
+
   it('reuses one conversation for clarification, proposal, and later explicit confirmation', async () => {
     let turn = 0;
     mocks.stream.mockImplementation(async () => ({

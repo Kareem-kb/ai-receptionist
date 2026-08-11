@@ -8,12 +8,14 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   groundPriceReply,
+  getSalesResolutionToolRequirements,
   hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
   hasPriceIntent,
   isContextualSalesFollowUp,
   isServiceChoiceSalesFollowUp,
+  isUnmatchedServiceSalesFollowUp,
   requirePriceResolutionToolArguments,
   shouldForceActivePromotionList,
   shouldForcePriceResolution,
@@ -159,6 +161,17 @@ describe('current catalog sales intent', () => {
     }
   );
 
+  it('recognizes the observed teeth-whitening message as a service-specific offer', () => {
+    const text = 'هل عندكم عروض على تبيض الاسنان';
+    expect(hasOfferIntent(text)).toBe(true);
+    expect(hasBroadOfferIntent(text)).toBe(false);
+    expect(getSalesResolutionToolRequirements([new HumanMessage(text)])).toEqual({
+      includePricing: false,
+      includeOffers: true,
+      queryOverride: undefined,
+    });
+  });
+
   it.each([
     'What offers do you have now?',
     'Any offers?',
@@ -223,6 +236,26 @@ describe('current catalog sales intent', () => {
     expect(isServiceChoiceSalesFollowUp(messages)).toBe(true);
     expect(shouldForcePriceResolution(messages)).toBe(true);
   });
+
+  it('preserves offer intent when the patient clarifies a service after no match', () => {
+    const firstTurn = toolExchange('هل عندكم عروض على تبيض الاسنان', {
+      matchStatus: 'not_found',
+      candidates: [],
+    });
+    const messages: BaseMessage[] = [
+      ...firstTurn,
+      new AIMessage('لم أستطع تأكيد الخدمة من المعلومات المتاحة.'),
+      new HumanMessage('عيادة الاسنان'),
+    ];
+
+    expect(isUnmatchedServiceSalesFollowUp(messages)).toBe(true);
+    expect(shouldForcePriceResolution(messages)).toBe(true);
+    expect(getSalesResolutionToolRequirements(messages)).toEqual({
+      includePricing: false,
+      includeOffers: true,
+      queryOverride: 'هل عندكم عروض على تبيض الاسنان عيادة الاسنان',
+    });
+  });
 });
 
 describe('forced authoritative resolution', () => {
@@ -279,13 +312,16 @@ describe('forced authoritative resolution', () => {
         },
       ],
     });
-    requirePriceResolutionToolArguments(message, true, true);
+    requirePriceResolutionToolArguments(message, true, {
+      includePricing: false,
+      includeOffers: true,
+    });
     expect(message.tool_calls?.[0]?.args).toEqual({
       query: 'cleaning',
       language: 'en',
       serviceId: null,
       department: null,
-      includePricing: true,
+      includePricing: false,
       includeOffers: true,
     });
   });
@@ -511,7 +547,8 @@ describe('deterministic bilingual sales rendering', () => {
   it.each([
     {
       resolution: { matchStatus: 'not_found' },
-      expected: 'I could not find a matching service with an approved published price.',
+      expected:
+        'I could not find this service in the available information, so I cannot confirm its published price.',
     },
     {
       resolution: {},
@@ -526,6 +563,23 @@ describe('deterministic bilingual sales rendering', () => {
     );
     expect(reply).toContain(expected);
     expect(reply).not.toContain('500');
+  });
+
+  it('does not mention price or ask the service name again for an unmatched offer', () => {
+    const reply = groundPriceReply(
+      'ما اسم الخدمة؟',
+      toolExchange('هل عندكم عروض على تبيض الاسنان', {
+        matchStatus: 'not_found',
+        candidates: [],
+      }),
+      'ar'
+    );
+
+    expect(reply).toContain('لا أقدر أؤكد وجود عرض نشط لها');
+    expect(reply).toContain('قسم الاستقبال');
+    expect(reply).not.toContain('سعر');
+    expect(reply).not.toContain('ما اسم الخدمة');
+    expect(reply).not.toContain('؟');
   });
 
   it('uses only the latest resolver call batch', () => {
