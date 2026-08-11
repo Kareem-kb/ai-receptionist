@@ -32,6 +32,7 @@ interface ServiceDetailRow {
   package_components: Array<{
     serviceId: string;
     title: string;
+    keywords: string[];
     quantity: number | string;
   }>;
   clinical_rules: Array<{
@@ -52,8 +53,55 @@ interface ActivePromotionRow {
   services: Array<{
     serviceId: string;
     title: string;
+    keywords: string[];
   }>;
 }
+
+const containsArabic = (value: string): boolean => /\p{Script=Arabic}/u.test(value);
+
+const categoryArabicNames = new Map<string, string>([
+  ['family medicine', 'طب الأسرة'],
+  ['pediatrics', 'طب الأطفال'],
+  ['dermatology', 'الجلدية'],
+  ['internal medicine', 'الباطنية'],
+  ['care packages', 'الباقات العلاجية'],
+  ['dental', 'الأسنان'],
+  ['laboratory', 'المختبر'],
+  ['general care', 'الرعاية العامة'],
+]);
+
+const localizeCategoryName = (name: string, language: Language): string => {
+  if (language === 'en' || containsArabic(name)) return name;
+  return categoryArabicNames.get(name.trim().toLocaleLowerCase()) ?? 'خدمات أخرى';
+};
+
+const localizeServiceTitle = (
+  title: string,
+  keywords: readonly string[],
+  language: Language
+): string => {
+  if (language === 'en' || containsArabic(title)) return title;
+  const arabicAliases = keywords.filter(containsArabic);
+  const normalizedTitle = title.toLocaleLowerCase();
+  const preferredPattern = normalizedTitle.includes('consultation')
+    ? /استشار/u
+    : normalizedTitle.includes('follow-up') || normalizedTitle.includes('follow up')
+      ? /متابعة/u
+      : normalizedTitle.includes('package')
+        ? /باقة/u
+        : undefined;
+  return (
+    (preferredPattern ? arabicAliases.find((alias) => preferredPattern.test(alias)) : undefined) ??
+    arabicAliases[0] ??
+    'الخدمة المطلوبة'
+  );
+};
+
+const localizePromotionTitle = (title: string, language: Language): string =>
+  language === 'ar' && !containsArabic(title) ? 'عرض معتمد' : title;
+
+const localizeOptionalText = (value: string | null, language: Language): string | null =>
+  language === 'ar' && value && !containsArabic(value) ? null : value;
 
 export interface ServiceResolutionQuery {
   query: string;
@@ -102,16 +150,27 @@ export const resolveCatalogDepartmentFromText = async (
   return result.rows[0].name;
 };
 
-export const listCatalogServices = async (_input: { language: Language }) => {
+export const listCatalogServices = async (input: { language: Language }) => {
   const result = await pool.query<{
     category_name: string;
     service_count: number | string;
-    examples: string[];
+    examples: Array<{ title: string; keywords: string[] }>;
   }>(
-    `SELECT category_name,
-            count(*) AS service_count,
-            (array_agg(title ORDER BY title))[1:3] AS examples
-       FROM catalog.service_discovery_v
+    `WITH ranked AS (
+       SELECT category_name,
+              title,
+              keywords,
+              row_number() OVER (PARTITION BY category_name ORDER BY title) AS example_rank,
+              count(*) OVER (PARTITION BY category_name) AS service_count
+         FROM catalog.service_discovery_v
+     )
+     SELECT category_name,
+            max(service_count) AS service_count,
+            jsonb_agg(
+              jsonb_build_object('title', title, 'keywords', keywords)
+              ORDER BY title
+            ) FILTER (WHERE example_rank <= 3) AS examples
+       FROM ranked
       GROUP BY category_name
       ORDER BY category_name`
   );
@@ -119,14 +178,16 @@ export const listCatalogServices = async (_input: { language: Language }) => {
     ok: true,
     totalCategories: result.rows.length,
     categories: result.rows.map((row) => ({
-      name: row.category_name,
+      name: localizeCategoryName(row.category_name, input.language),
       serviceCount: Number(row.service_count),
-      examples: row.examples,
+      examples: row.examples.map((example) =>
+        localizeServiceTitle(example.title, example.keywords, input.language)
+      ),
     })),
   };
 };
 
-export const listActivePromotions = async (_input: { language: Language }) => {
+export const listActivePromotions = async (input: { language: Language }) => {
   const result = await pool.query<ActivePromotionRow>(
     `SELECT
        promotion.promotion_id,
@@ -138,7 +199,8 @@ export const listActivePromotions = async (_input: { language: Language }) => {
        jsonb_agg(
          jsonb_build_object(
            'serviceId', service.id,
-           'title', service.title
+           'title', service.title,
+           'keywords', service.keywords
          )
          ORDER BY service.title, service.id
        ) AS services
@@ -162,11 +224,14 @@ export const listActivePromotions = async (_input: { language: Language }) => {
     currency: result.rows[0]?.currency ?? 'SAR',
     promotions: result.rows.map((promotion) => ({
       promotionId: promotion.promotion_id,
-      title: promotion.title,
-      description: promotion.description,
+      title: localizePromotionTitle(promotion.title, input.language),
+      description: localizeOptionalText(promotion.description, input.language),
       discountType: promotion.discount_type,
       discountValue: Number(promotion.discount_value),
-      services: promotion.services,
+      services: promotion.services.map(({ serviceId, title, keywords }) => ({
+        serviceId,
+        title: localizeServiceTitle(title, keywords, input.language),
+      })),
     })),
   };
 };
@@ -248,6 +313,7 @@ const loadDetails = async (serviceId: string): Promise<ServiceDetailRow | undefi
            jsonb_build_object(
              'serviceId', component.component_service_id,
              'title', component_service.title,
+             'keywords', component_service.keywords,
              'quantity', component.quantity
            )
            ORDER BY component_service.title, component_service.id
@@ -290,8 +356,8 @@ export const resolveService = async (input: ServiceResolutionQuery) => {
       matchStatus: 'ambiguous',
       candidates: tied.map((candidate) => ({
         serviceId: candidate.service_id,
-        title: candidate.title,
-        categoryName: candidate.category_name,
+        title: localizeServiceTitle(candidate.title, candidate.keywords, input.language),
+        categoryName: localizeCategoryName(candidate.category_name, input.language),
         keywords: candidate.keywords,
       })),
     };
@@ -304,9 +370,9 @@ export const resolveService = async (input: ServiceResolutionQuery) => {
     matchStatus: 'matched',
     service: {
       serviceId: details.service_id,
-      title: details.title,
-      description: details.description,
-      categoryName: details.category_name,
+      title: localizeServiceTitle(details.title, details.keywords, input.language),
+      description: localizeOptionalText(details.description, input.language),
+      categoryName: localizeCategoryName(details.category_name, input.language),
       keywords: details.keywords,
       durationMinutes: details.duration_minutes,
       bufferBeforeMinutes: details.buffer_before_minutes,
@@ -314,12 +380,15 @@ export const resolveService = async (input: ServiceResolutionQuery) => {
       ...(input.includePricing ? { price: Number(details.price), currency: details.currency } : {}),
     },
     packageComponents: details.package_components.map((component) => ({
-      ...component,
+      serviceId: component.serviceId,
+      title: localizeServiceTitle(component.title, component.keywords, input.language),
       quantity: Number(component.quantity),
     })),
     promotions: input.includeOffers
       ? details.promotions.map((promotion) => ({
           ...promotion,
+          title: localizePromotionTitle(promotion.title, input.language),
+          description: localizeOptionalText(promotion.description, input.language),
           discountValue: Number(promotion.discountValue),
         }))
       : [],

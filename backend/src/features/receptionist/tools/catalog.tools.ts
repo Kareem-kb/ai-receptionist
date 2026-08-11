@@ -20,7 +20,7 @@ export const resolveServiceTool = tool(
         language: input.language,
         serviceId: input.serviceId ?? undefined,
         department: input.department ?? undefined,
-        includePricing: pricingRequired || offersRequired || input.includePricing,
+        includePricing: pricingRequired || input.includePricing,
         includeOffers: offersRequired || input.includeOffers,
       })
     );

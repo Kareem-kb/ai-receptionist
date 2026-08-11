@@ -203,9 +203,19 @@ export const renderGroundedSalesReply = (input: {
   }
   if (resolution.matchStatus === 'ambiguous') return renderCandidates(resolution, language);
   if (resolution.matchStatus !== 'matched' || !resolution.service) {
+    if (intent.offer && !intent.price) {
+      return language === 'ar'
+        ? 'لم أجد هذه الخدمة في المعلومات المتاحة، لذلك لا أقدر أؤكد وجود عرض نشط لها. يُرجى التحقق مع قسم الاستقبال.'
+        : 'I could not find this service in the available information, so I cannot confirm an active promotion for it. Please verify with reception.';
+    }
+    if (intent.price && !intent.offer) {
+      return language === 'ar'
+        ? 'لم أجد هذه الخدمة في المعلومات المتاحة، لذلك لا أقدر أؤكد سعرها المنشور. يُرجى التحقق مع قسم الاستقبال.'
+        : 'I could not find this service in the available information, so I cannot confirm its published price. Please verify with reception.';
+    }
     return language === 'ar'
-      ? 'لم أجد خدمة مطابقة بسعر منشور معتمد. ما اسم الخدمة أو الإجراء المقصود؟'
-      : 'I could not find a matching service with an approved published price. What service or procedure do you mean?';
+      ? 'لم أجد هذه الخدمة في المعلومات المتاحة، لذلك لا أقدر أؤكد سعرها أو وجود عرض نشط لها. يُرجى التحقق مع قسم الاستقبال.'
+      : 'I could not find this service in the available information, so I cannot confirm its price or an active promotion. Please verify with reception.';
   }
 
   const serviceName =

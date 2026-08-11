@@ -42,6 +42,9 @@ describe('lean receptionist graph', () => {
   it('defines grounded patient-facing response and fallback rules', () => {
     const prompt = getAgentSystemPrompt();
     expect(prompt).toContain('Present choices as numbered lines');
+    expect(prompt).toContain(
+      'In an Arabic reply, never copy an ordinary English catalog title or description'
+    );
     expect(prompt).toContain('If resolve_service finds no match');
     expect(prompt).toContain(
       'Never answer a service, procedure, package, promotion, insurance, or price question from memory'
