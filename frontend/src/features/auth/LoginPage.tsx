@@ -8,7 +8,6 @@ import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
-import { PasswordInput } from '@/shared/ui/password-input';
 import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 
 type LoginMessageKey =
@@ -109,7 +108,7 @@ export default function Login() {
           <form onSubmit={resetMode ? handlePasswordReset : handleLogin} noValidate>
             <CardContent className="space-y-5">
               <div className="grid gap-2"><Label htmlFor="email">{t('login.email')}</Label><Input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@clinic.com" autoComplete="email" /></div>
-              {!resetMode ? <div className="grid gap-2"><div className="flex items-center justify-between"><Label htmlFor="password">{t('login.password')}</Label><Button type="button" variant="link" size="sm" onClick={() => { setResetMode(true); setError(null); setNotice(null); }}>{t('login.forgotPassword')}</Button></div><PasswordInput id="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('login.passwordPlaceholder')} autoComplete="current-password" showLabel={t('login.showPassword')} hideLabel={t('login.hidePassword')} /></div> : null}
+              {!resetMode ? <div className="grid gap-2"><div className="flex items-center justify-between"><Label htmlFor="password">{t('login.password')}</Label><Button type="button" variant="link" size="sm" onClick={() => { setResetMode(true); setError(null); setNotice(null); }}>{t('login.forgotPassword')}</Button></div><Input id="password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('login.passwordPlaceholder')} autoComplete="current-password" /></div> : null}
               {error ? <div role="alert" className="text-sm text-destructive">{t(error)}</div> : null}
               {notice ? <div role="status" className="text-sm text-emerald-700">{t(notice)}</div> : null}
               <Button type="submit" size="lg" className="w-full" disabled={loading}>{loading ? (resetMode ? t('login.sendingReset') : t('login.signingIn')) : (resetMode ? t('login.sendReset') : t('login.signIn'))}</Button>
