@@ -29,7 +29,6 @@ export const getClinicSettings = async () => {
        profile.default_language,
        profile.timezone,
        profile.phone,
-       profile.whatsapp_account_id,
        profile.address_text,
        profile.map_url,
        profile.parking_text,

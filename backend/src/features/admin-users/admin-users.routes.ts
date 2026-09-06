@@ -8,32 +8,19 @@ export const adminUsersRouter = Router();
 
 const adminUserSchema = z.object({
   email: z.string().trim().email().max(254),
-  displayName: z.string().trim().min(2).max(120).optional(),
-  personType: z.enum([
-    'administrator',
-    'staff',
-    'doctor',
-    'lab_technician',
-    'stylist',
-    'technician',
-    'other',
-  ]).default('administrator'),
+  role: z.enum(['owner', 'administrator', 'manager']).default('manager'),
 });
 
 const dashboardUserResponse = (
   user: User,
-  person: { id: string; person_type: string; display_name: string },
+  person: { id: string; person_type: string; dashboard_role: 'owner' | 'administrator' | 'manager'; display_name: string },
 ) => ({
   id: user.id,
   personId: person.id,
   email: user.email ?? null,
   displayName: person.display_name,
   personType: person.person_type,
-  role: person.person_type === 'administrator'
-    ? 'admin'
-    : person.person_type === 'doctor'
-      ? 'clinician'
-      : 'staff',
+  role: person.dashboard_role,
   createdAt: user.created_at,
   lastSignInAt: user.last_sign_in_at ?? null,
   status: user.banned_until && Date.parse(user.banned_until) > Date.now()
@@ -42,6 +29,12 @@ const dashboardUserResponse = (
       ? 'active' as const
       : 'never_signed_in' as const,
 });
+
+const isMissingDashboardRoleColumn = (error: unknown): boolean =>
+  typeof error === 'object'
+  && error !== null
+  && 'code' in error
+  && error.code === '42703';
 
 let adminClient: SupabaseClient | undefined;
 
@@ -82,18 +75,55 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
   const users = authUsers
     .map((user) => user);
 
-  const people = await pool.query<{
+  let people: {
+    rows: Array<{
     id: string;
     auth_user_id: string;
     person_type: string;
+    dashboard_role: 'owner' | 'administrator' | 'manager';
     display_name: string;
-  }>(
-    `SELECT id, auth_user_id, person_type, display_name
+    }>;
+  };
+  try {
+    people = await pool.query<{
+      id: string;
+      auth_user_id: string;
+      person_type: string;
+      dashboard_role: 'owner' | 'administrator' | 'manager';
+      display_name: string;
+    }>(
+      `SELECT id, auth_user_id, person_type, dashboard_role, display_name
        FROM business.people
-      WHERE auth_user_id = ANY($1::uuid[])`,
-    [users.map((user) => user.id)],
+      WHERE auth_user_id = ANY($1::uuid[])
+        AND dashboard_role IS NOT NULL`,
+      [users.map((user) => user.id)],
+    );
+  } catch (error) {
+    if (!isMissingDashboardRoleColumn(error)) throw error;
+    const legacyPeople = await pool.query<{
+      id: string;
+      auth_user_id: string;
+      person_type: string;
+      display_name: string;
+    }>(
+      `SELECT id, auth_user_id, person_type, display_name
+         FROM business.people
+        WHERE auth_user_id = ANY($1::uuid[])`,
+      [users.map((user) => user.id)],
+    );
+    people = {
+      ...legacyPeople,
+      rows: legacyPeople.rows.map((person) => ({
+        ...person,
+        dashboard_role: person.person_type === 'administrator' ? 'administrator' : 'manager',
+      })),
+    };
+  }
+  const peopleByAuthId = new Map(
+    people.rows
+      .filter((person) => person.person_type !== 'doctor')
+      .map((person) => [person.auth_user_id, person]),
   );
-  const peopleByAuthId = new Map(people.rows.map((person) => [person.auth_user_id, person]));
 
   const linkedUsers = users
     .map((user) => {
@@ -141,25 +171,25 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
       `INSERT INTO business.people (
          auth_user_id,
          person_type,
+         dashboard_role,
          display_name,
          is_bookable
-       ) VALUES ($1, $2, $3, $4)
+       ) VALUES ($1, $2, $3, $4, $5)
        RETURNING id`,
       [
         data.user.id,
-        parsed.data.personType,
-        parsed.data.displayName ?? email,
-        ['doctor', 'lab_technician', 'stylist', 'technician'].includes(
-          parsed.data.personType,
-        ),
+        parsed.data.role === 'manager' ? 'staff' : 'administrator',
+        parsed.data.role,
+        email,
+        false,
       ],
     );
     res.status(201).json({
       id: data.user.id,
       personId: created.rows[0].id,
       email,
-      displayName: parsed.data.displayName ?? email,
-      personType: parsed.data.personType,
+      displayName: email,
+      role: parsed.data.role,
     });
   } catch (error) {
     await supabaseAdmin.auth.admin.deleteUser(data.user.id).catch(() => undefined);

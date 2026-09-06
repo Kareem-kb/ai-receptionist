@@ -30,10 +30,11 @@ export interface DashboardPerson {
   id: string;
   authUserId: string;
   personType: DashboardPersonType;
+  dashboardRole: DashboardRole;
   displayName: string;
 }
 
-export type DashboardRole = 'admin' | 'staff' | 'clinician';
+export type DashboardRole = 'owner' | 'administrator' | 'manager';
 export type AuthenticatedRequest = Request & {
   user?: User;
   dashboardPerson?: DashboardPerson;
@@ -46,11 +47,14 @@ export const authenticatedPerson = (req: Request): DashboardPerson | undefined =
   (req as AuthenticatedRequest).dashboardPerson;
 
 export const authenticatedRole = (req: Request): DashboardRole | undefined => {
-  const personType = authenticatedPerson(req)?.personType;
-  if (personType === 'administrator') return 'admin';
-  if (personType === 'doctor') return 'clinician';
-  return personType ? 'staff' : undefined;
+  return authenticatedPerson(req)?.dashboardRole;
 };
+
+const isMissingDashboardRoleColumn = (error: unknown): boolean =>
+  typeof error === 'object'
+  && error !== null
+  && 'code' in error
+  && error.code === '42703';
 
 export const requireAuth = async (
   req: Request,
@@ -77,18 +81,54 @@ export const requireAuth = async (
       return;
     }
 
-    const person = await pool.query<{
+    let person: {
+      rowCount: number | null;
+      rows: Array<{
       id: string;
       auth_user_id: string;
       person_type: DashboardPersonType;
+      dashboard_role: DashboardRole | null;
       display_name: string;
-    }>(
-      `SELECT id, auth_user_id, person_type, display_name
+      }>;
+    };
+    try {
+      person = await pool.query<{
+        id: string;
+        auth_user_id: string;
+        person_type: DashboardPersonType;
+        dashboard_role: DashboardRole | null;
+        display_name: string;
+      }>(
+        `SELECT id, auth_user_id, person_type, dashboard_role, display_name
          FROM business.people
         WHERE auth_user_id = $1`,
-      [user.id],
+        [user.id],
+      );
+    } catch (error) {
+      if (!isMissingDashboardRoleColumn(error)) throw error;
+      const legacyPerson = await pool.query<{
+        id: string;
+        auth_user_id: string;
+        person_type: DashboardPersonType;
+        display_name: string;
+      }>(
+        `SELECT id, auth_user_id, person_type, display_name
+           FROM business.people
+          WHERE auth_user_id = $1`,
+        [user.id],
+      );
+      person = {
+        ...legacyPerson,
+        rows: legacyPerson.rows.map((row) => ({
+          ...row,
+          dashboard_role: row.person_type === 'administrator' ? 'administrator' : 'manager',
+        })),
+      };
+    }
+    const dashboardPerson = person.rows.find(
+      (row) => row.person_type !== 'doctor' && row.dashboard_role,
     );
-    if (!person.rowCount) {
+    if (!dashboardPerson?.dashboard_role) {
       res.status(403).json({ error: 'Forbidden: User is not linked to a dashboard person' });
       return;
     }
@@ -96,10 +136,11 @@ export const requireAuth = async (
     Object.assign(req, {
       user,
       dashboardPerson: {
-        id: person.rows[0].id,
-        authUserId: person.rows[0].auth_user_id,
-        personType: person.rows[0].person_type,
-        displayName: person.rows[0].display_name,
+        id: dashboardPerson.id,
+        authUserId: dashboardPerson.auth_user_id,
+        personType: dashboardPerson.person_type,
+        dashboardRole: dashboardPerson.dashboard_role,
+        displayName: dashboardPerson.display_name,
       } satisfies DashboardPerson,
     });
     next();
@@ -118,7 +159,7 @@ export const requireRole = (...roles: DashboardRole[]): RequestHandler => (req, 
   next();
 };
 
-export const requireAdmin = requireRole('admin');
+export const requireAdmin = requireRole('owner', 'administrator');
 export const requireCatalogAccess: RequestHandler = (req, res, next) => {
   if (!authenticatedPerson(req)) {
     res.status(403).json({ error: 'Forbidden: Requires dashboard access' });

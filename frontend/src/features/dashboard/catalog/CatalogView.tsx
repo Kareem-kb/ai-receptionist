@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Info, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -35,7 +35,6 @@ import type {
   ClinicalRule,
   KnowledgeDocument,
   PersonInput,
-  PersonType,
   ProfessionalData,
   PublicationStatus,
   RuleType,
@@ -50,9 +49,11 @@ interface CatalogViewProps {
 }
 
 type RunMutation = (action: () => Promise<unknown>) => Promise<boolean>;
+type CatalogTab = 'services' | 'promotions' | 'people' | 'rules' | 'knowledge';
 
 const controlClass =
-  'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+const catalogGuidanceStorageKey = 'ai-mind.catalog-guidance.dismissed';
 const splitList = (value: string) =>
   [...new Set(value.split(/[,،\n]/u).map((item) => item.trim()).filter(Boolean))];
 const optional = (value: string) => value.trim() || null;
@@ -115,6 +116,19 @@ function SectionHeading({
 
 function EmptyState({ children }: { children: ReactNode }) {
   return <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">{children}</p>;
+}
+
+function CatalogGuidance({ tab, onAcknowledge }: { tab: CatalogTab; onAcknowledge: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <aside className="rounded-lg border border-border bg-primary/5 px-4 py-3 text-sm leading-relaxed text-foreground" role="status">
+      <div className="flex items-center gap-3">
+        <Info className="size-5 shrink-0 text-primary" aria-hidden="true" />
+        <p className="min-w-0 flex-1">{t(`catalogCurrent.guidance.${tab}.message`)}</p>
+        <Button type="button" variant="ghost" size="sm" className="shrink-0 text-primary hover:text-primary" onClick={onAcknowledge}>{t('catalogCurrent.guidance.acknowledge')}</Button>
+      </div>
+    </aside>
+  );
 }
 
 const emptyService = {
@@ -375,7 +389,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
   };
   const professional = form.professionalData;
   const setProfessional = (value: Partial<ProfessionalData>) => setForm({ ...form, professionalData: { ...professional, ...value } });
-  const personTypes: PersonType[] = ['administrator', 'staff', 'doctor', 'lab_technician', 'stylist', 'technician', 'other'];
+  const doctors = data.people.filter((person) => person.person_type === 'doctor');
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
@@ -386,6 +400,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
             void run(async () => {
               const saved = await savePerson(accessToken, {
                 ...form,
+                personType: 'doctor',
                 description: optional(form.description ?? ''),
                 spokenLanguages: normalizeDoctorLanguageList(splitList(languages)),
                 professionalData: {
@@ -401,7 +416,6 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
               reset();
             });
           }}>
-            <Field label={t('catalogCurrent.personType')} description={t(`catalogCurrent.personTypeDescriptions.${form.personType}`)}><select className={controlClass} value={form.personType} onChange={(event) => setForm({ ...form, personType: event.target.value as PersonType })}>{personTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.personTypes.${type}`)}</option>)}</select></Field>
             <Field label={t('catalogCurrent.displayName')}><Input required value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.displayNameAr')}><Input dir="rtl" value={professional.display_name_ar ?? ''} onChange={(event) => setProfessional({ display_name_ar: event.target.value })} /></Field>
             <Field label={t('catalogCurrent.description')}><Textarea value={form.description ?? ''} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
@@ -430,7 +444,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
       </Card>
       <Card>
         <SectionHeading title={t('catalogCurrent.people')} description={t('catalogCurrent.peopleDescription')} />
-        <CardContent className="space-y-2">{data.people.length ? data.people.map((person) => <button type="button" className="flex w-full items-center gap-3 rounded-md border p-3 text-start" key={person.id} onClick={() => edit(person)}><span className="min-w-0 flex-1"><span className="block font-medium" dir="auto">{person.display_name}</span><span className="text-xs text-muted-foreground">{t(`catalogCurrent.personTypes.${person.person_type}`)} · {person.professional_data.department ?? person.professional_data.specialty ?? '—'}</span></span>{person.is_bookable ? <Badge>{t('catalogCurrent.bookable')}</Badge> : null}</button>) : <EmptyState>{t('catalogCurrent.noPeople')}</EmptyState>}</CardContent>
+        <CardContent className="space-y-2">{doctors.length ? doctors.map((person) => <button type="button" className="flex w-full items-center gap-3 rounded-md border p-3 text-start" key={person.id} onClick={() => edit(person)}><span className="min-w-0 flex-1"><span className="block font-medium" dir="auto">{person.display_name}</span><span className="text-xs text-muted-foreground">{t('catalogCurrent.personTypes.doctor')} · {person.professional_data.department ?? person.professional_data.specialty ?? '—'}</span></span>{person.is_bookable ? <Badge>{t('catalogCurrent.bookable')}</Badge> : null}</button>) : <EmptyState>{t('catalogCurrent.noPeople')}</EmptyState>}</CardContent>
       </Card>
     </div>
   );
@@ -505,6 +519,14 @@ export default function CatalogView({
   onReload,
 }: CatalogViewProps) {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<CatalogTab>('services');
+  const [guidanceDismissed, setGuidanceDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(catalogGuidanceStorageKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [saving, setSaving] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const summary = useMemo(() => data ? {
@@ -540,6 +562,23 @@ export default function CatalogView({
   }
   if (!data) return null;
 
+  const dismissGuidance = () => {
+    try {
+      window.localStorage.setItem(catalogGuidanceStorageKey, 'true');
+    } catch {
+      // The guidance remains dismissible if browser storage is unavailable.
+    }
+    setGuidanceDismissed(true);
+  };
+  const restoreGuidance = () => {
+    try {
+      window.localStorage.removeItem(catalogGuidanceStorageKey);
+    } catch {
+      // The visible state can still be restored if browser storage is unavailable.
+    }
+    setGuidanceDismissed(false);
+  };
+
   return (
     <div className="space-y-6" aria-busy={saving}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -547,11 +586,14 @@ export default function CatalogView({
           <h1 className="text-2xl font-semibold">{t('catalogCurrent.pageTitle')}</h1>
           <p className="text-sm text-muted-foreground">{t('catalogCurrent.pageDescription')}</p>
         </div>
-        <Button type="button" variant="outline" onClick={() => void onReload()}><RefreshCw />{t('catalogCurrent.refresh')}</Button>
+        <div className="flex items-center gap-2">
+          {guidanceDismissed ? <Button type="button" variant="outline" onClick={restoreGuidance}>{t('catalogCurrent.guidance.show')}</Button> : null}
+          <Button type="button" variant="outline" onClick={() => void onReload()}><RefreshCw />{t('catalogCurrent.refresh')}</Button>
+        </div>
       </div>
-      {summary ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Object.entries(summary).map(([key, value]) => <Card key={key}><CardContent className="p-4"><p className="text-2xl font-semibold">{value}</p><p className="text-xs text-muted-foreground">{t(`catalogCurrent.summary.${key}`)}</p></CardContent></Card>)}</div> : null}
+      {summary ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Object.entries(summary).map(([key, value]) => <Card key={key}><CardContent className="p-4"><p className="text-3xl font-semibold">{value}</p><p className="text-base font-medium text-muted-foreground">{t(`catalogCurrent.summary.${key}`)}</p></CardContent></Card>)}</div> : null}
       {mutationError ? <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{mutationError}</p> : null}
-      <Tabs defaultValue="services">
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as CatalogTab)}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="services">{t('catalogCurrent.services')}</TabsTrigger>
           <TabsTrigger value="promotions">{t('catalogCurrent.promotions')}</TabsTrigger>
@@ -559,6 +601,7 @@ export default function CatalogView({
           <TabsTrigger value="rules">{t('catalogCurrent.clinicalRules')}</TabsTrigger>
           <TabsTrigger value="knowledge">{t('catalogCurrent.knowledge')}</TabsTrigger>
         </TabsList>
+        {guidanceDismissed ? null : <CatalogGuidance tab={activeTab} onAcknowledge={dismissGuidance} />}
         <TabsContent value="services"><ServicesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="promotions"><PromotionsSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="people"><PeopleSection data={data} accessToken={accessToken} run={run} /></TabsContent>

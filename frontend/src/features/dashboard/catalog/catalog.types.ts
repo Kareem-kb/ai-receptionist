@@ -17,7 +17,6 @@ export interface BusinessProfile {
   default_language: 'en';
   timezone: string;
   phone: string | null;
-  whatsapp_account_id: string | null;
   address_text: string | null;
   map_url: string | null;
   parking_text: string | null;

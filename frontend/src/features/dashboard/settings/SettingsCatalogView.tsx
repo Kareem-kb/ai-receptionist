@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/sha
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Skeleton } from '@/shared/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select';
 import { Textarea } from '@/shared/ui/textarea';
 
 interface SettingsCatalogViewProps {
@@ -28,9 +29,20 @@ interface SettingsCatalogViewProps {
 type RunMutation = (action: () => Promise<unknown>) => Promise<boolean>;
 
 const controlClass =
-  'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 const optional = (value: string) => value.trim() || null;
 const timeValue = (value: string) => value.slice(0, 5);
+// IANA timezone data is supplied by the browser's internationalization runtime.
+// This stays current with the user's device without an external request or a manually
+// maintained list, while the fallback keeps the clinic's existing timezone selectable.
+const timeZones = Intl.supportedValuesOf?.('timeZone') ?? ['Asia/Riyadh', 'UTC'];
+const timeZoneLabel = (timeZone: string) => {
+  const offset = new Intl.DateTimeFormat('en', {
+    timeZone,
+    timeZoneName: 'longOffset',
+  }).formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+  return `${timeZone} — ${offset}`;
+};
 
 function Field({
   label,
@@ -100,7 +112,6 @@ function ClinicProfileSection({
                   defaultLanguage: 'en',
                   timezone: profile.timezone,
                   phone: profile.phone,
-                  whatsappAccountId: profile.whatsapp_account_id,
                   addressText: profile.address_text,
                   mapUrl: profile.map_url,
                   parkingText: profile.parking_text,
@@ -137,24 +148,28 @@ function ClinicProfileSection({
               />
             </Field>
             <Field label={t('catalogCurrent.timezone')}>
-              <Input
+              <Select
                 value={profile.timezone}
-                onChange={(event) => setProfile({ ...profile, timezone: event.target.value })}
-                required
-              />
+                onValueChange={(timezone) => {
+                  if (timezone) setProfile({ ...profile, timezone });
+                }}
+              >
+                <SelectTrigger className="h-8 w-full" aria-label={t('catalogCurrent.timezone')} dir="ltr">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {timeZones.map((timezone) => (
+                    <SelectItem key={timezone} value={timezone} dir="ltr">
+                      {timeZoneLabel(timezone)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label={t('catalogCurrent.phone')}>
               <Input
                 value={profile.phone ?? ''}
                 onChange={(event) => setProfile({ ...profile, phone: optional(event.target.value) })}
-              />
-            </Field>
-            <Field label={t('catalogCurrent.whatsappAccount')}>
-              <Input
-                value={profile.whatsapp_account_id ?? ''}
-                onChange={(event) =>
-                  setProfile({ ...profile, whatsapp_account_id: optional(event.target.value) })
-                }
               />
             </Field>
             <Field label={t('catalogCurrent.address')}>

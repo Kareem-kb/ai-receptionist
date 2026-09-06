@@ -25,7 +25,7 @@ const session = {
   access_token: 'test-access-token',
   user: { email: 'admin@clinic.test', app_metadata: { role: 'admin' } },
 } as unknown as Session;
-let dashboardRole: 'admin' | 'staff' = 'admin';
+let dashboardRole: 'owner' | 'administrator' | 'manager' = 'administrator';
 const responseFor = (url: string) => {
   if (url.includes('/me')) return { id: 'person-1', displayName: 'User', personType: 'administrator', role: dashboardRole };
   if (url.includes('/context')) return { businessName: 'Naseem Jeddah Medical Center', timeZone: 'Asia/Riyadh' };
@@ -37,7 +37,7 @@ const responseFor = (url: string) => {
 
 describe('Dashboard request scheduling', () => {
   beforeEach(() => {
-    dashboardRole = 'admin';
+    dashboardRole = 'administrator';
     vi.useFakeTimers();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => ({
@@ -100,8 +100,8 @@ describe('Dashboard request scheduling', () => {
     expect(fetch).toHaveBeenCalledWith('/api/dashboard/me', expect.any(Object));
   });
 
-  it('does not open access settings for a non-admin database role', async () => {
-    dashboardRole = 'staff';
+  it('does not open access settings for a manager role', async () => {
+    dashboardRole = 'manager';
     render(
       <MemoryRouter initialEntries={['/dashboard/settings/access']}>
         <Routes>

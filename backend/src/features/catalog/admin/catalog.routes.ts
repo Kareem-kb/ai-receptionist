@@ -37,15 +37,7 @@ const promotionInput = z.object({
   serviceIds: z.array(z.string().uuid()).min(1),
 });
 const personInput = z.object({
-  personType: z.enum([
-    'administrator',
-    'staff',
-    'doctor',
-    'lab_technician',
-    'stylist',
-    'technician',
-    'other',
-  ]),
+  personType: z.literal('doctor'),
   displayName: z.string().trim().min(1).max(160),
   description: z.string().trim().max(4000).nullable().optional(),
   spokenLanguages: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
@@ -87,7 +79,6 @@ const businessProfileInput = z.object({
   defaultLanguage: z.literal('en'),
   timezone: z.string().trim().min(1).max(120),
   phone: z.string().trim().max(40).nullable().optional(),
-  whatsappAccountId: z.string().trim().max(200).nullable().optional(),
   addressText: z.string().trim().max(2000).nullable().optional(),
   mapUrl: z.string().url().max(2000).nullable().optional(),
   parkingText: z.string().trim().max(2000).nullable().optional(),
@@ -141,7 +132,7 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
     ] = await Promise.all([
       pool.query(
         `SELECT id, business_type, name, currency, default_language, timezone,
-                phone, whatsapp_account_id, address_text, map_url, parking_text,
+                phone, address_text, map_url, parking_text,
                 booking_horizon_days, slot_interval_minutes, updated_at
            FROM business.profile
           WHERE id = 1`
@@ -189,6 +180,7 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
         `SELECT id, auth_user_id, person_type, display_name, description,
                 spoken_languages, is_bookable, professional_data, created_at, updated_at
            FROM business.people
+          WHERE person_type = 'doctor'
           ORDER BY display_name, id`
       ),
       pool.query(
@@ -251,12 +243,11 @@ catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (re
              default_language=$4,
              timezone=$5,
              phone=$6,
-             whatsapp_account_id=$7,
-             address_text=$8,
-             map_url=$9,
-             parking_text=$10,
-             booking_horizon_days=$11,
-             slot_interval_minutes=$12
+             address_text=$7,
+             map_url=$8,
+             parking_text=$9,
+             booking_horizon_days=$10,
+             slot_interval_minutes=$11
          WHERE id=1
          RETURNING *`,
           [
@@ -266,7 +257,6 @@ catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (re
             value.defaultLanguage,
             value.timezone,
             value.phone ?? null,
-            value.whatsappAccountId ?? null,
             value.addressText ?? null,
             value.mapUrl ?? null,
             value.parkingText ?? null,

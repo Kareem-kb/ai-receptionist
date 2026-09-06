@@ -8,14 +8,17 @@ import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select';
 import { Skeleton } from '@/shared/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/shared/ui/table';
 import { HttpError, requestJson } from '@/shared/lib/http';
 
+type DashboardRole = 'owner' | 'administrator' | 'manager';
+
 type DashboardUser = {
   id: string;
   email: string | null;
-  role: 'admin' | 'staff' | 'clinician';
+  role: DashboardRole;
   createdAt: string;
   lastSignInAt: string | null;
   status: 'active' | 'blocked' | 'never_signed_in';
@@ -24,6 +27,7 @@ type DashboardUser = {
 export default function AdminUsersPage({ session }: { session: Session }) {
   const { t, i18n } = useTranslation();
   const [email, setEmail] = useState('');
+  const [role, setRole] = useState<DashboardRole>('manager');
   const [creating, setCreating] = useState(false);
   const [createdEmail, setCreatedEmail] = useState<string | null>(null);
   const [error, setError] = useState<'alreadyExists' | 'generic' | null>(null);
@@ -58,7 +62,7 @@ export default function AdminUsersPage({ session }: { session: Session }) {
     return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
   };
 
-  const createAdmin = async (event: React.FormEvent<HTMLFormElement>) => {
+  const createDashboardUser = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setCreating(true);
     setCreatedEmail(null);
@@ -68,10 +72,11 @@ export default function AdminUsersPage({ session }: { session: Session }) {
       const result = await requestJson<{ id: string; email: string }>(
         '/api/dashboard/admin-users',
         session.access_token,
-        { method: 'POST', body: JSON.stringify({ email }) },
+        { method: 'POST', body: JSON.stringify({ email, role }) },
       );
       setCreatedEmail(result.email);
       setEmail('');
+      setRole('manager');
       void loadUsers();
     } catch (requestError) {
       setError(requestError instanceof HttpError && requestError.status === 409 ? 'alreadyExists' : 'generic');
@@ -91,8 +96,9 @@ export default function AdminUsersPage({ session }: { session: Session }) {
           <CardDescription>{t('adminUsers.description')}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={createAdmin}>
-            <div className="grid gap-2">
+          <form className="space-y-4" onSubmit={createDashboardUser}>
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_12rem]">
+              <div className="grid gap-2">
               <Label htmlFor="admin-email">{t('adminUsers.email')}</Label>
               <Input
                 id="admin-email"
@@ -103,6 +109,18 @@ export default function AdminUsersPage({ session }: { session: Session }) {
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder={t('adminUsers.placeholder')}
               />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="admin-role">{t('adminUsers.role')}</Label>
+                <Select value={role} onValueChange={(value) => setRole(value as DashboardRole)}>
+                  <SelectTrigger id="admin-role" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="owner">{t('adminUsers.roles.owner')}</SelectItem>
+                    <SelectItem value="administrator">{t('adminUsers.roles.administrator')}</SelectItem>
+                    <SelectItem value="manager">{t('adminUsers.roles.manager')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             {createdEmail ? <p role="status" className="text-sm text-emerald-700">{t('adminUsers.success', { email: createdEmail })}</p> : null}
             {error ? <p role="alert" className="text-sm text-destructive">{t(`adminUsers.${error}`)}</p> : null}

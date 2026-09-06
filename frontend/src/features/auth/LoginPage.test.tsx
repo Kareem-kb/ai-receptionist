@@ -55,12 +55,12 @@ describe('LoginPage', () => {
     expect(await screen.findByText(/If an account exists/)).toBeInTheDocument();
   });
 
-  it('uses the page direction for email and translates an existing error', async () => {
+  it('uses automatic input direction and translates an existing error', async () => {
     signInWithPassword.mockResolvedValue({ error: new Error('Invalid credentials') });
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
 
     const emailInput = screen.getByLabelText('Email address');
-    expect(emailInput).not.toHaveAttribute('dir');
+    expect(emailInput).toHaveAttribute('dir', 'auto');
 
     fireEvent.change(emailInput, { target: { value: 'staff@clinic.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'incorrect' } });

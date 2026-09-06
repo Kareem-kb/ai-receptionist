@@ -9,7 +9,6 @@ CREATE TABLE business.profile (
     CHECK (default_language = 'en'),
   timezone TEXT NOT NULL CHECK (char_length(btrim(timezone)) > 0),
   phone TEXT,
-  whatsapp_account_id TEXT,
   address_text TEXT,
   map_url TEXT,
   parking_text TEXT,
@@ -26,6 +25,15 @@ CREATE TABLE business.people (
       'administrator', 'staff', 'doctor', 'lab_technician',
       'stylist', 'technician', 'other'
     )
+  ),
+  -- A dashboard permission is independent of the person's clinic job type.
+  -- It is null for people who do not have dashboard access.
+  dashboard_role TEXT CHECK (
+    dashboard_role IS NULL OR dashboard_role IN ('owner', 'administrator', 'manager')
+  ),
+  -- Doctors are scheduling/catalog records, never dashboard accounts.
+  CONSTRAINT business_people_doctors_not_dashboard_users CHECK (
+    person_type <> 'doctor' OR (auth_user_id IS NULL AND dashboard_role IS NULL)
   ),
   display_name TEXT NOT NULL CHECK (char_length(btrim(display_name)) > 0),
   description TEXT,
@@ -55,6 +63,9 @@ CREATE INDEX audit_events_entity_record_created_idx
 CREATE INDEX audit_events_actor_idx
   ON business.audit_events (actor_person_id)
   WHERE actor_person_id IS NOT NULL;
+CREATE UNIQUE INDEX business_people_single_owner_idx
+  ON business.people (dashboard_role)
+  WHERE dashboard_role = 'owner';
 
 CREATE OR REPLACE FUNCTION business.is_dashboard_user()
 RETURNS BOOLEAN
@@ -67,6 +78,7 @@ AS $$
     SELECT 1
     FROM business.people AS person
     WHERE person.auth_user_id = auth.uid()
+      AND person.dashboard_role IS NOT NULL
   );
 $$;
 
