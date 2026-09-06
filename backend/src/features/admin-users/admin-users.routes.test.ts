@@ -26,6 +26,7 @@ app.use((req, _res, next) => {
       id: 'person-admin',
       authUserId: 'admin-user',
       personType: 'administrator',
+      dashboardRole: 'administrator',
       displayName: 'Admin User',
     },
   });
@@ -45,7 +46,7 @@ describe('admin users routes', () => {
     database.query.mockReset();
   });
 
-  it('lists only Auth users linked to business people', async () => {
+  it('lists only dashboard users, excluding linked doctors', async () => {
     authAdmin.listUsers.mockResolvedValue({
       data: {
         users: [
@@ -81,12 +82,14 @@ describe('admin users routes', () => {
           id: 'person-admin',
           auth_user_id: 'admin-user',
           person_type: 'administrator',
+          dashboard_role: 'administrator',
           display_name: 'Admin User',
         },
         {
           id: 'person-clinician',
           auth_user_id: 'clinician-user',
           person_type: 'doctor',
+          dashboard_role: 'manager',
           display_name: 'Doctor User',
         },
       ],
@@ -104,21 +107,10 @@ describe('admin users routes', () => {
           email: 'admin@clinic.com',
           displayName: 'Admin User',
           personType: 'administrator',
-          role: 'admin',
+          role: 'administrator',
           createdAt: '2026-01-01T10:00:00.000Z',
           lastSignInAt: '2026-07-20T10:00:00.000Z',
           status: 'active',
-        },
-        {
-          id: 'clinician-user',
-          personId: 'person-clinician',
-          email: 'doctor@clinic.com',
-          displayName: 'Doctor User',
-          personType: 'doctor',
-          role: 'clinician',
-          createdAt: '2026-02-01T10:00:00.000Z',
-          lastSignInAt: null,
-          status: 'never_signed_in',
         },
       ],
     });

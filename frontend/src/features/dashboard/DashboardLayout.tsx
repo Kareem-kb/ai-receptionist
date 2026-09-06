@@ -74,7 +74,7 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const meta = location.pathname.startsWith('/dashboard/settings')
     ? pageMeta['/dashboard/settings']
     : pageMeta[location.pathname] ?? pageMeta['/dashboard'];
-  const canManageAdmins = dashboardMe?.role === 'admin';
+  const canManageAdmins = dashboardMe?.role === 'owner' || dashboardMe?.role === 'administrator';
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', {
         time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), {
@@ -125,7 +125,7 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
     <SidebarProvider>
       <DashboardSidebar
         session={session}
-        role={dashboardMe?.role ?? 'staff'}
+        role={dashboardMe?.role ?? 'manager'}
         businessName={businessName}
       />
       <SidebarInset>

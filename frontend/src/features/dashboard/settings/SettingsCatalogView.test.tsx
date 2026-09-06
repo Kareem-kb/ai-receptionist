@@ -14,7 +14,6 @@ const data: CatalogDashboardData = {
     default_language: 'en',
     timezone: 'Asia/Riyadh',
     phone: null,
-    whatsapp_account_id: null,
     address_text: null,
     map_url: null,
     parking_text: null,

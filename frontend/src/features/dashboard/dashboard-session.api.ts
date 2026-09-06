@@ -1,6 +1,6 @@
 import { requestJson } from '@/shared/lib/http';
 
-export type DashboardRole = 'admin' | 'staff' | 'clinician';
+export type DashboardRole = 'owner' | 'administrator' | 'manager';
 
 export interface DashboardMe {
   id: string;

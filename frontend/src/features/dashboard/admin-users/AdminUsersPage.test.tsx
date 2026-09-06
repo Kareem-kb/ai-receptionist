@@ -20,15 +20,15 @@ describe('AdminUsersPage', () => {
         {
           id: 'admin-user',
           email: 'admin@clinic.com',
-          role: 'admin',
+          role: 'owner',
           createdAt: '2026-01-01T10:00:00.000Z',
           lastSignInAt: '2026-07-20T10:00:00.000Z',
           status: 'active',
         },
         {
-          id: 'staff-user',
-          email: 'staff@clinic.com',
-          role: 'staff',
+          id: 'manager-user',
+          email: 'manager@clinic.com',
+          role: 'manager',
           createdAt: '2026-02-01T10:00:00.000Z',
           lastSignInAt: null,
           status: 'never_signed_in',
@@ -40,7 +40,7 @@ describe('AdminUsersPage', () => {
     render(<AdminUsersPage session={session} />);
 
     expect(await screen.findByText('admin@clinic.com')).toBeInTheDocument();
-    expect(screen.getByText('staff@clinic.com')).toBeInTheDocument();
+    expect(screen.getByText('manager@clinic.com')).toBeInTheDocument();
     expect(screen.getByText('You')).toBeInTheDocument();
     expect(screen.getByText('Never signed in')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/dashboard/admin-users', expect.objectContaining({

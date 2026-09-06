@@ -42,7 +42,6 @@ describe('current catalog API contracts', () => {
       defaultLanguage: 'en',
       timezone: 'Asia/Riyadh',
       phone: null,
-      whatsappAccountId: null,
       addressText: null,
       mapUrl: null,
       parkingText: null,

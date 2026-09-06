@@ -7,8 +7,8 @@ import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 import { supabase } from '@/shared/lib/supabase';
 import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
-import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 export default function ResetPasswordPage({ session }: { session: Session | null }) {
   const { t } = useTranslation();
@@ -57,8 +57,8 @@ export default function ResetPasswordPage({ session }: { session: Session | null
         <CardContent>
           {session ? (
             <form className="space-y-5" onSubmit={submit} noValidate>
-              <div className="grid gap-2"><Label htmlFor="new-password">{t('resetPassword.newPassword')}</Label><Input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></div>
-              <div className="grid gap-2"><Label htmlFor="confirm-password">{t('resetPassword.confirmPassword')}</Label><Input id="confirm-password" type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></div>
+              <div className="grid gap-2"><Label htmlFor="new-password">{t('resetPassword.newPassword')}</Label><PasswordInput id="new-password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} showLabel={t('resetPassword.showPassword')} hideLabel={t('resetPassword.hidePassword')} /></div>
+              <div className="grid gap-2"><Label htmlFor="confirm-password">{t('resetPassword.confirmPassword')}</Label><PasswordInput id="confirm-password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} showLabel={t('resetPassword.showPassword')} hideLabel={t('resetPassword.hidePassword')} /></div>
               {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
               <Button type="submit" className="w-full" size="lg" disabled={saving}>{saving ? t('resetPassword.saving') : t('resetPassword.save')}</Button>
             </form>

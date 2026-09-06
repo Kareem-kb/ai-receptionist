@@ -376,7 +376,7 @@ export default function CalendarPage({ appointments, doctors, timeZone, onCreate
               <Label htmlFor="appointment-doctor">{t('calendar.doctor')}</Label>
               <select
                 id="appointment-doctor"
-                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={appointmentForm.doctorId}
                 onChange={(event) => updateForm('doctorId', event.target.value)}
               >

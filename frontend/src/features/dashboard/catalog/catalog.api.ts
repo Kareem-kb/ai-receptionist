@@ -37,7 +37,6 @@ export const updateProfile = (
     defaultLanguage: 'en';
     timezone: string;
     phone: string | null;
-    whatsappAccountId: string | null;
     addressText: string | null;
     mapUrl: string | null;
     parkingText: string | null;

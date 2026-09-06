@@ -42,7 +42,7 @@ describe('Sidebar Component', () => {
           <SidebarProvider>
             <Sidebar
               session={{ user: { email: 'admin@clinic.test' } } as unknown as Session}
-              role="admin"
+              role="administrator"
               businessName="Naseem Jeddah Medical Center"
             />
           </SidebarProvider>
@@ -60,8 +60,7 @@ describe('Sidebar Component', () => {
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.queryByText('Admin users')).not.toBeInTheDocument();
     
-    // Check if the staff profile control is present
-    expect(screen.getByText('Clinic Admin')).toBeInTheDocument();
+    expect(screen.getByText('Clinic administrator')).toBeInTheDocument();
 
     // Log out is always visible instead of being hidden in the profile menu
     const logoutButton = screen.getByRole('button', { name: 'Log out' });
@@ -71,14 +70,14 @@ describe('Sidebar Component', () => {
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 
-  it('keeps catalog and non-sensitive settings available to linked staff', () => {
+  it('keeps catalog and non-sensitive settings available to managers', () => {
     render(
       <BrowserRouter>
         <TooltipProvider>
           <SidebarProvider>
             <Sidebar
-              session={{ user: { email: 'staff@clinic.test' } } as unknown as Session}
-              role="staff"
+              session={{ user: { email: 'manager@clinic.test' } } as unknown as Session}
+              role="manager"
               businessName="Naseem Jeddah Medical Center"
             />
           </SidebarProvider>

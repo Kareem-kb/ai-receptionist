@@ -29,6 +29,8 @@
     "signInDescription": "Sign in to manage your AI clinic workspace.",
     "email": "Email address",
     "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "forgotPassword": "Forgot password?",
     "passwordPlaceholder": "Enter your password",
     "signingIn": "Signing in...",
@@ -51,6 +53,8 @@
     "invalidLink": "This reset link is invalid or has expired. Request a new link from the sign-in page.",
     "newPassword": "New password",
     "confirmPassword": "Confirm new password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "minimumLength": "Use at least eight characters.",
     "mismatch": "The passwords do not match.",
     "updateFailed": "We could not update your password. Request a new reset link and try again.",
@@ -70,7 +74,7 @@
     "adminUsers": "Admin users",
     "activeAgent": "Active agent",
     "bookingAgent": "Booking Agent",
-    "clinicAdmin": "Clinic Admin",
+    "clinicAdmin": "Clinic administrator",
     "clinicName": "Clinic workspace",
     "logout": "Log out",
     "loggingOut": "Logging out…",
@@ -80,9 +84,9 @@
     "accessibleDescription": "Displays the main navigation.",
     "toggle": "Toggle sidebar",
     "roles": {
-      "admin": "Clinic Admin",
-      "staff": "Clinic Staff",
-      "clinician": "Clinical Reviewer"
+      "owner": "Clinic owner",
+      "administrator": "Clinic administrator",
+      "manager": "Clinic manager"
     }
   },
   "header": {
@@ -113,15 +117,15 @@
     "unavailableDescription": "Clinic settings could not be loaded. Check your connection and try again."
   },
   "adminUsers": {
-    "title": "Add an administrator",
-    "description": "Create the account with their email. They will use Forgot password on the login page to set their first password.",
+    "title": "Add a dashboard user",
+    "description": "Create the account with their email and access role. They will use Forgot password on the login page to set their first password.",
     "email": "Email address",
     "placeholder": "admin@clinic.com",
-    "create": "Add administrator",
-    "creating": "Adding administrator…",
+    "create": "Add user",
+    "creating": "Adding user…",
     "success": "{{email}} was added. Ask them to use Forgot password before signing in.",
     "alreadyExists": "A user with this email already exists.",
-    "generic": "We could not add this administrator. Try again.",
+    "generic": "We could not add this user. Try again.",
     "listTitle": "Dashboard access",
     "listDescription": "{{count}} accounts currently have dashboard access.",
     "refresh": "Refresh dashboard users",
@@ -139,9 +143,9 @@
     "noEmail": "No email address",
     "currentUser": "You",
     "roles": {
-      "admin": "Administrator",
-      "staff": "Staff",
-      "clinician": "Clinician"
+      "owner": "Owner",
+      "administrator": "Administrator",
+      "manager": "Manager"
     },
     "statuses": {
       "active": "Active",
@@ -823,7 +827,6 @@
     "currency": "Currency",
     "timezone": "Timezone",
     "phone": "Phone",
-    "whatsappAccount": "WhatsApp account ID",
     "address": "Address",
     "mapUrl": "Map URL",
     "parking": "Parking information",
@@ -848,7 +851,7 @@
     "serviceDescription": "Only approved services can be offered to customers.",
     "category": "Category",
     "categories": "Categories",
-    "categoriesDescription": "Use clear English names to help service discovery.",
+    "categoriesDescription": "The AI supports Arabic and English. Add clear names and search keywords in both languages where possible, so customers receive accurate results in their language. Arabic-only categories work for Arabic searches but can be less reliable for English searches.",
     "categoryName": "Category name",
     "title": "Title",
     "descriptionField": "Description",
@@ -880,14 +883,14 @@
     "startsAt": "Starts at",
     "endsAt": "Ends at",
     "noPromotions": "No promotions have been added.",
-    "people": "People",
-    "peopleDescription": "Bookable professionals and the services they are approved to provide.",
-    "addPerson": "Add person",
-    "editPerson": "Edit person",
-    "personDescription": "Only supported professional fields are sent to doctor routing.",
+    "people": "Doctors",
+    "peopleDescription": "Doctors available for booking and the services they are approved to provide.",
+    "addPerson": "Add doctor",
+    "editPerson": "Edit doctor",
+    "personDescription": "Add the doctor's profile, booking availability, and the information used for AI doctor routing.",
     "personType": "Person type",
-    "displayName": "Display name",
-    "displayNameAr": "Arabic display name",
+    "displayName": "Doctor name",
+    "displayNameAr": "Doctor name in Arabic",
     "languages": "Spoken languages",
     "department": "Department",
     "specialty": "Specialty",
@@ -897,7 +900,7 @@
     "expertiseAr": "Arabic expertise",
     "approvedServices": "Approved services",
     "workingHours": "Working hours",
-    "noPeople": "No people have been added.",
+    "noPeople": "No doctors have been added.",
     "clinicalRules": "Clinical rules",
     "clinicalRulesDescription": "Only approved rules linked to an approved service can guide the AI.",
     "addRule": "Add clinical rule",
@@ -920,10 +923,29 @@
     "none": "None",
     "noKnowledge": "No knowledge documents have been added.",
     "saveFailed": "The catalog change could not be saved.",
+    "guidance": {
+      "acknowledge": "Got it",
+      "show": "Show catalog guidance",
+      "services": {
+        "message": "Services let you manage approved services, fixed prices, and appointment durations, which the AI uses to explain services, quote approved prices, and support booking requests."
+      },
+      "promotions": {
+        "message": "Promotions let you manage offers and link them to applicable services, so the AI mentions only approved offers that are currently active."
+      },
+      "people": {
+        "message": "The Doctors section lets you manage doctors, their specialties, approved services, and availability, so the AI can recommend an appropriate doctor and check whether booking is possible."
+      },
+      "rules": {
+        "message": "Clinical rules let you manage approved preparation, eligibility, restriction, and aftercare guidance, which the AI uses to give safe, consistent information for the related service."
+      },
+      "knowledge": {
+        "message": "Knowledge lets you manage approved clinic information, answers, and detailed policies, which the AI searches to provide grounded answers."
+      }
+    },
     "summary": {
       "services": "Approved services",
       "promotions": "Approved promotions",
-      "people": "Bookable people",
+      "people": "Bookable doctors",
       "rules": "Approved clinical rules"
     },
     "days": {
