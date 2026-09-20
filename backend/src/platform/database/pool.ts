@@ -1,22 +1,35 @@
-import pg from 'pg';
 import * as dotenv from 'dotenv';
 import { readFileSync } from 'node:fs';
+import pg from 'pg';
 
 dotenv.config();
 
 const { Pool } = pg;
 
-const databaseSsl =
-  process.env.NODE_ENV === 'production'
-    ? {
-        ca: readFileSync(
-          process.env.DB_SSL_CA_PATH ??
+const databaseSslMode =
+  process.env.DB_SSL_MODE?.trim().toLowerCase() ??
+  (process.env.NODE_ENV === 'production' ? 'verify-full' : 'disable');
+
+const databaseSsl = (() => {
+  if (databaseSslMode === 'disable') return undefined;
+  if (databaseSslMode === 'require') return { rejectUnauthorized: false };
+  if (databaseSslMode !== 'verify-full') {
+    throw new Error('DB_SSL_MODE must be disable, require, or verify-full.');
+  }
+
+  const caPath = process.env.DB_SSL_CA_PATH;
+  return {
+    ...(caPath
+      ? { ca: readFileSync(caPath, 'utf8') }
+      : {
+          ca: readFileSync(
             new URL('../../../certs/supabase-prod-ca-2021.crt', import.meta.url),
-          'utf8'
-        ),
-        rejectUnauthorized: true,
-      }
-    : undefined;
+            'utf8'
+          ),
+        }),
+    rejectUnauthorized: true,
+  };
+})();
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL ?? process.env.SUPABASE_DATABASE_KEY,

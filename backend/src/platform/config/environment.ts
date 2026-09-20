@@ -13,6 +13,7 @@ const baseRequiredVariables = [
 const productionRequiredVariables = [
   'BASE_URL',
   'SUPABASE_SECRET_KEY',
+  'DB_SSL_MODE',
   'APPOINTMENT_ACTION_SECRET',
   'WEBSITE_CHAT_ALLOWED_ORIGINS',
   'WHATSAPP_ACCESS_TOKEN',
@@ -81,6 +82,12 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
   }
   if (isConfigured(env.BASE_URL) && !isValidUrl(env.BASE_URL)) {
     issues.push('BASE_URL must be a valid HTTP or HTTPS URL.');
+  }
+  if (
+    isConfigured(env.DB_SSL_MODE) &&
+    !['disable', 'require', 'verify-full'].includes(env.DB_SSL_MODE.trim().toLowerCase())
+  ) {
+    issues.push('DB_SSL_MODE must be disable, require, or verify-full.');
   }
   if (isConfigured(env.WEBSITE_CHAT_ALLOWED_ORIGINS)) {
     const origins = env.WEBSITE_CHAT_ALLOWED_ORIGINS.split(',')

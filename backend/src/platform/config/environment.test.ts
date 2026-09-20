@@ -20,6 +20,7 @@ const productionEnvironment = (): NodeJS.ProcessEnv => ({
   NODE_ENV: 'production',
   BASE_URL: 'https://example.com',
   SUPABASE_SECRET_KEY: 'sb_secret_test',
+  DB_SSL_MODE: 'verify-full',
   APPOINTMENT_ACTION_SECRET: secret,
   WEBSITE_CHAT_ALLOWED_ORIGINS: 'https://example.com',
   WHATSAPP_ACCESS_TOKEN: 'whatsapp-access-token',
@@ -94,6 +95,18 @@ describe('startup environment validation', () => {
       'IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value'
     );
     expect(() => validateEnvironment(env)).toThrow('DB_POOL_MAX must be a positive integer.');
+  });
+
+  it('accepts supported database SSL modes', () => {
+    for (const DB_SSL_MODE of ['disable', 'require', 'verify-full']) {
+      expect(() => validateEnvironment({ ...baseEnvironment(), DB_SSL_MODE })).not.toThrow();
+    }
+  });
+
+  it('rejects unsupported database SSL modes', () => {
+    expect(() => validateEnvironment({ ...baseEnvironment(), DB_SSL_MODE: 'insecure' })).toThrow(
+      'DB_SSL_MODE must be disable, require, or verify-full.'
+    );
   });
 
   it('accepts the default billing markup and rejects out-of-range values', () => {
