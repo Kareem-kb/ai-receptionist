@@ -208,7 +208,7 @@ INSERT INTO catalog.services (
     '30000000-0000-4000-8000-000000000202',
     'Pediatric Consultation',
     'An in-clinic consultation for a child with a pediatrics specialist.',
-    ARRAY['child doctor','pediatrician','kids consultation','استشارة أطفال','طبيب أطفال'],
+    ARRAY['child doctor','pediatrician','kids consultation','استشارة أطفال','استشارة الأطفال','طبيب أطفال'],
     220.00, 30, 5, 5, 'approved', now(), now()
   ),
   (
@@ -224,7 +224,7 @@ INSERT INTO catalog.services (
     '30000000-0000-4000-8000-000000000203',
     'Dermatology Consultation',
     'A consultation for skin, hair, scalp, or nail concerns.',
-    ARRAY['skin doctor','dermatologist','acne','hair loss','استشارة جلدية','حب الشباب'],
+    ARRAY['skin doctor','dermatologist','acne','hair loss','استشارة جلدية','استشارة الجلدية','حب الشباب'],
     280.00, 30, 5, 5, 'approved', now(), now()
   ),
   (
@@ -240,7 +240,7 @@ INSERT INTO catalog.services (
     '30000000-0000-4000-8000-000000000204',
     'Internal Medicine Consultation',
     'An adult internal medicine consultation for complex or ongoing medical concerns.',
-    ARRAY['internist','adult medicine','باطنية','استشارة باطنية'],
+    ARRAY['internist','adult medicine','باطنية','استشارة باطنية','استشارة الباطنية'],
     250.00, 40, 5, 5, 'approved', now(), now()
   ),
   (

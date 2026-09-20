@@ -1,3 +1,4 @@
+import { getClinicSettings } from '@/features/clinic/clinic.service.js';
 import { pool } from '@/platform/database/pool.js';
 import {
   addDaysToYmd,
@@ -8,7 +9,6 @@ import {
 } from '@/platform/time/clinic-time.js';
 import { findDoctorRowsForName, resolveDepartmentName } from './appointment-doctors.js';
 import { createSlotToken } from './appointment-safety.js';
-import { getClinicSettings } from '@/features/clinic/clinic.service.js';
 
 export interface CheckAvailabilityInput {
   mode: 'date_summary' | 'exact_time' | 'earliest';
@@ -246,7 +246,9 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
        JOIN scheduling.person_services AS qualification
          ON qualification.person_id = person.id
         AND qualification.service_id = $4
-       WHERE slot.slot_time > now()
+       -- A slot must be far enough out to survive the propose-then-confirm
+       -- round trip (a separate patient message) before it is offered at all.
+       WHERE slot.slot_time > now() + interval '15 minutes'
          AND slot.slot_time <= now() + ($5 * interval '1 day')
          AND ($6::uuid[] IS NULL OR person.id = ANY($6::uuid[]))
          AND (
@@ -344,9 +346,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       return {
         ...base,
         status: 'available',
-        choices: rows.map((row) =>
-          publicSlot(row, service, input.serviceId!, settings.timezone)
-        ),
+        choices: rows.map((row) => publicSlot(row, service, input.serviceId!, settings.timezone)),
       };
     }
     if (input.mode === 'exact_time') {

@@ -1,26 +1,34 @@
+import { getAgentSystemPrompt } from '@/features/receptionist/agent/prompts.js';
+import { toolFailure } from '@/features/receptionist/tools/tool-result.js';
+import { checkpointer } from '@/platform/database/checkpointer.js';
+import { formatClinicDateTimeForPrompt } from '@/platform/time/clinic-time.js';
 import {
-  StateGraph,
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+  trimMessages,
+  type BaseMessage,
+} from '@langchain/core/messages';
+import type { RunnableConfig } from '@langchain/core/runnables';
+import type { StructuredToolInterface } from '@langchain/core/tools';
+import {
+  END,
   MessagesAnnotation,
   START,
-  END,
+  StateGraph,
   type BaseCheckpointSaver,
 } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { initChatModel } from 'langchain/chat_models/universal';
-import type { RunnableConfig } from '@langchain/core/runnables';
-import type { StructuredToolInterface } from '@langchain/core/tools';
 import {
-  trimMessages,
-  SystemMessage,
-  AIMessage,
-  HumanMessage,
-  ToolMessage,
-  type BaseMessage,
-} from '@langchain/core/messages';
-import { checkpointer } from '@/platform/database/checkpointer.js';
-import { getAgentSystemPrompt } from '@/features/receptionist/agent/prompts.js';
-import { formatClinicDateTimeForPrompt } from '@/platform/time/clinic-time.js';
+  mutationToolNameFor,
+  requireMutationConfirmationArguments,
+  shouldForceMutationConfirmation,
+  type PendingMutationProposal,
+} from './booking-confirmation.js';
 import { agentTools } from './capabilities.js';
+import { hasDoctorRoutingResult, shouldForceDoctorRouting } from './doctor-routing-intent.js';
 import {
   detectPatientLanguage,
   enforceGreetingPolicy,
@@ -28,8 +36,8 @@ import {
   sanitizePatientOutput,
 } from './formatting.js';
 import {
-  groundPriceReply,
   getSalesResolutionToolRequirements,
+  groundPriceReply,
   isContextualSalesFollowUp,
   isServiceChoiceSalesFollowUp,
   isUnmatchedServiceSalesFollowUp,
@@ -38,10 +46,11 @@ import {
   shouldForcePriceResolution,
 } from './price-grounding.js';
 import { hasCurrentActivePromotionListResult } from './pricing-results.js';
+import { hasProtectedActionIntent } from './protected-action-intent.js';
 import { hasServiceDiscoveryResult, shouldForceServiceDiscovery } from './service-discovery.js';
-import { toolFailure } from '@/features/receptionist/tools/tool-result.js';
+import { repairSlotTokenArgument } from './slot-token-recovery.js';
 
-export const MODEL_NAME = 'gpt-5.4-mini';
+export const MODEL_NAME = 'gpt-5.6-terra';
 
 const estimateTokens = (value: unknown): number =>
   typeof value === 'string'
@@ -110,6 +119,30 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     ...strictToolOptions,
     tool_choice: 'list_active_promotions',
   });
+  const modelWithRequiredDoctorRoutingTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'find_qualified_doctors',
+  });
+  const modelWithRequiredBookTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'book_appointment',
+  });
+  const modelWithRequiredCancelTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'cancel_appointment',
+  });
+  const modelWithRequiredRescheduleTool = model.bindTools(tools, {
+    ...strictToolOptions,
+    tool_choice: 'reschedule_appointment',
+  });
+  const mutationModelByActionType: Record<
+    PendingMutationProposal['actionType'],
+    typeof modelWithRequiredBookTool
+  > = {
+    book: modelWithRequiredBookTool,
+    cancel: modelWithRequiredCancelTool,
+    reschedule: modelWithRequiredRescheduleTool,
+  };
   const modelWithToolsDisabled = model.bindTools(tools, {
     ...strictToolOptions,
     tool_choice: 'none',
@@ -164,6 +197,25 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
       !mustListActivePromotions && shouldForcePriceResolution(state.messages);
     const serviceListReady = hasServiceDiscoveryResult(state.messages);
     const mustListServices = !mustResolvePricing && shouldForceServiceDiscovery(state.messages);
+    const doctorRoutingReady = hasDoctorRoutingResult(state.messages);
+    const mustFindQualifiedDoctors =
+      !mustResolvePricing &&
+      !mustListActivePromotions &&
+      !mustListServices &&
+      !doctorRoutingReady &&
+      shouldForceDoctorRouting(state.messages);
+    const pendingMutation = shouldForceMutationConfirmation(state.messages);
+    const configuredIdentityVerified = config.configurable?.identityVerified === true;
+    const configuredChannel =
+      typeof config.configurable?.channel === 'string' ? config.configurable.channel : undefined;
+    const latestHumanText =
+      humanIndex >= 0 && typeof trimmed[humanIndex]?.content === 'string'
+        ? (trimmed[humanIndex].content as string)
+        : '';
+    const mustAssertVerificationRequirement =
+      !configuredIdentityVerified &&
+      configuredChannel !== 'whatsapp' &&
+      hasProtectedActionIntent(latestHumanText);
     const contextualSalesFollowUp = isContextualSalesFollowUp(state.messages);
     const serviceChoiceSalesFollowUp = isServiceChoiceSalesFollowUp(state.messages);
     const unmatchedServiceSalesFollowUp = isUnmatchedServiceSalesFollowUp(state.messages);
@@ -191,6 +243,15 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
         mustListServices
           ? '[Deterministic Service Discovery Rule] Call list_services now before answering.'
           : undefined,
+        mustFindQualifiedDoctors
+          ? '[Deterministic Doctor Routing Rule] Call find_qualified_doctors now before answering.'
+          : undefined,
+        pendingMutation
+          ? `[Deterministic Confirmation Rule] The patient just gave an explicit confirmation for a pending ${pendingMutation.actionType} proposal. Call ${mutationToolNameFor(pendingMutation.actionType)} now to execute it. Do not ask for confirmation again and do not repeat earlier questions.`
+          : undefined,
+        mustAssertVerificationRequirement
+          ? '[Deterministic Identity Verification Rule] This channel is unverified. Before checking availability, booking, listing, cancelling, or rescheduling anything, tell the patient this action requires phone verification and ask for their phone number so start_phone_verification can be used. State this even if no slot turns out to be available; do not silently answer as if verification were not required.'
+          : undefined,
         mustResolvePricing && contextualSalesFollowUp
           ? '[Deterministic Pricing Follow-up] The current message asks for another catalog detail about the immediately preceding service. Resolve that same service again and fail closed for unsupported insurance, age, range, quote, or doctor-specific claims.'
           : undefined,
@@ -215,9 +276,13 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
         ? modelWithRequiredPriceTool
         : mustListServices
           ? modelWithRequiredServiceListTool
-          : serviceListReady || promotionListReady
-            ? modelWithToolsDisabled
-            : modelWithTools;
+          : pendingMutation
+            ? mutationModelByActionType[pendingMutation.actionType]
+            : mustFindQualifiedDoctors
+              ? modelWithRequiredDoctorRoutingTool
+              : serviceListReady || promotionListReady
+                ? modelWithToolsDisabled
+                : modelWithTools;
     const safetyIdentifier = config.configurable?.openaiSafetyIdentifier;
     const response = await activeModel.invoke([system, ...messages], {
       ...config,
@@ -225,7 +290,17 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     });
     return {
       messages: [
-        requirePriceResolutionToolArguments(response, mustResolvePricing, salesToolRequirements),
+        repairSlotTokenArgument(
+          requireMutationConfirmationArguments(
+            requirePriceResolutionToolArguments(
+              response,
+              mustResolvePricing,
+              salesToolRequirements
+            ),
+            pendingMutation
+          ),
+          state.messages
+        ),
       ],
     };
   };

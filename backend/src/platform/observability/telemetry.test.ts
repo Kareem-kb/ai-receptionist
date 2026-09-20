@@ -21,15 +21,15 @@ beforeEach(() => {
 });
 
 describe('buffered AI-run telemetry', () => {
-  it('uses current GPT-5.4-mini standard and cached-input rates', () => {
+  it('uses current GPT-5.6 Terra standard and cached-input rates', () => {
     expect(
       estimateModelUsageCost({
-        model: 'gpt-5.4-mini',
+        model: 'gpt-5.6-terra',
         inputTokens: 1_000_000,
         cachedInputTokens: 500_000,
         outputTokens: 1_000_000,
       })
-    ).toBe(4_912_500);
+    ).toBe(13_100_000);
   });
 
   it('flushes model usage and all tool events in one run update', async () => {
@@ -41,7 +41,7 @@ describe('buffered AI-run telemetry', () => {
       intent: 'booking',
       resolution: 'completed',
       language: 'en',
-      modelName: 'gpt-5.4-mini',
+      modelName: 'gpt-5.6-terra',
       usage: {
         inputTokens: 100,
         cachedInputTokens: 80,

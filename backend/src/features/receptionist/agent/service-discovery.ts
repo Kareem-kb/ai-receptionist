@@ -1,7 +1,7 @@
 import { HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 
 const englishServiceDiscoveryIntent =
-  /\b(?:what|which)\s+(?:services|departments|clinics)\s+(?:do\s+you\s+(?:offer|have|provide)|are\s+available)\b|\b(?:list|show|tell\s+me\s+about)\s+(?:your|the)?\s*(?:services|departments|clinics)\b|\b(?:services|departments|clinics)\s+(?:you\s+offer|available|offered|provided)\b/iu;
+  /\b(?:what|which)\s+(?:(?:kinds?|types?|sorts?)\s+of\s+)?(?:services|departments|clinics)\s+(?:do\s+you\s+(?:offer|have|provide)|are\s+available)\b|\b(?:list|show|tell\s+me\s+about)\s+(?:your|the)?\s*(?:services|departments|clinics)\b|\b(?:services|departments|clinics)\s+(?:you\s+offer|available|offered|provided)\b/iu;
 const arabicServiceDiscoveryIntent =
   /(?:ما|ماذا|وش|ايش|إيش)\s+(?:هي\s+)?(?:الخدمات|العيادات|الأقسام|الاقسام)|(?:الخدمات|العيادات|الأقسام|الاقسام)\s+(?:المتاحة|الموجودة|التي\s+تقدمونها|عندكم)|(?:اعرض|أعرض|اذكر)\s+(?:الخدمات|العيادات|الأقسام|الاقسام)/u;
 

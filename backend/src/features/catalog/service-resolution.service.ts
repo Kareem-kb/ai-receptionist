@@ -75,6 +75,19 @@ const localizeCategoryName = (name: string, language: Language): string => {
   return categoryArabicNames.get(name.trim().toLocaleLowerCase()) ?? 'خدمات أخرى';
 };
 
+// A department hint may echo an Arabic label a prior tool result localized for
+// the patient's language. The catalog's own category names are English, so an
+// Arabic guess is translated back before it is used to narrow a search.
+const englishCategoryNameByArabicLabel = new Map<string, string>(
+  Array.from(categoryArabicNames.entries()).map(([english, arabic]) => [arabic, english])
+);
+
+const normalizeDepartmentHint = (department: string | undefined): string | undefined => {
+  const trimmed = department?.trim();
+  if (!trimmed) return undefined;
+  return englishCategoryNameByArabicLabel.get(trimmed) ?? trimmed;
+};
+
 const localizeServiceTitle = (
   title: string,
   keywords: readonly string[],
@@ -236,45 +249,61 @@ export const listActivePromotions = async (input: { language: Language }) => {
   };
 };
 
+/**
+ * A guessed department is only used to disambiguate a fuzzy match (relevance
+ * 3-4). An exact ID, title, or keyword match (relevance 0-2) is never excluded
+ * by it: a service can be correctly named ("Dermatology Care Package") while
+ * living in an unrelated catalog category ("Care Packages"), so a reasonable
+ * but schema-mismatched department guess must not veto an otherwise-confident
+ * match.
+ */
 const findServices = async (
   query: string,
   serviceId?: string,
   department?: string
 ): Promise<DiscoveryRow[]> => {
   const result = await pool.query<DiscoveryRow>(
-    `SELECT service_id, title, category_name, keywords,
-            CASE
-              WHEN service_id = $2::uuid THEN 0
-              WHEN lower(title) = lower($1) THEN 1
-              WHEN EXISTS (
-                SELECT 1 FROM unnest(keywords) keyword
-                WHERE lower(keyword) = lower($1)
-              ) THEN 2
-              WHEN lower(title) LIKE '%' || lower($1) || '%' THEN 3
-              WHEN EXISTS (
-                SELECT 1 FROM unnest(keywords) keyword
-                WHERE lower(keyword) LIKE '%' || lower($1) || '%'
-                   OR lower($1) LIKE '%' || lower(keyword) || '%'
-              ) THEN 4
-              ELSE 5
-            END AS relevance
-       FROM catalog.service_discovery_v
-      WHERE (
-              ($2::uuid IS NOT NULL AND service_id = $2::uuid)
-              OR lower(title) = lower($1)
-              OR lower(title) LIKE '%' || lower($1) || '%'
-              OR lower($1) LIKE '%' || lower(title) || '%'
-              OR EXISTS (
-                   SELECT 1 FROM unnest(keywords) keyword
-                   WHERE lower(keyword) = lower($1)
-                      OR lower(keyword) LIKE '%' || lower($1) || '%'
-                      OR lower($1) LIKE '%' || lower(keyword) || '%'
-                 )
-            )
-        AND ($3::text IS NULL OR lower(category_name) = lower($3))
+    `WITH scored AS (
+       SELECT service_id, title, category_name, keywords,
+              CASE
+                WHEN service_id = $2::uuid THEN 0
+                WHEN lower(title) = lower($1) THEN 1
+                WHEN EXISTS (
+                  SELECT 1 FROM unnest(keywords) keyword
+                  WHERE lower(keyword) = lower($1)
+                ) THEN 2
+                WHEN lower(title) LIKE '%' || lower($1) || '%' THEN 3
+                WHEN EXISTS (
+                  SELECT 1 FROM unnest(keywords) keyword
+                  WHERE lower(keyword) LIKE '%' || lower($1) || '%'
+                     OR lower($1) LIKE '%' || lower(keyword) || '%'
+                ) THEN 4
+                ELSE 5
+              END AS relevance
+         FROM catalog.service_discovery_v
+        WHERE (
+                ($2::uuid IS NOT NULL AND service_id = $2::uuid)
+                OR lower(title) = lower($1)
+                OR lower(title) LIKE '%' || lower($1) || '%'
+                OR lower($1) LIKE '%' || lower(title) || '%'
+                OR EXISTS (
+                     SELECT 1 FROM unnest(keywords) keyword
+                     WHERE lower(keyword) = lower($1)
+                        OR lower(keyword) LIKE '%' || lower($1) || '%'
+                        OR lower($1) LIKE '%' || lower(keyword) || '%'
+                   )
+              )
+     )
+     SELECT service_id, title, category_name, keywords, relevance
+       FROM scored
+      WHERE relevance <= 2
+         OR $3::text IS NULL
+         OR lower(category_name) = lower($3)
+         OR lower(category_name) LIKE '%' || lower($3) || '%'
+         OR lower($3) LIKE '%' || lower(category_name) || '%'
       ORDER BY relevance, title, service_id
       LIMIT 8`,
-    [query.trim(), serviceId ?? null, department ?? null]
+    [query.trim(), serviceId ?? null, normalizeDepartmentHint(department) ?? null]
   );
   return result.rows;
 };

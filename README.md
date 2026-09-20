@@ -15,20 +15,20 @@ This project serves as a digital front desk, bypassing rigid forms and long phon
 - **Owner Insights:** Reports content-free AI activity, channel conversion, model usage, delivery health, and actual cost plus markup.
 - **Dockerized:** Fully containerized for easy deployment to private servers.
 
-Owner Insights labels provider spend as a usage-based estimate. GPT-5.4-mini is calculated at the standard rates of $0.75 per 1M uncached input tokens, $0.075 per 1M cached input tokens, and $4.50 per 1M output tokens. Configured external-message costs are included, then `BILLING_MARKUP_PERCENT` is applied; the default is 15.
+Owner Insights labels provider spend as a usage-based estimate. GPT-5.6 Terra is calculated at the standard rates of $2.00 per 1M uncached input tokens, $0.20 per 1M cached input tokens, and $12.00 per 1M output tokens. Configured external-message costs are included, then `BILLING_MARKUP_PERCENT` is applied; the default is 15.
 
 ## 🛠️ Technology Stack
 
 - **Language:** TypeScript
 - **Runtime:** Node.js (Express.js)
 - **AI Orchestration:** LangChain (`@langchain/core`, `@langchain/openai`)
-- **LLM:** OpenAI `gpt-5.4-mini` for tool selection and patient responses
+- **LLM:** OpenAI `gpt-5.6-terra` for tool selection and patient responses
 - **Database:** Supabase (PostgreSQL + `pgvector`)
 - **Package Manager:** `pnpm`
 
 ## Current System State
 
-The receptionist now uses one AI provider and one model. OpenAI `gpt-5.4-mini`, configured with low reasoning and low verbosity, selects tools and writes the patient response. The former Gemini responder, second model call, internal response-plan draft, and Google AI credential have been removed.
+The receptionist now uses one AI provider and one model. OpenAI `gpt-5.6-terra`, configured with low reasoning and low verbosity, selects tools and writes the patient response. The former Gemini responder, second model call, internal response-plan draft, and Google AI credential have been removed.
 
 The active graph is intentionally small: agent → tools when needed → agent → deterministic sanitizer → patient. Structured server tools still enforce emergency screening, service and doctor resolution, identity verification, slot validation, appointment ownership, explicit confirmation, and booking mutations. These safeguards remain outside the prompt so the model cannot bypass them.
 
@@ -41,7 +41,7 @@ Patient responses use the dominant conversation language, including formal Hijaz
 1. **Node.js** (v22+)
 2. **pnpm** (`corepack enable`)
 3. A hosted **Supabase** project.
-4. An **OpenAI API key** with access to `gpt-5.4-mini` and `text-embedding-3-large`.
+4. An **OpenAI API key** with access to `gpt-5.6-terra` and `text-embedding-3-large`.
 5. **Docker** only when building the backend container or, in the future, running a local Supabase stack.
 6. A **Meta Developer Account** only when enabling WhatsApp or Instagram.
 

@@ -14,17 +14,17 @@ import {
   isUnmatchedServiceSalesFollowUp,
 } from './pricing-intent.js';
 import {
-  getLatestCarePreflight,
-  getLatestActivePromotionList,
-  getLatestServiceResolution,
-  hasCurrentActivePromotionListResult,
-  hasCurrentResolveServiceResult,
-} from './pricing-results.js';
-import {
   renderActivePromotionsReply,
   renderGroundedSalesReply,
   renderSafetyReply,
 } from './pricing-renderer.js';
+import {
+  getLatestActivePromotionList,
+  getLatestCarePreflight,
+  getLatestServiceResolution,
+  hasCurrentActivePromotionListResult,
+  hasCurrentResolveServiceResult,
+} from './pricing-results.js';
 
 export {
   hasBroadOfferIntent,
@@ -41,7 +41,9 @@ export {
 export const getSalesResolutionToolRequirements = (messages: readonly BaseMessage[]) => {
   const intent = getEffectiveSalesIntent(messages);
   return {
-    includePricing: intent.price,
+    // A discount is meaningless without the base price, so a named-service offer
+    // question also needs pricing fetched even without an explicit price intent.
+    includePricing: intent.price || intent.offer,
     includeOffers: intent.offer,
     queryOverride: getUnmatchedServiceClarificationQuery(messages),
   };

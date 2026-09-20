@@ -1,20 +1,24 @@
 # WhatsApp AI Service-Business Booking System
 
 ## The Problem
+
 Traditional clinic booking systems feel slow, confusing, and impersonal. Patients want a simple way to ask questions, understand their options, and book appointments through a natural conversation instead of rigid forms and phone queues.
 
 ## The Solution (Project Description)
+
 An AI business coordinator that helps customers get approved information about services, find a qualified performing person, check live availability, and book through chat. The current reference deployment is a clinic, where customers are patients and performing people are doctors. The reusable database design also supports businesses such as salons without changing its core entities.
 
 ## The Goal
+
 The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-week timeline** to present to clients. The focus is on the core end-to-end user flow and a small operational footprint. Security, privacy, authorization, and failure-handling requirements are not optional “edge cases”; they are release criteria for every feature that handles patient data or changes appointments.
 
 ## Technology Stack & Libraries
+
 - **Backend Runtime & Language:** Node.js with strict TypeScript
 - **Backend Framework:** Express.js
 - **Frontend Stack:** React, Vite, Tailwind CSS v4, Recharts
 - **AI Orchestration:** LangChain with `@langchain/core`, `@langchain/openai`, and the configured responder model
-- **Primary LLM:** `gpt-5.4-mini` with low reasoning and low verbosity
+- **Primary LLM:** `gpt-5.6-terra` with low reasoning and low verbosity
 - **Database & Vector Store:** Supabase (PostgreSQL with `pgvector` enabled)
 - **Authentication:** Supabase Auth (for the Admin Dashboard)
 - **External Integrations:**
@@ -23,6 +27,7 @@ The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-we
 - **Hosting Environment:** Docker-compatible deployment such as Render, Railway, or a managed private server with HTTPS
 
 ## Architecture & MVP Strategy
+
 - **One Business per Database:** Each Supabase/PostgreSQL database belongs to exactly one business and contains exactly one location in the first release. The schema uses reusable terms, but it has no tenant, organization, membership, or separate location model.
 - **Clinic Reference Deployment:** The current deployment is a clinic, but clinic-only structured rules live in the optional `clinical` schema rather than shaping the reusable core.
 - **Simple Publication Model:** Catalog, clinical-rule, and RAG content has only `draft` or `approved` status. Runtime AI reads only approved rows. Any linked dashboard user may edit content and leave it approved for an immediate update or return it to draft for immediate removal; there is no second approval, replacement-version, or clinician-only workflow.
@@ -40,7 +45,9 @@ The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-we
   9. Respond through the official WhatsApp API.
 
 ## Guardrails & Constraints
+
 To ensure the MVP is shipped within the 3-week timeline, the following are strictly prohibited:
+
 - **NO Go or Python:** The codebase must remain entirely in TypeScript. We use a distinct `frontend/` and `backend/` folder structure, but it operates as a unified repository.
 - **NO Redis or Message Queues:** Store active conversation memory and durable workflow state directly inside PostgreSQL. Use the planned `engagement.webhook_events` and `engagement.notification_jobs` tables for deduplication, atomic claims, retries, and delivery state; do not add another queue/outbox table without a later approved database change.
 - **NO Custom Authentication:** Supabase Auth owns dashboard credentials, sessions, and authentication. Dashboard authorization comes from a matching `business.people.auth_user_id`, not from editable user metadata or a second authentication provider.
@@ -55,6 +62,7 @@ To ensure the MVP is shipped within the 3-week timeline, the following are stric
 - Promote code to `shared` only after two real features consume it. Do not use shared folders as a holding area for code with unclear ownership.
 
 ## Execution Phases
+
 1. **Phase 1 (Local AI & Knowledge Prototype):** Build approved-document ingestion with `pgvector` and expose a local Express API (`/api/chat`) to test structured-first answering plus approved RAG in isolation.
 2. **Phase 2 (WhatsApp Webhook Skeleton):** Integrate the Meta WhatsApp Cloud API to handle the webhook handshake and connect incoming WhatsApp messages directly to our Phase 1 AI logic.
 3. **Phase 3 (Reusable Booking Database):** Set up the domain schemas and tables defined in `docs/DATABASE_REFACTOR_PLAN.md`, including people, catalog, person-service qualifications, bookings, booking service lines, messaging, AI operations, and approved knowledge.

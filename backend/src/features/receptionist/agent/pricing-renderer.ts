@@ -223,33 +223,44 @@ export const renderGroundedSalesReply = (input: {
   const currency = resolution.service.currency?.trim() || 'SAR';
   const segments: string[] = [];
 
-  if (intent.price) {
-    if (typeof resolution.service.price === 'number' && Number.isFinite(resolution.service.price)) {
-      segments.push(
-        language === 'ar'
-          ? `السعر الثابت المعتمد لخدمة ${serviceName} هو ${formatAmount(
-              resolution.service.price,
-              currency,
-              language
-            )}.`
-          : `The approved fixed price for ${serviceName} is ${formatAmount(
-              resolution.service.price,
-              currency,
-              language
-            )}.`
-      );
-    } else {
-      segments.push(
-        language === 'ar'
-          ? `لا يوجد سعر منشور معتمد لخدمة ${serviceName} حالياً.`
-          : `There is no approved published price for ${serviceName}.`
-      );
+  const renderPriceLine = (): string | undefined => {
+    if (
+      typeof resolution.service?.price !== 'number' ||
+      !Number.isFinite(resolution.service.price)
+    ) {
+      return undefined;
     }
+    return language === 'ar'
+      ? `السعر الثابت المعتمد لخدمة ${serviceName} هو ${formatAmount(
+          resolution.service.price,
+          currency,
+          language
+        )}.`
+      : `The approved fixed price for ${serviceName} is ${formatAmount(
+          resolution.service.price,
+          currency,
+          language
+        )}.`;
+  };
+
+  if (intent.price) {
+    segments.push(
+      renderPriceLine() ??
+        (language === 'ar'
+          ? `لا يوجد سعر منشور معتمد لخدمة ${serviceName} حالياً.`
+          : `There is no approved published price for ${serviceName}.`)
+    );
   }
 
   if (intent.offer) {
     const promotions = (resolution.promotions ?? []).slice(0, 3);
     if (promotions.length) {
+      // A discount is meaningless without the base price, so show it even when
+      // the patient did not explicitly ask for the price.
+      if (!intent.price) {
+        const priceLine = renderPriceLine();
+        if (priceLine) segments.push(priceLine);
+      }
       const label = language === 'ar' ? 'العروض النشطة المعتمدة:' : 'Approved active promotions:';
       segments.push(
         `${label}\n${promotions

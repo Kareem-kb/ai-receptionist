@@ -63,9 +63,9 @@ describe('lean receptionist graph', () => {
     expect(prompt).not.toContain('Three options may use one flat hyphen list');
   });
 
-  it('uses one GPT-5.4-mini model and no responder model', () => {
+  it('uses one GPT-5.6 Terra model and no responder model', () => {
     const graph = readFileSync(new URL('./graph.ts', import.meta.url), 'utf8');
-    expect(graph).toContain("MODEL_NAME = 'gpt-5.4-mini'");
+    expect(graph).toContain("MODEL_NAME = 'gpt-5.6-terra'");
     expect(graph).toContain('useResponsesApi: true');
     expect(graph).toContain('bindTools(tools');
     expect(graph).toContain("tool_choice: 'list_services'");
