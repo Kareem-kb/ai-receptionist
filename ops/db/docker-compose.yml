@@ -1,0 +1,62 @@
+# Self-hosted PostgreSQL for ai-mind — DATA ONLY.
+# Authentication stays on Supabase cloud; no Supabase software runs here.
+#
+# Server layout (see ops runbook):
+#   /opt/ai-mind/db/docker-compose.yml   <- this file
+#   /opt/ai-mind/db/.env                 <- AI_MIND_DB_PASSWORD (never committed)
+#   /opt/ai-mind/postgres-data/          <- bind-mounted data directory
+#
+# The container joins the existing "ai-mind" Docker network created by the
+# backend deploy workflow; the backend reaches it at ai-mind-db:5432.
+# The host port is bound to loopback only (for SSH-tunnel admin access) and is
+# never reachable from the public internet.
+
+services:
+  db:
+    # Matches major_version = 17 in backend/supabase/config.toml.
+    # Ships pgvector; pgcrypto / uuid-ossp / btree_gist come with contrib.
+    image: pgvector/pgvector:pg17
+    container_name: ai-mind-db
+    restart: unless-stopped
+    init: true
+    environment:
+      POSTGRES_PASSWORD: ${AI_MIND_DB_PASSWORD:?create /opt/ai-mind/db/.env with AI_MIND_DB_PASSWORD=<secret>}
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - /opt/ai-mind/postgres-data:/var/lib/postgresql/data
+    networks:
+      - ai-mind
+    shm_size: 256mb
+    # Tuning preset for a ~4 GB RAM server sharing the box with the backend.
+    # 2 GB server: change to shared_buffers=256MB, effective_cache_size=768MB,
+    # maintenance_work_mem=64MB.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=1000
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  ai-mind:
+    external: true

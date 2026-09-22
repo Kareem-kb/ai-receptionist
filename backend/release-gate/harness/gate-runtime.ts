@@ -5,15 +5,6 @@ import type { QueryResultRow } from 'pg';
 import { expect } from 'vitest';
 import { provisionDisposableDatabase } from './disposable-database.js';
 
-/**
- * Boots the real receptionist against a disposable database so the release gate
- * can assert both the patient reply and the resulting database state.
- *
- * Every application module is loaded through a dynamic import after the gate has
- * rewritten DATABASE_URL, because the connection pool reads the environment once
- * at module initialization.
- */
-
 export interface GateSlot {
   doctorId: string;
   doctorName: string;
@@ -68,7 +59,6 @@ export interface GatePatient {
     visitReason: string;
   }) => Promise<string>;
 }
-
 export interface SameTurnGuardResult {
   proposalStatus: string;
   mutationRejected: boolean;

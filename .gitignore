@@ -18,3 +18,5 @@ dist/
 playwright-report/
 test-results/
 playwright-.auth/
+
+PRIVATE-SERVER-MIGRATION.md

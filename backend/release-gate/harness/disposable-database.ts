@@ -2,15 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
-/**
- * Provisions a throwaway PostgreSQL database for the release gate, applies the
- * declarative schema files plus the demo seed, and drops the database again.
- *
- * The gate deliberately refuses to reuse DATABASE_URL. It requires an explicit
- * RELEASE_GATE_ADMIN_DATABASE_URL that points at a server whose databases may
- * be created and dropped freely.
- */
-
 const DATABASE_NAME_PREFIX = 'ai_mind_release_gate_';
 const SAFE_DATABASE_NAME = /^ai_mind_release_gate_[0-9a-f]{12}$/;
 
