@@ -32,6 +32,14 @@ services:
     # Tuning preset for a ~4 GB RAM server sharing the box with the backend.
     # 2 GB server: change to shared_buffers=256MB, effective_cache_size=768MB,
     # maintenance_work_mem=64MB.
+    #
+    # max_connections is sized for the backend pool (DB_POOL_MAX=10) plus admin
+    # and monitoring headroom. Do not raise it to "be safe": every slot costs
+    # memory on a 3.8 GiB box, and the app never opens more than its pool.
+    #
+    # pg_stat_statements must be preloaded, so it has to be declared here rather
+    # than installed later. The extension itself is created per database:
+    #   CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA extensions;
     command:
       - postgres
       - -c
@@ -41,7 +49,9 @@ services:
       - -c
       - maintenance_work_mem=128MB
       - -c
-      - max_connections=100
+      - max_connections=30
+      - -c
+      - shared_preload_libraries=pg_stat_statements
       - -c
       - wal_compression=on
       - -c

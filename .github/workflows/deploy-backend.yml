@@ -73,7 +73,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Package backend workspace
-        run: tar -czf "backend-${GITHUB_SHA}.tar.gz" package.json pnpm-lock.yaml pnpm-workspace.yaml backend
+        run: tar -czf "backend-${GITHUB_SHA}.tar.gz" package.json pnpm-lock.yaml pnpm-workspace.yaml backend ops
 
       - name: Configure SSH
         env:
@@ -109,6 +109,15 @@ jobs:
           mkdir -p "$RELEASE"
           tar -xzf "$ARCHIVE" -C "$RELEASE"
           cd "$RELEASE"
+
+          # Publish the database ops files to their persistent home. The .env
+          # holding AI_MIND_DB_PASSWORD is created on the server and is not in
+          # the archive, so this never overwrites it. Guarded because releases
+          # predating the ops/ packaging do not contain the directory.
+          if [ -d "$RELEASE/ops/db" ]; then
+            mkdir -p /opt/ai-mind/db
+            cp -a "$RELEASE/ops/db/." /opt/ai-mind/db/
+          fi
 
           docker build --pull -f backend/Dockerfile -t "ai-mind-backend:${SHA}" .
 
