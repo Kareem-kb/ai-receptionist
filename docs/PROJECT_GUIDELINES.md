@@ -10,7 +10,7 @@ An AI business coordinator that helps customers get approved information about s
 
 ## The Goal
 
-The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-week timeline** to present to clients. The focus is on the core end-to-end user flow and a small operational footprint. Security, privacy, authorization, and failure-handling requirements are not optional “edge cases”; they are release criteria for every feature that handles patient data or changes appointments.
+The original goal was a **Minimum Viable Product (MVP)** within a **3-week timeline** to present to clients. That scope has shipped. The focus was the core end-to-end user flow and a small operational footprint. Security, privacy, authorization, and failure-handling requirements are not optional “edge cases”; they are release criteria for every feature that handles patient data or changes appointments.
 
 ## Technology Stack & Libraries
 
@@ -46,7 +46,7 @@ The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-we
 
 ## Guardrails & Constraints
 
-To ensure the MVP is shipped within the 3-week timeline, the following are strictly prohibited:
+These constraints still apply. The following are strictly prohibited:
 
 - **NO Go or Python:** The codebase must remain entirely in TypeScript. We use a distinct `frontend/` and `backend/` folder structure, but it operates as a unified repository.
 - **NO Redis or Message Queues:** Store active conversation memory and durable workflow state directly inside PostgreSQL. Use the planned `engagement.webhook_events` and `engagement.notification_jobs` tables for deduplication, atomic claims, retries, and delivery state; do not add another queue/outbox table without a later approved database change.
@@ -117,14 +117,20 @@ Before merging or deploying a security-sensitive change:
 - [ ] Database migrations run successfully on a clean database and through the reset/seed workflow.
 - [ ] Logs are checked for accidental patient PII and secrets.
 
-## Current Delivery Priority
+## Production Hardening Status
 
-The original five phases describe the product build history. The next phase is **Production Hardening**:
+The five execution phases above describe the build history and are complete. Production
+hardening was the next phase, and it is now largely implemented:
 
-1. Replace legacy metadata-role authorization with the trusted `auth.users` to `business.people.auth_user_id` relationship, and remove all fallback secrets.
-2. Make webhook deduplication, retries, reminders, and startup failures correct.
-3. Add strict input schemas, PII-safe logging, and calendar escaping.
-4. Make migrations deterministic and update reset/provisioning scripts.
-5. Restore green backend build/lint status and add the security regression suite.
+| #   | Item                                                                                                                             | Status                                                                                                                                                                  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Replace metadata-role authorization with the `auth.users` → `business.people.auth_user_id` relationship; remove fallback secrets | Done. Authorization reads the linked person record only, and a regression test asserts `app_metadata.role` grants nothing.                                              |
+| 2   | Correct webhook deduplication, retries, reminders, and startup failures                                                          | Done. `engagement.webhook_events` ledger, `FOR UPDATE SKIP LOCKED` job claims, and startup schema validation in `pool.ts`.                                              |
+| 3   | Strict input schemas, PII-safe logging, calendar escaping                                                                        | Done. Zod schemas on dashboard payloads, newline stripping before ICS interpolation, and telemetry tests asserting secrets never reach logs.                            |
+| 4   | Deterministic migrations and reset/provisioning scripts                                                                          | Done. Numbered declarative schemas are the source of truth, migrations are generated with `supabase db diff`, and `ops/db/provision.sh` mirrors the release-gate order. |
+| 5   | Green build/lint status and the security regression suite                                                                        | Done. `pnpm build`, `pnpm lint`, and `pnpm test` run in CI alongside a Playwright workflow.                                                                             |
 
-The MVP is complete only when the core user flow works **and** these production-hardening gates pass.
+Remaining open work is tracked per review rather than here. The Required Development Gates
+above still apply, and the opt-in release gate
+(`pnpm --filter @ai-mind/backend test:release-gate`) must pass against a disposable database
+before a release.

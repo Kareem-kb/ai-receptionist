@@ -4,9 +4,6 @@ export const CLINIC_CITY = 'Jeddah';
 // IANA does not define Asia/Jeddah; Saudi Arabia's canonical zone is Asia/Riyadh.
 export const JEDDAH_IANA_TIME_ZONE = 'Asia/Riyadh';
 export const DEFAULT_CLINIC_TIME_ZONE = JEDDAH_IANA_TIME_ZONE;
-// Compatibility alias for callers that intentionally use the Jeddah default.
-export const CLINIC_TIME_ZONE = DEFAULT_CLINIC_TIME_ZONE;
-export const CLINIC_UTC_OFFSET = '+03:00';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening';
 

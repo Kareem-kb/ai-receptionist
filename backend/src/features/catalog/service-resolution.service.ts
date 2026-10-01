@@ -139,8 +139,6 @@ export const inferDepartmentFromText = (query: string): string | undefined => {
   return undefined;
 };
 
-export const inferCategoryFromText = inferDepartmentFromText;
-
 export const resolveCatalogDepartmentFromText = async (
   query: string
 ): Promise<string | undefined> => {

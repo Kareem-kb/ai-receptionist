@@ -1,8 +1,5 @@
 import axios from 'axios';
-import type {
-  ChannelAdapter,
-  SendTextResult,
-} from '@/features/messaging/channels/channel.types.js';
+import type { SendTextResult } from '@/features/messaging/channels/channel.types.js';
 import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 
 const graphVersion = () => process.env.META_GRAPH_API_VERSION || 'v19.0';
@@ -27,11 +24,6 @@ export const sendInstagramMessage = async (
     }
   );
   return { providerMessageId: response.data.message_id };
-};
-
-export const instagramAdapter: ChannelAdapter = {
-  channel: 'instagram',
-  sendText: sendInstagramMessage,
 };
 
 interface InstagramWebhookPayload {

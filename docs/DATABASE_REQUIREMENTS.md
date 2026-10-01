@@ -51,7 +51,7 @@ The database **must be genuine PostgreSQL** (14+; validated against 15/16-class 
 
 ## 4. Data Model
 
-**7 domain schemas · 26 domain tables · 5 views · ~15 SQL functions · 24 triggers · 34 RLS policies · 4 agent-managed checkpoint tables**
+**7 domain schemas · 26 domain tables · 4 views · 16 SQL functions · 28 triggers · 8 RLS policies · 4 agent-managed checkpoint tables**
 
 ### 4.1 `business` — identity, configuration, audit (3 tables)
 
@@ -88,7 +88,7 @@ Views expose only approved services and currently-active promotions. The AI quot
 
 **Lifecycle automation.** Booking triggers keep the notification queue in sync automatically: confirming schedules a reminder 12 h before the visit; rescheduling or cancelling cancels and re-arms it; completing queues a review request.
 
-### 4.4 `engagement` — patients, conversations, messaging (5 tables)
+### 4.4 `engagement` — patients, conversations, messaging (6 tables)
 
 | Table | Purpose | Database-enforced business logic |
 |---|---|---|
@@ -100,6 +100,11 @@ Views expose only approved services and currently-active promotions. The AI quot
 | `notification_jobs` | Scheduled reminders and review requests | Unique per (booking, job type, scheduled time); status/attempt/sent consistency CHECKs; partial index on pending jobs for the due-queue |
 
 Due jobs are claimed by workers through a `FOR UPDATE SKIP LOCKED` function — safe under multiple concurrent workers, no double sends.
+
+> **File layout note:** `messages` and `notification_jobs` are `engagement` tables, but they
+> are created in `supabase/schemas/50_automation.sql` next to the automation tables they
+> feed — not in `40_engagement.sql`. Counting tables per schema file will undercount
+> `engagement` by two.
 
 ### 4.5 `automation` — AI run tracking and request resolution (3 tables)
 

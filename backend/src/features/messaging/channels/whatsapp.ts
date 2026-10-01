@@ -1,8 +1,5 @@
 import axios from 'axios';
-import type {
-  ChannelAdapter,
-  SendTextResult,
-} from '@/features/messaging/channels/channel.types.js';
+import type { SendTextResult } from '@/features/messaging/channels/channel.types.js';
 import { pool } from '@/platform/database/pool.js';
 import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
 import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
@@ -190,11 +187,6 @@ export const sendWhatsAppReviewRequest = async (
     { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
-};
-
-export const whatsappAdapter: ChannelAdapter = {
-  channel: 'whatsapp',
-  sendText: sendWhatsAppMessage,
 };
 
 interface MetaWebhookPayload {

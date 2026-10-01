@@ -46,9 +46,18 @@ supabase db reset --local
 supabase status -o env
 ```
 
-`db reset --local` rebuilds the database from
-`supabase/migrations/20260725151951_initial_schema.sql`, then loads
-`supabase/seed.sql`. Never add `--linked` and never pass a production database
+`db reset --local` replays **every migration in `supabase/migrations/` in
+timestamp order**, then loads `supabase/seed.sql`. All four migration files are
+required; none of them is optional:
+
+| Migration                                                  | Change                                                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `20260725151951_initial_schema.sql`                        | Baseline: every table, view, function, trigger, policy                               |
+| `20260906140000_add_dashboard_roles.sql`                   | Adds `business.people.dashboard_role`                                                |
+| `20260906143000_remove_profile_whatsapp_account_id.sql`    | Drops `business.profile.whatsapp_account_id`                                         |
+| `20260906150000_separate_doctors_from_dashboard_users.sql` | One-time `UPDATE` separating doctors from dashboard users, plus its CHECK constraint |
+
+Never add `--linked` and never pass a production database
 URL to the reset command.
 
 Use the `API_URL`, `ANON_KEY`, and `DB_URL` printed by the status command for
