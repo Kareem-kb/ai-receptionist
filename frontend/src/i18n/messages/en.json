@@ -327,7 +327,6 @@
       "confirm_phone_verification": "Checked the verification code and linked the customer identity."
     },
     "healthTitle": "System health needs attention",
-    "healthKnowledgeEmpty": "The knowledge base is empty. Run the ingestion job before relying on clinic answers.",
     "healthStuckRuns_zero": "No AI runs have been stuck for more than five minutes.",
     "healthStuckRuns_one": "One AI run is stuck for more than five minutes.",
     "healthStuckRuns_two": "Two AI runs are stuck for more than five minutes.",

@@ -1,27 +1,61 @@
 import { pool } from '@/platform/database/pool.js';
 
-export type ClinicOperationsTopic =
-  | 'all'
-  | 'hours'
-  | 'location'
-  | 'parking'
-  | 'booking_policy';
+export type ClinicOperationsTopic = 'all' | 'hours' | 'location' | 'parking' | 'booking_policy';
 
-export const getClinicIdentity = async () => {
-  const profile = await pool.query<{ name: string; timezone: string }>(
-    `SELECT name, timezone
-     FROM business.profile
-     WHERE id = 1`
-  );
-  if (!profile.rowCount) throw new Error('business.profile is not configured.');
-  return {
-    name: profile.rows[0].name,
-    timezone: profile.rows[0].timezone,
-  };
+interface OpeningHourRow {
+  day_of_week: number;
+  start_local: string;
+  end_local: string;
+}
+
+interface ClosureRow {
+  closed_on: string;
+  reason: string | null;
+}
+
+export interface ClinicSettings {
+  business_type: string;
+  name: string;
+  currency: string;
+  default_language: string;
+  timezone: string;
+  phone: string | null;
+  address_text: string | null;
+  map_url: string | null;
+  parking_text: string | null;
+  booking_horizon_days: number;
+  slot_interval_minutes: number;
+  updated_at: Date;
+  openingHours: OpeningHourRow[];
+  upcomingClosures: ClosureRow[];
+}
+
+interface ClinicProfileRow extends Omit<ClinicSettings, 'openingHours' | 'upcomingClosures'> {
+  opening_hours: OpeningHourRow[];
+  upcoming_closures: ClosureRow[];
+}
+
+//
+// Only those three admin routes write this data, so the TTL is a fallback for the
+// common case where nobody is editing rather than the path an edit takes.
+const DEFAULT_CLINIC_CACHE_TTL_MS = 5 * 60_000;
+
+const clinicCacheTtlMs = (): number => {
+  const configured = Number(process.env.CLINIC_CACHE_TTL_SECONDS);
+  return Number.isFinite(configured) && configured >= 0
+    ? configured * 1000
+    : DEFAULT_CLINIC_CACHE_TTL_MS;
 };
 
-export const getClinicSettings = async () => {
-  const profile = await pool.query(
+let clinicSettingsCache: { settings: ClinicSettings; expiresAt: number } | undefined;
+
+/** Drops the cached profile so a freshly saved admin change is served immediately. */
+export const invalidateClinicProfileCache = (): void => {
+  clinicSettingsCache = undefined;
+};
+
+const loadClinicSettings = async (): Promise<ClinicSettings> => {
+  const profile = await pool.query<ClinicProfileRow>(
     `SELECT
        profile.business_type,
        profile.name,
@@ -66,15 +100,33 @@ export const getClinicSettings = async () => {
      WHERE profile.id = 1`
   );
   if (!profile.rowCount) throw new Error('business.profile is not configured.');
-  const { opening_hours: openingHours, upcoming_closures: upcomingClosures, ...settings } =
-    profile.rows[0];
+  const {
+    opening_hours: openingHours,
+    upcoming_closures: upcomingClosures,
+    ...settings
+  } = profile.rows[0];
   return {
-    settings: {
-      ...settings,
-      openingHours,
-      upcomingClosures,
-    },
-    source: 'database' as const,
+    ...settings,
+    openingHours,
+    upcomingClosures,
+  };
+};
+
+export const getClinicSettings = async () => {
+  const cached = clinicSettingsCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return { settings: cached.settings, source: 'database' as const };
+  }
+  const settings = await loadClinicSettings();
+  clinicSettingsCache = { settings, expiresAt: Date.now() + clinicCacheTtlMs() };
+  return { settings, source: 'database' as const };
+};
+
+export const getClinicIdentity = async () => {
+  const { settings } = await getClinicSettings();
+  return {
+    name: settings.name,
+    timezone: settings.timezone,
   };
 };
 

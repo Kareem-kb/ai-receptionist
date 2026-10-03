@@ -360,7 +360,7 @@ export const inferIntentFromTools = (toolNames: string[]): string => {
     toolNames.includes('confirm_phone_verification')
   )
     return 'identity_verification';
-  if (toolNames.includes('search_clinic_knowledge_base')) return 'information';
+  if (toolNames.includes('get_clinic_operations')) return 'information';
   return 'other';
 };
 

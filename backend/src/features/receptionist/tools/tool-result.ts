@@ -1,3 +1,5 @@
+import { recordValue } from '@/features/receptionist/message-scan.js';
+
 export interface AgentToolError {
   code: string;
   message: string;
@@ -46,11 +48,6 @@ const safeMessages: Record<string, string> = {
   verification_not_configured: 'Phone verification is not currently configured.',
   verification_start_failed: 'Phone verification could not be started.',
 };
-
-const recordValue = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 
 export const toolSuccess = <T>(
   status: string,

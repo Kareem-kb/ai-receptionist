@@ -345,8 +345,6 @@ export const getDashboardInsights = async (range: InsightsRange) => {
     ),
     pool.query(
       `SELECT
-         (SELECT count(*)::int FROM knowledge.document_chunks) AS knowledge_chunks,
-         (SELECT max(updated_at) FROM knowledge.documents) AS last_knowledge_ingestion,
          (
            SELECT count(*)::int
            FROM automation.ai_runs

@@ -1,5 +1,6 @@
 import { isExplicitConfirmation } from '@/features/appointments/appointment-safety.js';
-import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { AIMessage, type BaseMessage } from '@langchain/core/messages';
+import { isToolMessageNamed, latestHumanIndex, messageText, recordValue } from '../message-scan.js';
 
 /**
  * Carries a pending booking, cancellation, or reschedule proposal's identity
@@ -25,25 +26,6 @@ const mutationToolNames = [
   'cancel_appointment',
   'reschedule_appointment',
 ] as const;
-
-const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
-const messageText = (message: BaseMessage | undefined): string =>
-  typeof message?.content === 'string' ? message.content : '';
-
-const recordValue = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-
-const isToolMessageNamed = (message: BaseMessage, name: string): boolean =>
-  (message instanceof ToolMessage || message._getType() === 'tool') &&
-  (message as ToolMessage & { name?: string }).name === name;
 
 const unwrapProposal = (value: string): PendingMutationProposal | undefined => {
   try {

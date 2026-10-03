@@ -1,6 +1,4 @@
 import { Router, type Request, type Response } from 'express';
-import { createHash } from 'node:crypto';
-import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { z } from 'zod';
 import {
   authenticatedPerson,
@@ -8,7 +6,7 @@ import {
 } from '@/platform/auth/auth.middleware.js';
 import { pool } from '@/platform/database/pool.js';
 import { withTransaction } from '@/platform/database/transaction.js';
-import { embedKnowledgeDocuments } from '@/platform/database/vector-store.js';
+import { invalidateClinicProfileCache } from '@/features/clinic/clinic.service.js';
 
 export const catalogDashboardRouter = Router();
 
@@ -60,13 +58,6 @@ const clinicalRuleInput = z.object({
   ruleType: z.enum(['preparation', 'eligibility', 'restriction', 'aftercare', 'warning']),
   ruleText: z.string().trim().max(4000).nullable().optional(),
   ruleData: z.record(z.string(), z.unknown()).default({}),
-  publicationStatus: publicationStatus.default('draft'),
-});
-const knowledgeDocumentInput = z.object({
-  documentType: z.string().trim().min(1).max(120),
-  serviceId: z.string().uuid().nullable().optional(),
-  personId: z.string().uuid().nullable().optional(),
-  sourceContent: z.string().trim().min(1).max(100_000),
   publicationStatus: publicationStatus.default('draft'),
 });
 const businessProfileInput = z.object({
@@ -127,7 +118,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
       people,
       qualifications,
       personWorkingHours,
-      knowledgeDocuments,
       clinicalRules,
     ] = await Promise.all([
       pool.query(
@@ -194,12 +184,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
           ORDER BY person_id, day_of_week, start_local`
       ),
       pool.query(
-        `SELECT id, document_type, service_id, person_id, source_content,
-                content_hash, publication_status, created_at, updated_at
-           FROM knowledge.documents
-          ORDER BY updated_at DESC, id`
-      ),
-      pool.query(
         `SELECT id, service_id, rule_type, rule_text, rule_data,
                 publication_status, created_at, updated_at
            FROM clinical.service_rules
@@ -219,7 +203,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
       people: people.rows,
       personServices: qualifications.rows,
       personWorkingHours: personWorkingHours.rows,
-      knowledgeDocuments: knowledgeDocuments.rows,
       clinicalRules: clinicalRules.rows,
     });
   } catch (error) {
@@ -266,6 +249,7 @@ catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (re
         ),
       actorId(req)
     );
+    invalidateClinicProfileCache();
     res.json(result.rows[0]);
   } catch (error) {
     console.error('Failed to update business profile:', error);
@@ -307,6 +291,7 @@ catalogDashboardRouter.put('/catalog/opening-hours', requireCatalogAccess, async
           ORDER BY day_of_week, start_local`
       );
     }, actorId(req));
+    invalidateClinicProfileCache();
     res.json({ openingHours: result.rows });
   } catch (error) {
     console.error('Failed to save opening hours:', error);
@@ -343,6 +328,7 @@ catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req
           ORDER BY closed_on`
       );
     }, actorId(req));
+    invalidateClinicProfileCache();
     res.json({ closures: result.rows });
   } catch (error) {
     console.error('Failed to save closure dates:', error);
@@ -801,124 +787,6 @@ catalogDashboardRouter.delete(
       actorId(req)
     );
     if (!result.rowCount) return void res.status(404).json({ error: 'Rule not found' });
-    res.json(result.rows[0]);
-  }
-);
-
-const saveKnowledgeDocument = async (req: Request, res: Response, id?: string) => {
-  const parsed = knowledgeDocumentInput.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
-  try {
-    const splitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 1000,
-      chunkOverlap: 200,
-    });
-    const chunks = await splitter.splitText(parsed.data.sourceContent);
-    const embeddings = await embedKnowledgeDocuments(chunks);
-    const contentHash = createHash('sha256').update(parsed.data.sourceContent).digest('hex');
-    const document = await withTransaction(async (client) => {
-      const result = id
-        ? await client.query(
-            `UPDATE knowledge.documents
-           SET document_type=$2,
-               service_id=$3,
-               person_id=$4,
-               source_content=$5,
-               content_hash=$6,
-               publication_status=$7
-           WHERE id=$1
-           RETURNING *`,
-            [
-              id,
-              parsed.data.documentType,
-              parsed.data.serviceId ?? null,
-              parsed.data.personId ?? null,
-              parsed.data.sourceContent,
-              contentHash,
-              parsed.data.publicationStatus,
-            ]
-          )
-        : await client.query(
-            `INSERT INTO knowledge.documents (
-             document_type,
-             service_id,
-             person_id,
-             source_content,
-             content_hash,
-             publication_status
-           ) VALUES ($1,$2,$3,$4,$5,$6)
-           RETURNING *`,
-            [
-              parsed.data.documentType,
-              parsed.data.serviceId ?? null,
-              parsed.data.personId ?? null,
-              parsed.data.sourceContent,
-              contentHash,
-              parsed.data.publicationStatus,
-            ]
-          );
-      if (!result.rowCount) return null;
-      const documentId = result.rows[0].id;
-      await client.query('DELETE FROM knowledge.document_chunks WHERE document_id=$1', [
-        documentId,
-      ]);
-      if (chunks.length) {
-        await client.query(
-          `INSERT INTO knowledge.document_chunks (
-             document_id,
-             ordinal,
-             content,
-             embedding
-           )
-           SELECT $1,
-                  input.ordinality::integer,
-                  input.content,
-                  input.embedding::extensions.vector
-           FROM unnest(
-             $2::text[],
-             $3::text[]
-           ) WITH ORDINALITY AS input(content, embedding, ordinality)`,
-          [documentId, chunks, embeddings.map((embedding) => `[${embedding.join(',')}]`)]
-        );
-      }
-      return { ...result.rows[0], chunkCount: chunks.length };
-    }, actorId(req));
-    if (!document) return void res.status(404).json({ error: 'Knowledge document not found' });
-    res.status(id ? 200 : 201).json(document);
-  } catch (error) {
-    console.error('Failed to save knowledge document:', error);
-    res.status(409).json({ error: 'Knowledge document could not be saved' });
-  }
-};
-
-catalogDashboardRouter.post(
-  '/catalog/knowledge-documents',
-  requireCatalogAccess,
-  (req, res) => void saveKnowledgeDocument(req, res)
-);
-catalogDashboardRouter.patch(
-  '/catalog/knowledge-documents/:id',
-  requireCatalogAccess,
-  (req, res) => {
-    const id = idSchema.safeParse(req.params.id);
-    if (!id.success) return void res.status(400).json({ error: 'Invalid document ID' });
-    void saveKnowledgeDocument(req, res, id.data);
-  }
-);
-catalogDashboardRouter.delete(
-  '/catalog/knowledge-documents/:id',
-  requireCatalogAccess,
-  async (req, res) => {
-    const id = idSchema.safeParse(req.params.id);
-    if (!id.success) return void res.status(400).json({ error: 'Invalid document ID' });
-    const result = await withTransaction(
-      (client) =>
-        client.query('DELETE FROM knowledge.documents WHERE id=$1 RETURNING id', [id.data]),
-      actorId(req)
-    );
-    if (!result.rowCount) {
-      return void res.status(404).json({ error: 'Knowledge document not found' });
-    }
     res.json(result.rows[0]);
   }
 );

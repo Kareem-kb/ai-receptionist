@@ -56,7 +56,6 @@ const data: CatalogDashboardData = {
   people: [],
   personServices: [],
   personWorkingHours: [],
-  knowledgeDocuments: [],
   clinicalRules: [],
 };
 

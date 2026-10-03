@@ -1,4 +1,5 @@
-import { HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { latestHumanIndex, messageText } from '../message-scan.js';
 
 /**
  * Detects a question ABOUT a doctor (their specialty, background, or who treats
@@ -21,13 +22,6 @@ export const hasDoctorRoutingIntent = (text: string): boolean =>
   englishDoctorByNameInfoIntent.test(text) ||
   arabicDoctorByNameInfoIntent.test(text);
 
-const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
 export const hasDoctorRoutingResult = (messages: readonly BaseMessage[]): boolean => {
   const humanIndex = latestHumanIndex(messages);
   return (
@@ -43,10 +37,6 @@ export const hasDoctorRoutingResult = (messages: readonly BaseMessage[]): boolea
 export const shouldForceDoctorRouting = (messages: readonly BaseMessage[]): boolean => {
   const humanIndex = latestHumanIndex(messages);
   if (humanIndex < 0) return false;
-  const text = messages[humanIndex].content;
-  if (typeof text !== 'string' || !hasDoctorRoutingIntent(text)) {
-    return false;
-  }
-
+  if (!hasDoctorRoutingIntent(messageText(messages[humanIndex]))) return false;
   return !hasDoctorRoutingResult(messages);
 };

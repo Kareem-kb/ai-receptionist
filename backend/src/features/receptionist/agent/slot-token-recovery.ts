@@ -1,5 +1,6 @@
 import { verifySlotToken } from '@/features/appointments/appointment-safety.js';
-import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { AIMessage, type BaseMessage } from '@langchain/core/messages';
+import { isToolMessageNamed, latestHumanIndex, messageText, recordValue } from '../message-scan.js';
 
 /**
  * The signed slotToken is a long opaque string the model must copy verbatim
@@ -15,25 +16,6 @@ import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langcha
  * wrong slot. A legitimately expired token from an earlier turn is
  * untouched: this only looks within the current turn's own tool results.
  */
-
-const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
-const messageText = (message: BaseMessage | undefined): string =>
-  typeof message?.content === 'string' ? message.content : '';
-
-const recordValue = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-
-const isToolMessageNamed = (message: BaseMessage, name: string): boolean =>
-  (message instanceof ToolMessage || message._getType() === 'tool') &&
-  (message as ToolMessage & { name?: string }).name === name;
 
 const findUnambiguousCurrentTurnSlotToken = (
   messages: readonly BaseMessage[]

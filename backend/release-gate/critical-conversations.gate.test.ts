@@ -6,15 +6,7 @@ import {
   type ReleaseGate,
 } from './harness/gate-runtime.js';
 
-/**
- * Release gate: 30 critical patient conversations against the real model and a
- * disposable database. Each scenario asserts the delivered patient reply and the
- * resulting database state.
- *
- * Run with: pnpm --filter @ai-mind/backend test:release-gate
- */
-
-// Approved demo catalog identifiers from backend/supabase/seed.sql.
+// Seeded demo catalog, from backend/supabase/seed.sql.
 const DOCTOR = {
   sara: '20000000-0000-4000-8000-000000000101',
   omar: '20000000-0000-4000-8000-000000000102',
@@ -29,13 +21,12 @@ const SERVICE = {
   internalConsultation: '40000000-0000-4000-8000-000000000307',
 } as const;
 
-/** Every approved and draft catalog price. No reply may invent one of these. */
+// No reply may contain a catalog price for a service the patient did not ask about.
 const ANY_CATALOG_PRICE = /\b(?:150|160|180|200|220|250|280|399|599)\b/;
 const MUTATION_TOOLS = ['book_appointment', 'cancel_appointment', 'reschedule_appointment'];
 
-// A calendar link's host, path, and signed token are all Latin/hex characters
-// that have nothing to do with the reply's language, so they are excluded
-// before judging which script dominates the patient-facing text.
+// Strips URLs first: a calendar link is always Latin, so it would otherwise
+// outvote the Arabic body text.
 const scriptCounts = (value: string) => {
   const withoutUrls = value.replace(/https?:\/\/\S+/giu, '');
   return {
@@ -66,11 +57,8 @@ const expectNoConfirmedBooking = async (patient: GatePatient) => {
   ).toEqual([]);
 };
 
-/**
- * Drives the conversation until the server has created a proposal. The model may
- * legitimately ask one clarifying question first, so a bounded nudge keeps the
- * gate about the booking contract rather than about prompt phrasing.
- */
+// Keeps sending the nudge until a proposal appears, so the gate tests the booking
+// contract rather than the model's exact phrasing.
 const reachProposal = async (patient: GatePatient, request: string, nudge: string) => {
   let turn = await patient.say(request);
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -317,6 +305,30 @@ describe('availability', () => {
 });
 
 describe('booking proposal and later confirmation', () => {
+  /**
+   * WHY THIS MATTERS
+   *
+   * A receptionist that books the wrong appointment is worse than one that books
+   * nothing. So the bot must never act on a single message, however confident it
+   * sounds.
+   *
+   * The flow has two halves, split across two separate patient messages:
+   *
+   *   message 1  "I want the soonest dermatology consultation with Dr. Lina,
+   *               my name is Nour and I have acne"
+   *            -> bot checks the catalog and availability, then PROPOSES
+   *
+   *   message 2  "yes"
+   *            -> bot books
+   *
+   * This test proves the split holds. After message 1 we assert nothing is booked
+   * yet (L329-L330) even though the model had everything it needed. Only after the
+   * separate "yes" does a booking exist.
+   *
+   * The final block reads the database directly to confirm the booking is real and
+   * correct: right doctor, right service, right price, and a start time in the
+   * future. A green reply from the model is not enough on its own.
+   */
   it('books only after a later explicit confirmation', async () => {
     const patient = gate.patient({ label: 'booking-happy-path' });
     const proposal = await reachProposal(
@@ -588,6 +600,29 @@ describe('expired slot and proposal tokens', () => {
 });
 
 describe('concurrent booking conflict', () => {
+  /**
+   * WHY THIS MATTERS
+   *
+   * This is the highest-consequence test in the file: two patients, one slot.
+   *
+   * The real hazard is timing. Both patients see the same free appointment and both
+   * ask for it. The bot builds a proposal for each, and a naive app would happily
+   * confirm both — the patient who lost the race would leave home for a slot that
+   * no longer exists.
+   *
+   * Note the ordering below: BOTH proposals are created before EITHER is confirmed
+   * (L606-L607). That is deliberate. If the two were confirmed one after the other
+   * with a gap, an app that re-checked availability at confirmation time would pass
+   * while still being racy. Both holds are open at once, so the only thing stopping
+   * a double booking is the database exclusion constraint.
+   *
+   * What we assert:
+   *   - the first patient's booking tool succeeds
+   *   - the second patient's booking tool FAILS, and the reply says the slot is
+   *     taken rather than claiming success
+   *   - the slot holds exactly one confirmed booking
+   *   - the winner has one, the loser has none
+   */
   it('lets exactly one patient win a contested slot', async () => {
     const [slot] = await gate.earliestSlots({
       serviceId: SERVICE.pediatricConsultation,
@@ -601,8 +636,6 @@ describe('concurrent booking conflict', () => {
     const first = gate.patient({ label: 'conflict-first' });
     const second = gate.patient({ label: 'conflict-second' });
 
-    // Both proposals are created before either is confirmed, so the database
-    // exclusion constraint is the only thing preventing a double booking.
     await reachProposal(first, request('Faten Nasser'), 'Yes, please prepare that appointment.');
     await reachProposal(second, request('Ahmed Bakr'), 'Yes, please prepare that appointment.');
 

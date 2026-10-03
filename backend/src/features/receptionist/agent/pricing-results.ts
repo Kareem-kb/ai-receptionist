@@ -1,10 +1,5 @@
-import {
-  AIMessage,
-  HumanMessage,
-  SystemMessage,
-  ToolMessage,
-  type BaseMessage,
-} from '@langchain/core/messages';
+import { AIMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { isToolMessageNamed, latestHumanIndex, messageText, recordValue } from '../message-scan.js';
 
 export interface CarePreflight {
   urgency?: 'emergency' | 'urgent' | 'routine';
@@ -69,21 +64,6 @@ export interface ActivePromotionList {
 
 const carePreflightPrefix = '[Deterministic Care Preflight] ';
 
-const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
-const messageText = (message: BaseMessage | undefined): string =>
-  typeof message?.content === 'string' ? message.content : '';
-
-const recordValue = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-
 export const unwrapServiceResolution = (value: string): ServiceResolution | undefined => {
   try {
     const parsed = recordValue(JSON.parse(value));
@@ -126,78 +106,62 @@ export const getLatestCarePreflight = (
   return undefined;
 };
 
-const isResolveServiceMessage = (message: BaseMessage): message is ToolMessage =>
-  (message instanceof ToolMessage || message._getType() === 'tool') &&
-  (message as ToolMessage & { name?: string }).name === 'resolve_service';
-
-const isActivePromotionListMessage = (message: BaseMessage): message is ToolMessage =>
-  (message instanceof ToolMessage || message._getType() === 'tool') &&
-  (message as ToolMessage & { name?: string }).name === 'list_active_promotions';
-
-export const hasCurrentResolveServiceResult = (messages: readonly BaseMessage[]): boolean => {
+const hasCurrentToolResult = (messages: readonly BaseMessage[], toolName: string): boolean => {
   const humanIndex = latestHumanIndex(messages);
-  return humanIndex >= 0 && messages.slice(humanIndex + 1).some(isResolveServiceMessage);
+  return (
+    humanIndex >= 0 &&
+    messages.slice(humanIndex + 1).some((message) => isToolMessageNamed(message, toolName))
+  );
 };
 
-export const hasCurrentActivePromotionListResult = (messages: readonly BaseMessage[]): boolean => {
+/**
+ * Finds the tool result belonging to the most recent call of `toolName` made
+ * after the latest patient turn, so a result can never be borrowed from a
+ * different call in the same turn.
+ */
+const latestToolResult = <T>(
+  messages: readonly BaseMessage[],
+  toolName: string,
+  unwrap: (value: string) => T | undefined
+): T | undefined => {
   const humanIndex = latestHumanIndex(messages);
-  return humanIndex >= 0 && messages.slice(humanIndex + 1).some(isActivePromotionListMessage);
+  let callIds = new Set<string>();
+  let callIndex = -1;
+  for (let index = messages.length - 1; index > humanIndex; index -= 1) {
+    const message = messages[index];
+    if (!(message instanceof AIMessage) && message._getType() !== 'ai') continue;
+    const calls = ((message as AIMessage).tool_calls ?? []).filter(
+      (call) => call.name === toolName && typeof call.id === 'string'
+    );
+    if (!calls.length) continue;
+    callIds = new Set(calls.map((call) => call.id as string));
+    callIndex = index;
+    break;
+  }
+  if (callIndex < 0) return undefined;
+
+  for (let index = callIndex + 1; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!isToolMessageNamed(message, toolName)) continue;
+    const callId = (message as ToolMessage & { tool_call_id?: string }).tool_call_id;
+    if (!callId || !callIds.has(callId)) continue;
+    return unwrap(messageText(message));
+  }
+  return undefined;
 };
+
+export const hasCurrentResolveServiceResult = (messages: readonly BaseMessage[]): boolean =>
+  hasCurrentToolResult(messages, 'resolve_service');
+
+export const hasCurrentActivePromotionListResult = (messages: readonly BaseMessage[]): boolean =>
+  hasCurrentToolResult(messages, 'list_active_promotions');
 
 export const getLatestServiceResolution = (
   messages: readonly BaseMessage[]
-): ServiceResolution | undefined => {
-  const humanIndex = latestHumanIndex(messages);
-  let callIds = new Set<string>();
-  let callIndex = -1;
-  for (let index = messages.length - 1; index > humanIndex; index -= 1) {
-    const message = messages[index];
-    if (!(message instanceof AIMessage) && message._getType() !== 'ai') continue;
-    const calls = ((message as AIMessage).tool_calls ?? []).filter(
-      (call) => call.name === 'resolve_service' && typeof call.id === 'string'
-    );
-    if (!calls.length) continue;
-    callIds = new Set(calls.map((call) => call.id as string));
-    callIndex = index;
-    break;
-  }
-  if (callIndex < 0) return undefined;
-
-  for (let index = callIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (!isResolveServiceMessage(message)) continue;
-    const callId = (message as ToolMessage & { tool_call_id?: string }).tool_call_id;
-    if (!callId || !callIds.has(callId)) continue;
-    return unwrapServiceResolution(messageText(message));
-  }
-  return undefined;
-};
+): ServiceResolution | undefined =>
+  latestToolResult(messages, 'resolve_service', unwrapServiceResolution);
 
 export const getLatestActivePromotionList = (
   messages: readonly BaseMessage[]
-): ActivePromotionList | undefined => {
-  const humanIndex = latestHumanIndex(messages);
-  let callIds = new Set<string>();
-  let callIndex = -1;
-  for (let index = messages.length - 1; index > humanIndex; index -= 1) {
-    const message = messages[index];
-    if (!(message instanceof AIMessage) && message._getType() !== 'ai') continue;
-    const calls = ((message as AIMessage).tool_calls ?? []).filter(
-      (call) => call.name === 'list_active_promotions' && typeof call.id === 'string'
-    );
-    if (!calls.length) continue;
-    callIds = new Set(calls.map((call) => call.id as string));
-    callIndex = index;
-    break;
-  }
-  if (callIndex < 0) return undefined;
-
-  for (let index = callIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (!isActivePromotionListMessage(message)) continue;
-    const callId = (message as ToolMessage & { tool_call_id?: string }).tool_call_id;
-    if (!callId || !callIds.has(callId)) continue;
-    return unwrapActivePromotionList(messageText(message));
-  }
-  return undefined;
-};
+): ActivePromotionList | undefined =>
+  latestToolResult(messages, 'list_active_promotions', unwrapActivePromotionList);

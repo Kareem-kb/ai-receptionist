@@ -70,22 +70,26 @@ const publicSlot = (
   service: ServiceSchedule,
   serviceId: string,
   timeZone: string
-) => ({
-  doctorId: row.doctor_id,
-  doctorName: row.doctor_name,
-  doctorRank: row.doctor_rank,
-  department: row.department,
-  date: getClinicYmd(new Date(row.start_time), timeZone),
-  time: formatClinicTime(row.start_time, timeZone),
-  startTime: new Date(row.start_time).toISOString(),
-  durationMinutes: service.durationMinutes,
-  slotToken: createSlotToken({
+) => {
+  const start = new Date(row.start_time);
+  const startTime = start.toISOString();
+  return {
     doctorId: row.doctor_id,
-    startTime: new Date(row.start_time).toISOString(),
+    doctorName: row.doctor_name,
+    doctorRank: row.doctor_rank,
+    department: row.department,
+    date: getClinicYmd(start, timeZone),
+    time: formatClinicTime(start, timeZone),
+    startTime,
     durationMinutes: service.durationMinutes,
-    serviceId,
-  }),
-});
+    slotToken: createSlotToken({
+      doctorId: row.doctor_id,
+      startTime,
+      durationMinutes: service.durationMinutes,
+      serviceId,
+    }),
+  };
+};
 
 export const checkAvailability = async (input: CheckAvailabilityInput) => {
   try {
@@ -115,7 +119,8 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       : undefined;
     if (input.date && !resolvedDate) return { ok: false, status: 'invalid_date' };
 
-    const service = await getServiceSchedule(input.serviceId);
+    const serviceId = input.serviceId;
+    const service = await getServiceSchedule(serviceId);
     if (!service) {
       return { ok: false, status: 'service_not_approved', choices: [] };
     }
@@ -316,7 +321,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         targetDate,
         searchEnd,
         service.durationMinutes,
-        input.serviceId,
+        serviceId,
         settings.booking_horizon_days,
         personFilter,
         department,
@@ -334,7 +339,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       operationsSource: 'database',
       durationMinutes: service.durationMinutes,
       appointmentType: 'procedure',
-      serviceId: input.serviceId,
+      serviceId,
       scope: { date: resolvedDate ?? null, timeOfDay: input.timeOfDay ?? null },
     };
     if (!result.rows.length) {
@@ -346,7 +351,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       return {
         ...base,
         status: 'available',
-        choices: rows.map((row) => publicSlot(row, service, input.serviceId!, settings.timezone)),
+        choices: rows.map((row) => publicSlot(row, service, serviceId, settings.timezone)),
       };
     }
     if (input.mode === 'exact_time') {
@@ -354,7 +359,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       const exact = rows.filter((row) => Number(row.slot_minute) === exactMinutes);
       const choices = (exact.length ? exact : rows)
         .slice(0, 3)
-        .map((row) => publicSlot(row, service, input.serviceId!, settings.timezone));
+        .map((row) => publicSlot(row, service, serviceId, settings.timezone));
       return {
         ...base,
         ok: exact.length > 0,

@@ -1,4 +1,5 @@
-import { HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { latestHumanIndex, messageText } from '../message-scan.js';
 
 const englishServiceDiscoveryIntent =
   /\b(?:what|which)\s+(?:(?:kinds?|types?|sorts?)\s+of\s+)?(?:services|departments|clinics)\s+(?:do\s+you\s+(?:offer|have|provide)|are\s+available)\b|\b(?:list|show|tell\s+me\s+about)\s+(?:your|the)?\s*(?:services|departments|clinics)\b|\b(?:services|departments|clinics)\s+(?:you\s+offer|available|offered|provided)\b/iu;
@@ -7,13 +8,6 @@ const arabicServiceDiscoveryIntent =
 
 export const hasServiceDiscoveryIntent = (text: string): boolean =>
   englishServiceDiscoveryIntent.test(text) || arabicServiceDiscoveryIntent.test(text);
-
-const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
 
 export const hasServiceDiscoveryResult = (messages: readonly BaseMessage[]): boolean => {
   const humanIndex = latestHumanIndex(messages);
@@ -28,10 +22,6 @@ export const hasServiceDiscoveryResult = (messages: readonly BaseMessage[]): boo
 export const shouldForceServiceDiscovery = (messages: readonly BaseMessage[]): boolean => {
   const humanIndex = latestHumanIndex(messages);
   if (humanIndex < 0) return false;
-  const text = messages[humanIndex].content;
-  if (typeof text !== 'string' || !hasServiceDiscoveryIntent(text)) {
-    return false;
-  }
-
+  if (!hasServiceDiscoveryIntent(messageText(messages[humanIndex]))) return false;
   return !hasServiceDiscoveryResult(messages);
 };

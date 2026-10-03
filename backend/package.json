@@ -12,7 +12,6 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ingest": "tsx scripts/ingest-knowledge.ts",
     "chat": "tsx scripts/chat.ts",
     "test:release-gate": "vitest run --config vitest.release-gate.config.ts"
   },
@@ -28,7 +27,6 @@
     "@langchain/langgraph": "^1.4.5",
     "@langchain/langgraph-checkpoint-postgres": "^1.0.3",
     "@langchain/openai": "^1.5.3",
-    "@langchain/textsplitters": "^1.0.1",
     "@supabase/supabase-js": "^2.108.2",
     "axios": "^1.18.0",
     "compression": "1.8.1",

@@ -4,7 +4,6 @@ import { checkpointer } from '@/platform/database/checkpointer.js';
 import { formatClinicDateTimeForPrompt } from '@/platform/time/clinic-time.js';
 import {
   AIMessage,
-  HumanMessage,
   SystemMessage,
   ToolMessage,
   trimMessages,
@@ -21,11 +20,11 @@ import {
 } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { initChatModel } from 'langchain/chat_models/universal';
+import { latestHumanIndex } from '../message-scan.js';
 import {
   mutationToolNameFor,
   requireMutationConfirmationArguments,
   shouldForceMutationConfirmation,
-  type PendingMutationProposal,
 } from './booking-confirmation.js';
 import { agentTools } from './capabilities.js';
 import { hasDoctorRoutingResult, shouldForceDoctorRouting } from './doctor-routing-intent.js';
@@ -67,15 +66,8 @@ const trimmer = trimMessages({
   startOn: 'human',
 });
 
-const lastHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
 const getCurrentSystemContext = (messages: readonly BaseMessage[]): string | undefined => {
-  const humanIndex = lastHumanIndex(messages);
+  const humanIndex = latestHumanIndex(messages);
   const context: string[] = [];
   for (let index = humanIndex - 1; index >= 0; index -= 1) {
     const message = messages[index];
@@ -105,48 +97,23 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
       reasoning: { effort: 'low' },
       verbosity: 'low',
     }));
-  const strictToolOptions = { strict: true } as const;
-  const modelWithTools = model.bindTools(tools, strictToolOptions);
-  const modelWithRequiredPriceTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'resolve_service',
-  });
-  const modelWithRequiredServiceListTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'list_services',
-  });
-  const modelWithRequiredPromotionListTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'list_active_promotions',
-  });
-  const modelWithRequiredDoctorRoutingTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'find_qualified_doctors',
-  });
-  const modelWithRequiredBookTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'book_appointment',
-  });
-  const modelWithRequiredCancelTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'cancel_appointment',
-  });
-  const modelWithRequiredRescheduleTool = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'reschedule_appointment',
-  });
-  const mutationModelByActionType: Record<
-    PendingMutationProposal['actionType'],
-    typeof modelWithRequiredBookTool
-  > = {
-    book: modelWithRequiredBookTool,
-    cancel: modelWithRequiredCancelTool,
-    reschedule: modelWithRequiredRescheduleTool,
+  // One factory so every forced tool choice is spelled exactly once. A typo in
+  // a duplicated literal would compile, pass types, and silently drop the
+  // deterministic rule that makes the agent call that tool. All bindings stay
+  // eager: bindTools is not free, and these are built once per process.
+  const forcedToolModel = (toolChoice: string) =>
+    model.bindTools(tools, { strict: true, tool_choice: toolChoice });
+  const modelWithTools = model.bindTools(tools, { strict: true });
+  const modelWithRequiredPriceTool = forcedToolModel('resolve_service');
+  const modelWithRequiredServiceListTool = forcedToolModel('list_services');
+  const modelWithRequiredPromotionListTool = forcedToolModel('list_active_promotions');
+  const modelWithRequiredDoctorRoutingTool = forcedToolModel('find_qualified_doctors');
+  const mutationModelByActionType = {
+    book: forcedToolModel('book_appointment'),
+    cancel: forcedToolModel('cancel_appointment'),
+    reschedule: forcedToolModel('reschedule_appointment'),
   };
-  const modelWithToolsDisabled = model.bindTools(tools, {
-    ...strictToolOptions,
-    tool_choice: 'none',
-  });
+  const modelWithToolsDisabled = forcedToolModel('none');
   const toolNode = new ToolNode(tools, { handleToolErrors: false });
 
   const executeTools = async (state: typeof MessagesAnnotation.State, config: RunnableConfig) => {
@@ -184,7 +151,7 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
 
   const agentNode = async (state: typeof MessagesAnnotation.State, config: RunnableConfig) => {
     const trimmed = await trimmer.invoke(state.messages);
-    const humanIndex = lastHumanIndex(trimmed);
+    const humanIndex = latestHumanIndex(trimmed);
     const messages = trimmed.filter((message, index) => {
       if (message instanceof SystemMessage) return false;
       if (index >= humanIndex) return true;
@@ -309,7 +276,7 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
     const messages = state.messages;
     const draft = messages.at(-1) as AIMessage;
     const language = detectPatientLanguage(messages);
-    const humanIndex = lastHumanIndex(messages);
+    const humanIndex = latestHumanIndex(messages);
     const latestHuman = humanIndex >= 0 ? messages[humanIndex] : undefined;
     const latestText = typeof latestHuman?.content === 'string' ? latestHuman.content : '';
     const hasPriorReply = messages

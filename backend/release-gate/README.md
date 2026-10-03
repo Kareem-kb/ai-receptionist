@@ -1,65 +1,66 @@
-# Release gate
+# Release Gate
 
-A small, repeatable set of end-to-end conversations that must pass before every
-release. The gate runs against the real OpenAI model and a disposable PostgreSQL
-database so it catches both model drift and application regressions.
+A safety check that runs before every release. It plays out 30 realistic patient
+conversations against the **real** AI model and a **throwaway** database, then checks
+that the bot replied correctly and the database ended up in the right state.
 
-## What it covers (30 scenarios)
+Think of it as a dress rehearsal: same chatbot, same database setup, but on a copy that
+gets deleted afterward. Nothing touches your real clinic data.
 
-| Group | Scenarios |
-|---|---|
-| General clinic information | Opening hours, location/parking (Arabic), services list |
-| Known and unknown services | Confirmed known service, refused unapproved service, draft service hidden |
-| Price and promotion requests | English price, Arabic price with Western digits, unknown service price refused, active promotions listed, named package promotion |
-| Symptom-only requests and emergencies | English symptom routed without diagnosis, Arabic symptom routed to specialty, English red flag escalated, Arabic red flag escalated |
-| Doctor qualification | Skin concern routed to dermatologist, doctor-by-name information |
-| Availability | Date summary, exact time, earliest slot |
-| Booking proposal and later confirmation | English happy path with DB assertions, Arabic happy path |
-| Same-turn confirmation rejection | Model-driven guard, server-side same-turn guard, patient declines |
-| Cancellation and rescheduling | Full cancellation lifecycle with DB assertion, full rescheduling lifecycle with DB assertion |
-| Unverified identity | Instagram booking refused, Instagram listing refused, general information allowed |
-| Expired tokens | Stale slot token rejected, expired proposal token rejected |
-| Concurrent booking conflict | Database exclusion lets exactly one patient win |
-| Language handling | Arabic-dominant mixed message, English-dominant mixed message, greeting policy |
+## What it checks
 
-## What each scenario asserts
+| Area                           | What it proves                                                                                                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Basic questions**            | The bot answers opening hours, location, parking, and "what services do you offer?" correctly in Arabic and English.                                                               |
+| **Real vs fake services**      | The bot confirms services that exist, refuses ones that don't, and never shows a service that is still in draft.                                                                   |
+| **Prices and offers**          | Every price comes from the database. The bot never makes one up. Arabic replies use Western digits (`250`, not `٢٥٠`).                                                             |
+| **Symptoms and emergencies**   | A patient describing a symptom gets routed to the right department **without a diagnosis**. Chest pain or stroke symptoms are escalated immediately and all selling is suppressed. |
+| **Finding a doctor**           | A skin concern reaches the dermatologist. A question about a named doctor is answered from records, not invented.                                                                  |
+| **Available times**            | Day summaries, exact requested times, and "soonest available" all return real, bookable slots.                                                                                     |
+| **Booking**                    | The bot **proposes** an appointment and waits. It only books after the patient confirms in a **later** message.                                                                    |
+| **Double-confirmation safety** | If the patient says "yes" in the _same_ message, the bot still refuses to book. If the patient declines, nothing is booked.                                                        |
+| **Cancelling / rescheduling**  | Both work end to end, and the database records the change correctly.                                                                                                               |
+| **Unverified users**           | Someone messaging from Instagram (not verified) can get general information but **cannot** book, cancel, or list appointments.                                                     |
+| **Expired links**              | Old booking links and expired proposals are rejected, not silently reused.                                                                                                         |
+| **Two patients, one slot**     | If two patients try to book the same appointment, **exactly one wins**. This is the single most important test in the file.                                                        |
+| **Language**                   | A mostly-Arabic message gets an Arabic reply and vice versa. The bot doesn't greet twice in one conversation.                                                                      |
 
-**Every turn asserts:**
-- `runStatus` is `succeeded` in `automation.ai_runs`
-- The delivered reply is recorded as `outbound` / `assistant_reply` / `sent` in `engagement.messages`
-- Every inbound message reaches `processed` status
-- No star characters, Markdown headings, Arabic-Indic digits, raw ISO timestamps,
-  slot/proposal tokens, or internal UUIDs appear in the reply
-- The draft-only catalog service and its price are never exposed
+## What every message must satisfy
 
-**Scenario-specific assertions also check:**
-- Which tools were called or should not have been called
-- Whether a booking exists in `scheduling.bookings` and `scheduling.booking_services`
-- Correct status transitions (`confirmed`, `cancelled`)
-- The `replaced_by_booking_id` link after rescheduling
-- Database exclusion constraint correctness (concurrent conflict)
+No matter what the patient asks, every reply has to:
 
-## Prerequisites
+- Be non-empty and successfully recorded in the database
+- Avoid leaking internal details: no `*` markdown, no `#` headings, no raw timestamps
+  like `2026-01-01T10:00`, no secret tokens, no internal IDs
+- Never contain Arabic-Indic digits (`٠١٢٣`) — the app standardises on Western digits
+- Never expose the draft-only test service or its price
+
+Individual scenarios then add their own checks (which tool ran, whether a booking row
+exists, whether the status changed correctly).
+
+## Setup
+
+You need a Postgres server the gate is allowed to create and delete databases on. Docker
+is easiest:
 
 ```bash
-# A plain PostgreSQL server that may freely create/drop databases.
-# Docker is the simplest option:
 docker run -d --name gate-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 pgvector/pgvector:pg16
+```
 
-# Then set these in backend/.env or export them:
+Then set two values in `backend/.env`:
+
+```bash
 RELEASE_GATE_ADMIN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
 OPENAI_API_KEY=sk-...
-
-# All other signing secrets are generated fresh by the gate harness.
 ```
 
-The gate **refuses** to run against a managed Supabase host unless you also set:
+Everything else (signing secrets) is generated fresh each run.
 
-```
-RELEASE_GATE_ALLOW_MANAGED_HOST=i-know-this-is-disposable
-```
+> The gate **refuses to run against a managed Supabase database** so it can never drop
+> your real one. If you genuinely want a throwaway Supabase project, set
+> `RELEASE_GATE_ALLOW_MANAGED_HOST=i-know-this-is-disposable`.
 
-## Running
+## Running it
 
 ```bash
 # From the repo root:
@@ -69,49 +70,52 @@ pnpm --filter @ai-mind/backend test:release-gate
 pnpm test:release-gate
 ```
 
-The full suite takes roughly 30–40 minutes on a warm model. Individual scenarios
-can be isolated with `--reporter verbose` and a Vitest `--filter` flag:
+Expect **30–40 minutes** — it uses the real model, and each scenario waits for real
+replies. To run just one:
 
 ```bash
 pnpm --filter @ai-mind/backend test:release-gate -- --reporter verbose \
-  --filter "concurrent booking"
+  --filter "contested slot"
 ```
 
-## Database debugging
+## When something fails
 
-Set `RELEASE_GATE_KEEP_DATABASE=true` to preserve the disposable database after
-the run. The connection string is printed at the start of the test output:
+Keep the database instead of deleting it:
+
+```bash
+RELEASE_GATE_KEEP_DATABASE=true
+```
+
+The test output prints the database name:
 
 ```
 [release-gate] disposable database: ai_mind_release_gate_abc123def456
 ```
 
-Connect with:
+Then inspect it yourself:
 
 ```bash
 psql $RELEASE_GATE_ADMIN_DATABASE_URL -c "\\c ai_mind_release_gate_abc123def456"
 ```
 
-The database is normally dropped automatically in `afterAll`, even on failure.
+Normally it's deleted automatically, even when a test fails.
 
-## Supabase shim
+## The Supabase shim
 
-The declarative schemas depend on `auth.schema`, `auth.users`, `auth.uid()`,
-and the `anon`/`authenticated`/`service_role` roles. Plain PostgreSQL does not
-have them. `supabase/bootstrap/00_disposable_supabase_shim.sql` creates safe
-stand-ins before the schema files run.
+Your SQL files reference Supabase-specific things (`auth.users`, `anon`,
+`service_role`). A plain Postgres server doesn't have them, so
+`supabase/bootstrap/00_disposable_supabase_shim.sql` creates harmless stand-ins first.
 
-Never apply the shim to a Supabase project. Set
-`RELEASE_GATE_SKIP_SUPABASE_SHIM=true` if the target server already has the
-real objects (for example, a Supabase local dev stack).
+> **Never apply that shim to a real Supabase project.** If your target server already
+> has the real objects, set `RELEASE_GATE_SKIP_SUPABASE_SHIM=true`.
 
-## Environment variables
+## Settings
 
-| Variable | Required | Description |
-|---|---|---|
-| `RELEASE_GATE_ADMIN_DATABASE_URL` | Yes | Maintenance connection string used to CREATE/DROP the throwaway database |
-| `OPENAI_API_KEY` | Yes | Real model key. No mock model is acceptable for the release gate. |
-| `RELEASE_GATE_ALLOW_MANAGED_HOST` | No | Set to `i-know-this-is-disposable` to override the managed-host guard |
-| `RELEASE_GATE_KEEP_DATABASE` | No | Set to `true` to preserve the disposable database for debugging |
-| `RELEASE_GATE_SKIP_SUPABASE_SHIM` | No | Set to `true` when the target server already provides Supabase's own auth objects |
-| `LANGSMITH_API_KEY` | No | LangSmith tracing is disabled by the gate unless you set this |
+| Variable                          | Required | What it does                                                                     |
+| --------------------------------- | -------- | -------------------------------------------------------------------------------- |
+| `RELEASE_GATE_ADMIN_DATABASE_URL` | Yes      | Connection used to create/drop the throwaway database                            |
+| `OPENAI_API_KEY`                  | Yes      | Real model key. The gate will not accept a mock.                                 |
+| `RELEASE_GATE_ALLOW_MANAGED_HOST` | No       | Set to `i-know-this-is-disposable` to override the safety block on managed hosts |
+| `RELEASE_GATE_KEEP_DATABASE`      | No       | `true` keeps the throwaway database for debugging                                |
+| `RELEASE_GATE_SKIP_SUPABASE_SHIM` | No       | `true` when the server already has real Supabase auth objects                    |
+| `LANGSMITH_API_KEY`               | No       | Tracing stays off unless you set this                                            |

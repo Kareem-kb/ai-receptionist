@@ -5,7 +5,6 @@ import {
   replacePackageComponents,
   replacePersonWorkingHours,
   saveClinicalRule,
-  saveKnowledgeDocument,
   savePerson,
   savePromotion,
   saveService,
@@ -138,7 +137,7 @@ describe('current catalog API contracts', () => {
     expect(hours.url).toBe(`/api/dashboard/catalog/people/${personId}/working-hours`);
   });
 
-  it('saves clinical rules and knowledge documents', async () => {
+  it('saves clinical rules', async () => {
     const rule = await capture(() => saveClinicalRule(token, {
       serviceId,
       ruleType: 'preparation',
@@ -148,15 +147,5 @@ describe('current catalog API contracts', () => {
     }));
     expect(rule.url).toBe('/api/dashboard/catalog/clinical-rules');
     expect(rule.body.ruleType).toBe('preparation');
-
-    const knowledge = await capture(() => saveKnowledgeDocument(token, {
-      documentType: 'clinic_policy',
-      serviceId,
-      personId: null,
-      sourceContent: 'Approved clinic information.',
-      publicationStatus: 'approved',
-    }));
-    expect(knowledge.url).toBe('/api/dashboard/catalog/knowledge-documents');
-    expect(knowledge.body.sourceContent).toBe('Approved clinic information.');
   });
 });

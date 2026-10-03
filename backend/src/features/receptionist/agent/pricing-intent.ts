@@ -1,6 +1,7 @@
-import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
-import { hasServiceDiscoveryIntent } from './service-discovery.js';
+import { AIMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { latestHumanIndex, messageText, previousHumanIndex } from '../message-scan.js';
 import { unwrapServiceResolution } from './pricing-results.js';
+import { hasServiceDiscoveryIntent } from './service-discovery.js';
 
 const englishExplicitPriceIntent =
   /\b(?:price|prices|pricing|cost|costs|fee|fees|charge|charges|riyals?|sar)\b|\bamount\s+(?:due|payable|charged|to\s+pay)\b|\b(?:what|how\s+much)\s+(?:do|would|will|should|can)?\s*(?:i|we)?\s*pay\b|\b(?:covered\s+by\s+insurance|does\s+(?:my\s+)?insurance\s+cover)\b/iu;
@@ -95,23 +96,6 @@ export const hasPersonalOfferIntent = (value: string): boolean =>
 export const hasContextualSalesModifier = (value: string): boolean => {
   const text = value.trim();
   return Boolean(text && text.length <= 180 && contextualCatalogDetail.test(text));
-};
-
-export const latestHumanIndex = (messages: readonly BaseMessage[]): number => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
-};
-
-export const messageText = (message: BaseMessage | undefined): string =>
-  typeof message?.content === 'string' ? message.content : '';
-
-const previousHumanIndex = (messages: readonly BaseMessage[], beforeIndex: number): number => {
-  for (let index = beforeIndex - 1; index >= 0; index -= 1) {
-    if (messages[index] instanceof HumanMessage) return index;
-  }
-  return -1;
 };
 
 export const isContextualSalesFollowUp = (messages: readonly BaseMessage[]): boolean => {

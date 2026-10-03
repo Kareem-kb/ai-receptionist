@@ -17,12 +17,10 @@ import {
 } from './catalog-form.utils';
 import {
   deleteClinicalRule,
-  deleteKnowledgeDocument,
   deleteService,
   replacePackageComponents,
   replacePersonWorkingHours,
   saveClinicalRule,
-  saveKnowledgeDocument,
   savePerson,
   savePromotion,
   saveService,
@@ -33,7 +31,6 @@ import type {
   CatalogPromotion,
   CatalogService,
   ClinicalRule,
-  KnowledgeDocument,
   PersonInput,
   ProfessionalData,
   PublicationStatus,
@@ -49,7 +46,7 @@ interface CatalogViewProps {
 }
 
 type RunMutation = (action: () => Promise<unknown>) => Promise<boolean>;
-type CatalogTab = 'services' | 'promotions' | 'people' | 'rules' | 'knowledge';
+type CatalogTab = 'services' | 'promotions' | 'people' | 'rules';
 
 const controlClass =
   'h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
@@ -480,37 +477,6 @@ function ClinicalRulesSection({ data, accessToken, run }: { data: CatalogDashboa
   );
 }
 
-function KnowledgeSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
-  const { t } = useTranslation();
-  const [editing, setEditing] = useState<KnowledgeDocument | null>(null);
-  const [documentType, setDocumentType] = useState('');
-  const [serviceId, setServiceId] = useState('');
-  const [personId, setPersonId] = useState('');
-  const [content, setContent] = useState('');
-  const [status, setStatus] = useState<PublicationStatus>('draft');
-  const reset = () => { setEditing(null); setDocumentType(''); setServiceId(''); setPersonId(''); setContent(''); setStatus('draft'); };
-  const edit = (document: KnowledgeDocument) => { setEditing(document); setDocumentType(document.document_type); setServiceId(document.service_id ?? ''); setPersonId(document.person_id ?? ''); setContent(document.source_content); setStatus(document.publication_status); };
-  return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <SectionHeading title={editing ? t('catalogCurrent.editDocument') : t('catalogCurrent.addDocument')} description={t('catalogCurrent.knowledgeSaveWarning')} />
-        <CardContent><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void run(async () => { await saveKnowledgeDocument(accessToken, { documentType, serviceId: serviceId || null, personId: personId || null, sourceContent: content, publicationStatus: status }, editing?.id); reset(); }); }}>
-          <Field label={t('catalogCurrent.documentType')} description={t('catalogCurrent.fieldHelp.documentType')}><Input required value={documentType} onChange={(event) => setDocumentType(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.serviceOptional')} description={t('catalogCurrent.fieldHelp.relatedService')}><select className={controlClass} value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.personOptional')} description={t('catalogCurrent.fieldHelp.relatedPerson')}><select className={controlClass} value={personId} onChange={(event) => setPersonId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.people.map((person) => <option value={person.id} key={person.id}>{person.display_name}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.sourceContent')} description={t('catalogCurrent.fieldHelp.sourceContent')}><Textarea className="min-h-52" required value={content} onChange={(event) => setContent(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onChange={setStatus} /></Field>
-          <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.saveAndIndex')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
-        </form></CardContent>
-      </Card>
-      <Card>
-        <SectionHeading title={t('catalogCurrent.knowledge')} description={t('catalogCurrent.knowledgeDescription')} />
-        <CardContent className="space-y-2">{data.knowledgeDocuments.length ? data.knowledgeDocuments.map((document) => <div className="flex items-center gap-3 rounded-md border p-3" key={document.id}><button type="button" className="min-w-0 flex-1 text-start" onClick={() => edit(document)}><span className="block font-medium" dir="auto">{document.document_type}</span><span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">{document.source_content}</span></button><Badge variant={document.publication_status === 'approved' ? 'default' : 'secondary'}>{t(`catalogCurrent.${document.publication_status}`)}</Badge><Button type="button" size="icon" variant="outline" onClick={() => void run(() => deleteKnowledgeDocument(accessToken, document.id))}><Trash2 /></Button></div>) : <EmptyState>{t('catalogCurrent.noKnowledge')}</EmptyState>}</CardContent>
-      </Card>
-    </div>
-  );
-}
-
 export default function CatalogView({
   data,
   loading,
@@ -599,14 +565,12 @@ export default function CatalogView({
           <TabsTrigger value="promotions">{t('catalogCurrent.promotions')}</TabsTrigger>
           <TabsTrigger value="people">{t('catalogCurrent.people')}</TabsTrigger>
           <TabsTrigger value="rules">{t('catalogCurrent.clinicalRules')}</TabsTrigger>
-          <TabsTrigger value="knowledge">{t('catalogCurrent.knowledge')}</TabsTrigger>
         </TabsList>
         {guidanceDismissed ? null : <CatalogGuidance tab={activeTab} onAcknowledge={dismissGuidance} />}
         <TabsContent value="services"><ServicesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="promotions"><PromotionsSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="people"><PeopleSection data={data} accessToken={accessToken} run={run} /></TabsContent>
         <TabsContent value="rules"><ClinicalRulesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="knowledge"><KnowledgeSection data={data} accessToken={accessToken} run={run} /></TabsContent>
       </Tabs>
     </div>
   );

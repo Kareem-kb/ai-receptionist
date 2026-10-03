@@ -49,7 +49,6 @@ const requiredDatabaseObjects = [
   'scheduling.create_confirmed_booking',
   'engagement.customers',
   'automation.ai_runs',
-  'knowledge.approved_chunks_v',
 ] as const;
 
 export const assertDatabaseReady = async (): Promise<void> => {
@@ -57,8 +56,7 @@ export const assertDatabaseReady = async (): Promise<void> => {
     `SELECT object_name,
             CASE
               WHEN object_name IN (
-                'catalog.service_discovery_v',
-                'knowledge.approved_chunks_v'
+                'catalog.service_discovery_v'
               ) THEN to_regclass(object_name) IS NOT NULL
               WHEN object_name = 'scheduling.create_confirmed_booking'
                 THEN to_regprocedure(

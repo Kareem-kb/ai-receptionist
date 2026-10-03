@@ -9,8 +9,6 @@ import type {
   ClinicalRule,
   ClinicalRuleInput,
   Closure,
-  KnowledgeDocument,
-  KnowledgeDocumentInput,
   OpeningHour,
   PersonInput,
   PromotionInput,
@@ -147,22 +145,4 @@ export const deleteClinicalRule = (accessToken: string, id: string) =>
     json('DELETE'),
   );
 
-export const saveKnowledgeDocument = (
-  accessToken: string,
-  body: KnowledgeDocumentInput,
-  id?: string,
-) =>
-  requestJson<KnowledgeDocument & { chunkCount: number }>(
-    id
-      ? `/api/dashboard/catalog/knowledge-documents/${id}`
-      : '/api/dashboard/catalog/knowledge-documents',
-    accessToken,
-    json(id ? 'PATCH' : 'POST', body),
-  );
 
-export const deleteKnowledgeDocument = (accessToken: string, id: string) =>
-  requestJson<{ id: string }>(
-    `/api/dashboard/catalog/knowledge-documents/${id}`,
-    accessToken,
-    json('DELETE'),
-  );
