@@ -74,7 +74,9 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
   const meta = location.pathname.startsWith('/dashboard/settings')
     ? pageMeta['/dashboard/settings']
     : pageMeta[location.pathname] ?? pageMeta['/dashboard'];
-  const canManageAdmins = dashboardMe?.role === 'owner' || dashboardMe?.role === 'administrator';
+  // Mirrors the backend's requireAdmin (owner | administrator). Fails closed: while
+  // dashboardMe is unresolved this is false, so mutation controls stay hidden.
+  const isOwnerOrAdmin = dashboardMe?.role === 'owner' || dashboardMe?.role === 'administrator';
   const lastUpdatedLabel = lastUpdated
     ? t('header.updated', {
         time: lastUpdated.toLocaleTimeString(getFormattingLocale(i18n.language), {
@@ -168,7 +170,7 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
               />
               <Route
                 path="catalog"
-                element={<CatalogPage session={session} onUpdated={onUpdated} />}
+                element={<CatalogPage session={session} onUpdated={onUpdated} canManageCatalog={isOwnerOrAdmin} />}
               />
               <Route
                 path="settings"
@@ -176,7 +178,7 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
                   <SettingsPage
                     session={session}
                     onUpdated={onUpdated}
-                    canManageAdmins={canManageAdmins}
+                    canManageAdmins={isOwnerOrAdmin}
                   />
                 }
               />
@@ -189,7 +191,7 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
                 element={
                   !dashboardMeResolved ? (
                     <DashboardContentSkeleton />
-                  ) : canManageAdmins ? (
+                  ) : isOwnerOrAdmin ? (
                     <Navigate to="/dashboard/settings" replace />
                   ) : (
                     <Navigate to="/dashboard" replace />

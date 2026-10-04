@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import ResourceErrorState from '@/features/dashboard/ResourceErrorState';
 import {
   deleteCategory,
@@ -10,10 +11,12 @@ import {
   updateProfile,
 } from '@/features/dashboard/catalog/catalog.api';
 import type { CatalogDashboardData } from '@/features/dashboard/catalog/catalog.types';
+import { EmptyState, Field, SectionHeading } from '@/features/dashboard/catalog/catalog-ui';
+import { useCatalogMutation } from '@/features/dashboard/catalog/catalog-mutation';
+import { controlClass, optional, timeValue, type RunMutation } from '@/features/dashboard/catalog/catalog-form.shared';
 import { Button } from '@/shared/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
+import { Card, CardContent } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
-import { Label } from '@/shared/ui/label';
 import { Skeleton } from '@/shared/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select';
 import { Textarea } from '@/shared/ui/textarea';
@@ -24,14 +27,12 @@ interface SettingsCatalogViewProps {
   error: boolean;
   accessToken: string;
   onReload: () => Promise<void>;
+  /** Bumped only by an explicit reload; form state resyncs on this, never on a background poll. */
+  dataVersion: number;
+  /** false for managers: profile, hours, closures and categories are requireAdmin routes. */
+  canManageCatalog: boolean;
 }
 
-type RunMutation = (action: () => Promise<unknown>) => Promise<boolean>;
-
-const controlClass =
-  'h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
-const optional = (value: string) => value.trim() || null;
-const timeValue = (value: string) => value.slice(0, 5);
 // IANA timezone data is supplied by the browser's internationalization runtime.
 // This stays current with the user's device without an external request or a manually
 // maintained list, while the fallback keeps the clinic's existing timezone selectable.
@@ -44,37 +45,26 @@ const timeZoneLabel = (timeZone: string) => {
   return `${timeZone} — ${offset}`;
 };
 
-function Field({
-  label,
-  children,
-  className = '',
-}: {
-  label: string;
-  children: ReactNode;
-  className?: string;
-}) {
+function ReadOnlySettingsNotice({ data }: { data: CatalogDashboardData }) {
+  const { t } = useTranslation();
   return (
-    <div className={`grid gap-1.5 ${className}`}>
-      <Label>{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-function SectionHeading({ title, description }: { title: string; description: string }) {
-  return (
-    <CardHeader>
-      <CardTitle>{title}</CardTitle>
-      <CardDescription>{description}</CardDescription>
-    </CardHeader>
-  );
-}
-
-function EmptyState({ children }: { children: ReactNode }) {
-  return (
-    <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">
-      {children}
-    </p>
+    <Card>
+      <SectionHeading title={t('catalogCurrent.pageTitle')} description={t('catalogCurrent.pageDescription')} />
+      <CardContent className="space-y-4 text-sm">
+        <p>
+          <span className="font-medium">{t('catalogCurrent.business')}:</span>{' '}
+          {data.profile?.name ?? '—'}
+        </p>
+        <p>
+          <span className="font-medium">{t('catalogCurrent.openingHours')}:</span>{' '}
+          {data.openingHours.length ? t('catalogCurrent.openingHours') : '—'}
+        </p>
+        <p>
+          <span className="font-medium">{t('catalogCurrent.categories')}:</span>{' '}
+          {data.categories.map((category) => category.name).join('، ') || '—'}
+        </p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -82,15 +72,19 @@ function ClinicProfileSection({
   data,
   accessToken,
   run,
+  saving,
+  dataVersion,
 }: {
   data: CatalogDashboardData;
   accessToken: string;
   run: RunMutation;
+  saving: boolean;
+  dataVersion: number;
 }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState(data.profile);
 
-  useEffect(() => setProfile(data.profile), [data.profile]);
+  useEffect(() => setProfile(data.profile), [data.profile, dataVersion]);
 
   return (
     <Card>
@@ -220,7 +214,7 @@ function ClinicProfileSection({
               />
             </Field>
             <div className="md:col-span-2">
-              <Button type="submit">
+              <Button type="submit" disabled={saving}>
                 <Save />
                 {t('catalogCurrent.saveProfile')}
               </Button>
@@ -238,10 +232,12 @@ function ScheduleSection({
   data,
   accessToken,
   run,
+  dataVersion,
 }: {
   data: CatalogDashboardData;
   accessToken: string;
   run: RunMutation;
+  dataVersion: number;
 }) {
   const { t } = useTranslation();
   const [hours, setHours] = useState(
@@ -266,7 +262,7 @@ function ScheduleSection({
     setClosures(
       data.closures.map((row) => ({ closedOn: row.closed_on, reason: row.reason ?? '' })),
     );
-  }, [data.closures, data.openingHours]);
+  }, [data.closures, data.openingHours, dataVersion]);
 
   return (
     <div className="grid gap-6">
@@ -445,10 +441,14 @@ function CategoriesSection({
   data,
   accessToken,
   run,
+  saving,
+  onRequestDelete,
 }: {
   data: CatalogDashboardData;
   accessToken: string;
   run: RunMutation;
+  saving: boolean;
+  onRequestDelete: (label: string, action: () => Promise<unknown>) => void;
 }) {
   const { t } = useTranslation();
   const [categoryName, setCategoryName] = useState('');
@@ -479,7 +479,7 @@ function CategoriesSection({
             onChange={(event) => setCategoryName(event.target.value)}
             placeholder={t('catalogCurrent.categoryName')}
           />
-          <Button type="submit">
+          <Button type="submit" disabled={saving}>
             {editingId ? <Save /> : <Plus />}
             {editingId ? t('settings.saveCategory') : t('catalogCurrent.add')}
           </Button>
@@ -514,7 +514,7 @@ function CategoriesSection({
                   size="icon-sm"
                   variant="outline"
                   aria-label={`${t('catalogCurrent.remove')} ${category.name}`}
-                  onClick={() => void run(() => deleteCategory(accessToken, category.id))}
+                  onClick={() => onRequestDelete(category.name, () => deleteCategory(accessToken, category.id))}
                 >
                   <Trash2 />
                 </Button>
@@ -535,25 +535,12 @@ export default function SettingsCatalogView({
   error,
   accessToken,
   onReload,
+  dataVersion,
+  canManageCatalog,
 }: SettingsCatalogViewProps) {
   const { t } = useTranslation();
-  const [saving, setSaving] = useState(false);
-  const [mutationError, setMutationError] = useState<string | null>(null);
-
-  const run: RunMutation = async (action) => {
-    setSaving(true);
-    setMutationError(null);
-    try {
-      await action();
-      await onReload();
-      return true;
-    } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : t('catalogCurrent.saveFailed'));
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
+  const [pendingDelete, setPendingDelete] = useState<{ label: string; run: () => Promise<unknown> } | null>(null);
+  const { run, saving, mutationError } = useCatalogMutation(onReload);
 
   if (loading && !data) {
     return (
@@ -583,6 +570,17 @@ export default function SettingsCatalogView({
           {t('catalogCurrent.refresh')}
         </Button>
       </div>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={t('catalogCurrent.remove')}
+        description={t('catalogCurrent.removeConfirmation', { label: pendingDelete?.label ?? '' })}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        onConfirm={async () => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (target) await run(target.run);
+        }}
+      />
       {mutationError ? (
         <p
           className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
@@ -591,9 +589,11 @@ export default function SettingsCatalogView({
           {mutationError}
         </p>
       ) : null}
-      <ClinicProfileSection data={data} accessToken={accessToken} run={run} />
-      <ScheduleSection data={data} accessToken={accessToken} run={run} />
-      <CategoriesSection data={data} accessToken={accessToken} run={run} />
+      {canManageCatalog ? <>
+        <ClinicProfileSection data={data} accessToken={accessToken} run={run} saving={saving} dataVersion={dataVersion} />
+        <ScheduleSection data={data} accessToken={accessToken} run={run} dataVersion={dataVersion} />
+        <CategoriesSection data={data} accessToken={accessToken} run={run} saving={saving} onRequestDelete={(label, action) => setPendingDelete({ label, run: action })} />
+      </> : <ReadOnlySettingsNotice data={data} />}
     </div>
   );
 }

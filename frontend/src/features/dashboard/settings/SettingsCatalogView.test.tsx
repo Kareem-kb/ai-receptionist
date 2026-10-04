@@ -47,6 +47,8 @@ const commonProps = {
   error: false,
   accessToken: 'token',
   onReload: vi.fn().mockResolvedValue(undefined),
+  canManageCatalog: true,
+  dataVersion: 0,
 };
 
 describe('settings catalog view', () => {
@@ -62,6 +64,14 @@ describe('settings catalog view', () => {
     expect(screen.getByText('Opening hours')).toBeInTheDocument();
     expect(screen.getByText('Closure dates')).toBeInTheDocument();
     expect(screen.getByText('Categories')).toBeInTheDocument();
+  });
+
+  it('hides settings mutation controls when the viewer cannot manage the catalog', () => {
+    render(<SettingsCatalogView {...commonProps} canManageCatalog={false} />);
+
+    expect(screen.getByText('AI Clinic')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save category' })).not.toBeInTheDocument();
   });
 
   it('renames a service category through the existing catalog endpoint', async () => {
