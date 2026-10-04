@@ -305,7 +305,13 @@ export const completeAiRun = async (params: {
   errorCode?: string;
   catalogMetadata?: Record<string, unknown>;
 }) => {
-  await pool.query(
+  // Both writes belong to one unit of work: if the conversation update failed
+  // on its own, the run stayed 'succeeded' while the conversation kept a stale
+  // intent and a stale last_activity_at, with nothing to reconcile it later.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
     `UPDATE automation.ai_runs
      SET status = $2,
          output_payload = COALESCE(output_payload, '{}'::jsonb) || $3::jsonb,
@@ -334,17 +340,26 @@ export const completeAiRun = async (params: {
       JSON.stringify(params.toolEvents ?? []),
     ]
   );
-  await pool.query(
+  await client.query(
     `UPDATE engagement.conversations
      SET primary_intent = COALESCE(primary_intent, $2),
          customer_language = COALESCE(customer_language, $3),
          resolution_status = $4,
-         last_activity_at = now(),
-         status = 'open',
-         closed_at = NULL
+         last_activity_at = CASE WHEN $5 = 'failed' THEN last_activity_at ELSE now() END,
+         status = CASE WHEN $5 = 'failed' THEN status ELSE 'open' END,
+         closed_at = CASE WHEN $5 = 'failed' THEN closed_at ELSE NULL END
      WHERE id = $1`,
-    [params.conversationId, params.intent, params.language, params.resolution]
+    [params.conversationId, params.intent, params.language, params.resolution, params.status]
   );
+    await client.query('COMMIT');
+  } catch (error) {
+    // A rollback failure here means the connection is already gone, which is
+    // exactly when the original error matters most. Never let it mask it.
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 export const inferIntentFromTools = (toolNames: string[]): string => {

@@ -95,6 +95,19 @@ export const shouldForcePriceResolution = (messages: readonly BaseMessage[]): bo
   return !hasCurrentResolveServiceResult(messages);
 };
 
+// Currency markers a patient is likely to see, used only to detect that the
+// model volunteered a figure. Deliberately conservative: it gates a rejection,
+// and a false negative simply falls through to the existing behaviour.
+const CURRENCY_AMOUNT_PATTERN =
+  /(?:\b(?:sar|sr|usd|eur|aed|kwd)\b\s*[\d$€£]|[\d][\d.,]*\s*(?:sar\b|sr\b|ريال|ر\.?\s?س))/iu;
+
+const quotesCurrencyAmount = (draft: string): boolean => CURRENCY_AMOUNT_PATTERN.test(draft);
+
+const unverifiedPriceReply = (language: 'en' | 'ar'): string =>
+  language === 'ar'
+    ? 'للحصول على السعر المحدث، سأتحقق من قائمة الخدمات وأعود إليك بالتأكيد.'
+    : "Let me check the current price list and confirm that for you.";
+
 export const groundPriceReply = (
   draft: string,
   messages: readonly BaseMessage[],
@@ -104,11 +117,20 @@ export const groundPriceReply = (
   const preflight = getLatestCarePreflight(messages);
   const safetyReply = renderSafetyReply(preflight, localizedLanguage);
   if (preflight?.urgency === 'emergency' || preflight?.suppressPricing === true) {
-    return safetyReply ?? draft;
+    // Fail closed. Falling back to `draft` here would return exactly the
+    // ungrounded model text this guard exists to suppress, whenever the preflight
+    // carries no guidance string to render.
+    return safetyReply ?? unverifiedPriceReply(localizedLanguage);
   }
 
   const intent = getEffectiveSalesIntent(messages);
-  if (!intent.price && !intent.offer) return safetyReply ?? draft;
+  if (!intent.price && !intent.offer) {
+    // No price intent was detected, so grounding was never engaged. If the draft
+    // still quotes a money amount, that figure came from the model's own memory
+    // and was never checked against the catalog. Never pass it through.
+    if (quotesCurrencyAmount(draft)) return safetyReply ?? unverifiedPriceReply(localizedLanguage);
+    return safetyReply ?? draft;
+  }
 
   const grounded =
     intent.offer && intent.broadOffer

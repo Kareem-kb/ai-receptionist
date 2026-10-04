@@ -1,4 +1,7 @@
-import { requireAdmin } from '@/platform/auth/auth.middleware.js';
+import {
+  authenticatedRole,
+  requireAdmin,
+} from '@/platform/auth/auth.middleware.js';
 import { pool } from '@/platform/database/pool.js';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { Router } from 'express';
@@ -148,6 +151,15 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
   const supabaseAdmin = getAdminClient();
   if (!supabaseAdmin) {
     res.status(503).json({ error: 'Admin user creation is not configured' });
+    return;
+  }
+
+  // requireAdmin admits owner and administrator alike, so without this a
+  // non-owner administrator could mint an owner. Nothing else in the codebase
+  // distinguishes owner today, which is exactly why the assignment has to be
+  // constrained here rather than left to the first feature that cares.
+  if (parsed.data.role === 'owner' && authenticatedRole(req) !== 'owner') {
+    res.status(403).json({ error: 'Only an owner can create another owner' });
     return;
   }
 

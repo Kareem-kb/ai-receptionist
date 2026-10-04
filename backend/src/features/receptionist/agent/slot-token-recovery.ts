@@ -8,13 +8,14 @@ import { isToolMessageNamed, latestHumanIndex, messageText, recordValue } from '
  * same turn. When that copy is corrupted (a single mistyped character
  * invalidates the signature), the proposal fails even though the patient's
  * intent was perfectly clear. This recovers the correct token when it can be
- * determined without guessing: either check_availability offered exactly one
- * candidate slot this turn, or it was called in "earliest" mode, whose first
- * (soonest) result is unambiguous by definition regardless of how many
- * alternates came back with it. A genuinely ambiguous offer from another mode
- * is never guessed at, so a patient can never be silently booked into the
- * wrong slot. A legitimately expired token from an earlier turn is
- * untouched: this only looks within the current turn's own tool results.
+ * determined without guessing: check_availability offered exactly one candidate
+ * slot this turn. Anything else is never guessed at, so a patient can never be
+ * silently booked into the wrong slot. "earliest" mode used to be exempt on the
+ * grounds that its first result is the soonest slot, but "soonest available" is
+ * not "the slot this patient asked for" -- they may have named a doctor or time
+ * that matched a later result, and recovering choice 0 booked them somewhere
+ * else. A legitimately expired token from an earlier turn is untouched: this
+ * only looks within the current turn's own tool results.
  */
 
 const findUnambiguousCurrentTurnSlotToken = (
@@ -38,13 +39,10 @@ const findUnambiguousCurrentTurnSlotToken = (
         );
         return undefined;
       }
-      // "earliest" mode is sorted by start time ascending, so its first choice
-      // is unambiguously "the soonest slot" regardless of how many alternates
-      // came back. Other modes may present genuinely distinct options (e.g. a
-      // different doctor or time the patient must pick between), so those are
-      // only recovered when there was exactly one choice to begin with.
-      const isEarliestMode = data?.mode === 'earliest';
-      if (!isEarliestMode && choices.length !== 1) {
+      // Only a single offered slot is unambiguous. Several results may be
+      // different doctors or times the patient must choose between, so picking
+      // one on their behalf could book the wrong appointment.
+      if (choices.length !== 1) {
         console.warn(
           `[slot-token-recovery] check_availability (mode=${String(data?.mode)}) returned ${choices.length} choices this turn; ambiguous, declining to guess.`
         );

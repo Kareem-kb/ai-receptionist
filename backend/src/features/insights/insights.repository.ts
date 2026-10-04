@@ -335,13 +335,23 @@ export const getDashboardInsights = async (range: InsightsRange) => {
          COALESCE(person.professional_data->>'department', person.person_type) AS department,
          count(booking.id)::int AS appointments
        FROM business.people AS person
+       JOIN business.profile AS profile ON profile.id = 1
        LEFT JOIN scheduling.bookings AS booking
          ON booking.person_id = person.id
-        AND booking.created_at::date BETWEEN $1::date AND $2::date
+        AND (booking.created_at AT TIME ZONE profile.timezone)::date
+            BETWEEN $1::date AND $2::date
+        AND (
+          $3 = 'all'
+          OR EXISTS (
+            SELECT 1 FROM engagement.messages AS message
+            WHERE message.booking_id = booking.id
+              AND COALESCE(message.provider_payload->>'channel', 'whatsapp') = $3
+          )
+        )
        WHERE person.is_bookable
        GROUP BY 1
        ORDER BY appointments DESC, department`,
-      [range.from, range.to]
+      values
     ),
     pool.query(
       `SELECT

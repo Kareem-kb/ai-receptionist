@@ -94,7 +94,32 @@ describe('startup environment validation', () => {
     expect(() => validateEnvironment(env)).toThrow(
       'IDENTITY_ENCRYPTION_KEY must be a 32-byte base64 value'
     );
-    expect(() => validateEnvironment(env)).toThrow('DB_POOL_MAX must be a positive integer.');
+    expect(() => validateEnvironment(env)).toThrow(
+      'DB_POOL_MAX must be an integer between 1 and 50.'
+    );
+  });
+
+  it('rejects a pool size above the safe ceiling', () => {
+    const env = { ...baseEnvironment(), DB_POOL_MAX: '10000' };
+
+    expect(() => validateEnvironment(env)).toThrow(
+      'DB_POOL_MAX must be an integer between 1 and 50.'
+    );
+  });
+
+  it('treats a blank DATABASE_URL as absent and falls back to the legacy variable', () => {
+    const blankPrimary = {
+      ...baseEnvironment(),
+      DATABASE_URL: '   ',
+      SUPABASE_DATABASE_KEY: 'postgresql://postgres:password@localhost:5432/clinic',
+    };
+
+    expect(() => validateEnvironment(blankPrimary)).not.toThrow();
+
+    // With neither variable set, the blank one must still be reported missing.
+    expect(() =>
+      validateEnvironment({ ...baseEnvironment(), DATABASE_URL: '   ', SUPABASE_DATABASE_KEY: '' })
+    ).toThrow('DATABASE_URL is required.');
   });
 
   it('accepts supported database SSL modes', () => {

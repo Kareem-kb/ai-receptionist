@@ -13,6 +13,8 @@ vi.mock('@/platform/database/pool.js', () => ({
 
 import { catalogDashboardRouter } from './catalog.routes.js';
 
+const actorRole = { current: 'administrator' as 'owner' | 'administrator' | 'manager' };
+
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
@@ -21,6 +23,7 @@ app.use((req, _res, next) => {
       id: '11111111-1111-4111-8111-111111111111',
       authUserId: 'auth-user',
       personType: 'staff',
+      dashboardRole: actorRole.current,
       displayName: 'Staff User',
     },
   });
@@ -76,9 +79,7 @@ describe('current catalog write contracts', () => {
     expect(response.status).toBe(200);
     expect(response.body.closures[0].closed_on).toBe('2026-09-23');
     expect(client.query.mock.calls[1][0]).toContain('unnest');
-    expect(client.query.mock.calls[2][0]).toContain(
-      "to_char(closed_on, 'YYYY-MM-DD')"
-    );
+    expect(client.query.mock.calls[2][0]).toContain("to_char(closed_on, 'YYYY-MM-DD')");
   });
 
   it('rejects unsupported professional data fields', async () => {
@@ -110,5 +111,24 @@ describe('current catalog write contracts', () => {
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: 'Category not found' });
     expect(client.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a manager attempting a catalog mutation', async () => {
+    actorRole.current = 'manager';
+    try {
+      const response = await request(app).post('/catalog/categories').send({ name: 'Dermatology' });
+
+      expect(response.status).toBe(403);
+    } finally {
+      actorRole.current = 'administrator';
+    }
+  });
+
+  it('lets an administrator past the catalog guard', async () => {
+    const response = await request(app).post('/catalog/categories').send({ name: 'Dermatology' });
+
+    // The route body is unmocked here, so only the authorization outcome is
+    // asserted: a manager gets a clean 403, an administrator does not.
+    expect(response.status).not.toBe(403);
   });
 });

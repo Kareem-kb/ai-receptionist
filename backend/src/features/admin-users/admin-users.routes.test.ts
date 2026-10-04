@@ -18,6 +18,8 @@ vi.mock('@/platform/database/pool.js', () => ({
 
 import { adminUsersRouter } from './admin-users.routes.js';
 
+const actorRole = { current: 'administrator' as 'owner' | 'administrator' | 'manager' };
+
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
@@ -27,7 +29,7 @@ app.use((req, _res, next) => {
       id: 'person-admin',
       authUserId: 'admin-user',
       personType: 'administrator',
-      dashboardRole: 'administrator',
+      dashboardRole: actorRole.current,
       displayName: 'Admin User',
     },
   });
@@ -169,6 +171,7 @@ describe('admin users routes', () => {
   });
 
   it('maps owner and administrator roles to the administrator person type', async () => {
+    actorRole.current = 'owner';
     authAdmin.createUser.mockResolvedValue({
       data: { user: { id: '33333333-3333-3333-3333-333333333333' } },
       error: null,
@@ -220,6 +223,19 @@ describe('admin users routes', () => {
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: 'Enter a valid email address' });
+    expect(authAdmin.createUser).not.toHaveBeenCalled();
+    expect(database.query).not.toHaveBeenCalled();
+  });
+
+  it('refuses to let a non-owner create an owner', async () => {
+    actorRole.current = 'administrator';
+    authAdmin.createUser.mockResolvedValue({ data: { user: { id: 'unused' } }, error: null });
+
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: 'sneaky@clinic.com', role: 'owner' });
+
+    expect(response.status).toBe(403);
     expect(authAdmin.createUser).not.toHaveBeenCalled();
     expect(database.query).not.toHaveBeenCalled();
   });

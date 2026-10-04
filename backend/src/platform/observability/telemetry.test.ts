@@ -33,7 +33,13 @@ describe('buffered AI-run telemetry', () => {
   });
 
   it('flushes model usage and all tool events in one run update', async () => {
-    database.query.mockResolvedValue({ rows: [], rowCount: 1 });
+    // completeAiRun writes the run row and the conversation row in one
+    // transaction, so the assertions follow the checked-out client.
+    const client = {
+      query: vi.fn().mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
     await completeAiRun({
       aiRunId: 'run-1',
       conversationId: 'conversation-1',
@@ -65,11 +71,84 @@ describe('buffered AI-run telemetry', () => {
       ],
     });
 
-    expect(database.query).toHaveBeenCalledTimes(2);
-    expect(database.query.mock.calls[0]?.[0]).toContain('tool_calls = $7::jsonb');
-    expect(JSON.parse(database.query.mock.calls[0]?.[1]?.[6])).toHaveLength(2);
-    expect(database.query.mock.calls[1]?.[0]).toContain("status = 'open'");
-    expect(database.query.mock.calls[1]?.[0]).toContain('closed_at = NULL');
+    // BEGIN + run update + conversation update + COMMIT.
+    expect(client.query).toHaveBeenCalledTimes(4);
+    expect(client.query.mock.calls[0]?.[0]).toBe('BEGIN');
+    expect(client.query.mock.calls[1]?.[0]).toContain('tool_calls = $7::jsonb');
+    expect(JSON.parse(client.query.mock.calls[1]?.[1]?.[6])).toHaveLength(2);
+    expect(client.query.mock.calls[2]?.[0]).toContain("ELSE 'open' END");
+    expect(client.query.mock.calls[2]?.[0]).toContain('ELSE NULL END');
+    expect(client.query.mock.calls[3]?.[0]).toBe('COMMIT');
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('rolls back and releases when the conversation update fails', async () => {
+    const client = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        .mockRejectedValueOnce(new Error('conversation write failed'))
+        // Default for BEGIN and for the ROLLBACK issued afterwards.
+        .mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
+
+    await expect(
+      completeAiRun({
+        aiRunId: 'run-1',
+        conversationId: 'conversation-1',
+        status: 'succeeded',
+        intent: 'booking',
+        resolution: 'completed',
+        language: 'en',
+        usage: {
+          inputTokens: 1,
+          cachedInputTokens: 0,
+          outputTokens: 1,
+          calls: 1,
+          estimatedCostMicrousd: 1,
+        },
+      })
+    ).rejects.toThrow('conversation write failed');
+    // BEGIN, run update (rejects), then ROLLBACK.
+    expect(client.query.mock.calls[2]?.[0]).toBe('ROLLBACK');
+    expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('does not reopen a conversation when the turn failed', async () => {
+    const client = {
+      query: vi.fn().mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
+
+    await completeAiRun({
+      aiRunId: 'run-1',
+      conversationId: 'conversation-1',
+      status: 'failed',
+      intent: 'booking',
+      resolution: 'failed',
+      language: 'en',
+      usage: {
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        outputTokens: 1,
+        calls: 1,
+        estimatedCostMicrousd: 1,
+      },
+    });
+
+    const conversationSql = String(client.query.mock.calls[2]?.[0]);
+    // A failed turn must not flip a resolved/expired conversation back to open,
+    // which would hand the next message that conversation's checkpoint thread.
+    expect(conversationSql).toContain(
+      "status = CASE WHEN $5 = 'failed' THEN status ELSE 'open' END"
+    );
+    expect(conversationSql).toContain(
+      "closed_at = CASE WHEN $5 = 'failed' THEN closed_at ELSE NULL END"
+    );
   });
 
   it('batches inbound deduplication into one set-based insert', async () => {

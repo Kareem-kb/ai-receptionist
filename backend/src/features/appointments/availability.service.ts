@@ -167,12 +167,24 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         : input.mode === 'exact_time'
           ? `SELECT start_time, end_time, slot_minute, doctor_id,
                     doctor_name, department, doctor_rank
-                FROM valid_slots
-               ORDER BY
-                 (slot_minute = $11::int) DESC,
-                 abs(slot_minute - $11::int),
-                 start_time,
-                 doctor_name
+                FROM (
+                  (SELECT start_time, end_time, slot_minute, doctor_id,
+                          doctor_name, department, doctor_rank,
+                          0 AS exactness
+                     FROM valid_slots
+                    WHERE slot_minute = $11::int
+                    ORDER BY start_time, doctor_name
+                    LIMIT 3)
+                  UNION ALL
+                  (SELECT start_time, end_time, slot_minute, doctor_id,
+                          doctor_name, department, doctor_rank,
+                          1 AS exactness
+                     FROM valid_slots
+                    WHERE slot_minute <> $11::int
+                    ORDER BY abs(slot_minute - $11::int), start_time, doctor_name
+                    LIMIT 3)
+                ) AS ranked_slots
+               ORDER BY exactness, start_time, doctor_name
                LIMIT 3`
           : `, marked_slots AS (
                SELECT valid_slots.*,

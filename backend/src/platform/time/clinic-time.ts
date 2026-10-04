@@ -118,7 +118,19 @@ export const resolveClinicDateInput = (
 
   const normalized = normalizeArabicText(dateInput);
   const isoMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (isoMatch) return isoMatch[0];
+  if (isoMatch) {
+    // Reject impossible calendar dates. Returning one unchecked lets Postgres
+    // silently roll 2026-02-31 over to 2026-03-03, so the patient is booked on
+    // a different, real date than the one they asked for.
+    const [, year, month, day] = isoMatch.map(Number);
+    const asUtc = new Date(Date.UTC(year, month - 1, day));
+    const roundTrips =
+      asUtc.getUTCFullYear() === year &&
+      asUtc.getUTCMonth() === month - 1 &&
+      asUtc.getUTCDate() === day;
+    if (!roundTrips) return undefined;
+    return isoMatch[0];
+  }
 
   const today = getClinicYmd(now, timeZone);
   const currentParts = getClinicDateParts(now, timeZone);
@@ -204,7 +216,14 @@ export const parseClinicExactTimeToMinutes = (
     /(?:^|\s)ص(?:\s|$)/.test(normalized);
   const hasHalf = normalized.includes('ونص') || normalized.includes('نص') || /\bhalf\b/.test(normalized);
 
-  const timeMatch = normalized.match(/(\d{1,2})(?:\s*[:.]\s*(\d{1,2}))?/);
+  // Prefer a time token that sits next to a meridiem marker. Falling back
+  // to "the first number anywhere in the string" misreads "in 7 days at 3pm" as
+  // 7pm, because it picks up the 7 and then sees the pm further along.
+  const meridiemTimeMatch =
+    normalized.match(
+      /(\d{1,2})(?:\s*[:.]\s*(\d{1,2}))?\s*(?:h|hrs|hr|hour|hours)?\s*(am|pm)\b/u
+    ) ?? normalized.match(/(?:^|\s)الساع[هة]\s*(\d{1,2})(?:\s*[:.]\s*(\d{1,2}))?/u);
+  const timeMatch = meridiemTimeMatch ?? normalized.match(/(\d{1,2})(?:\s*[:.]\s*(\d{1,2}))?/);
   if (!timeMatch) return null;
 
   let hour = Number(timeMatch[1]);

@@ -52,6 +52,11 @@ const unwrapProposal = (value: string): PendingMutationProposal | undefined => {
  * A proposal created within the current turn is never returned, so the server's
  * same-turn confirmation guard is never bypassed. A proposal already followed by
  * a mutation attempt (successful or not) is treated as resolved.
+ *
+ * The scan stops at the first preceding patient message. Without that bound any
+ * proposal still inside its 15-minute TTL stayed live indefinitely: a patient
+ * could be shown a cancellation, ask an unrelated question, then reply "yes" to
+ * something else entirely and have that unrelated "yes" execute the cancellation.
  */
 export const getPendingMutationProposal = (
   messages: readonly BaseMessage[]
@@ -60,6 +65,9 @@ export const getPendingMutationProposal = (
   if (humanIndex <= 0) return undefined;
   for (let index = humanIndex - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    // The proposal must belong to the turn immediately before this one. Hitting
+    // an older patient message means the proposal predates intervening dialogue.
+    if (message._getType() === 'human') return undefined;
     if (mutationToolNames.some((name) => isToolMessageNamed(message, name))) return undefined;
     if (!isToolMessageNamed(message, 'propose_appointment_action')) continue;
     return unwrapProposal(messageText(message));

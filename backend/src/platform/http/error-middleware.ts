@@ -112,13 +112,24 @@ const errorDetails = (error: unknown): { statusCode: number; code: string; messa
   };
 };
 
-export const errorMiddleware: ErrorRequestHandler = (error, _request, response, _next) => {
+export const errorMiddleware: ErrorRequestHandler = (error, _request, response, next) => {
   const details = errorDetails(error);
   if (details.statusCode >= 500) {
+    // The client response stays generic; the server log must not, or every 500
+    // logs the identical "errorType: Error" and cannot be triaged at all.
     console.error('[HTTP] unhandled request error', {
       requestId: response.locals.requestId,
       errorType: error instanceof Error ? error.name : 'UnknownError',
+      message: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     });
+  }
+  // Writing a status onto an already-flushed response throws
+  // ERR_HTTP_HEADERS_SENT from inside the error handler, which Express cannot
+  // recover from. Delegate so the built-in handler destroys the socket instead.
+  if (response.headersSent) {
+    next(error);
+    return;
   }
   response.status(details.statusCode).json({
     error: {

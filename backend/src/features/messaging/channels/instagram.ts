@@ -51,23 +51,34 @@ export const processIncomingInstagramMessage = async (
       const message = event.message;
       const messageId = message?.mid;
       if (!senderId || !messageId || !message || message.is_echo) continue;
-      if (!message.text) {
-        await sendInstagramMessage(
-          senderId,
-          'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
+      // Meta fans several users into one webhook payload. Without this guard a
+      // single throw from one sender aborted the loop and silently dropped
+      // every remaining message in the batch, with no reply and no record.
+      // Mirrors the per-batch handling on the WhatsApp path.
+      try {
+        if (!message.text) {
+          await sendInstagramMessage(
+            senderId,
+            'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
+          );
+          continue;
+        }
+        await processChannelMessages({
+          channel: 'instagram',
+          channelAccountId: entry.id || process.env.INSTAGRAM_PAGE_ID || 'default',
+          externalUserId: senderId,
+          providerMessageIds: [messageId],
+          texts: [message.text],
+          receivedAt: event.timestamp ? new Date(event.timestamp) : new Date(),
+          verifiedByChannel: false,
+          sendText: sendInstagramMessage,
+        });
+      } catch (error) {
+        console.error(
+          '[Instagram] Failed to process inbound message:',
+          error instanceof Error ? error.message : 'unknown error'
         );
-        continue;
       }
-      await processChannelMessages({
-        channel: 'instagram',
-        channelAccountId: entry.id || process.env.INSTAGRAM_PAGE_ID || 'default',
-        externalUserId: senderId,
-        providerMessageIds: [messageId],
-        texts: [message.text],
-        receivedAt: event.timestamp ? new Date(event.timestamp) : new Date(),
-        verifiedByChannel: false,
-        sendText: sendInstagramMessage,
-      });
     }
   }
 };

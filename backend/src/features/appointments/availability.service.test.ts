@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDaysToYmd, getClinicYmd } from '@/platform/time/clinic-time.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -90,8 +90,12 @@ describe('mode-specific availability queries', () => {
 
     expect(result).toMatchObject({ ok: true, status: 'available' });
     const [sql, values] = mocks.query.mock.calls[1] ?? [];
-    expect(String(sql)).toContain('(slot_minute = $11::int) DESC');
-    expect(String(sql)).toMatch(/LIMIT 3/u);
+    // Exact matches are selected in their own branch and ranked ahead of the
+    // nearest alternatives, so a slot at the requested minute is never pushed
+    // out of the result by three closer-but-different times.
+    expect(String(sql)).toContain('WHERE slot_minute = $11::int');
+    expect(String(sql)).toContain('UNION ALL');
+    expect(String(sql)).toMatch(/ORDER BY exactness, start_time, doctor_name/u);
     expect(values?.[10]).toBe(600);
   });
 

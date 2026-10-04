@@ -72,6 +72,11 @@ export const clearThreadHistoryIfExpired = async (
     return { cleared: false };
   } catch (error) {
     console.error(`[Session ${threadId}] Error checking/clearing thread history:`, error);
-    return { cleared: false };
+    // Report the failure instead of { cleared: false }. Those two are
+    // indistinguishable to the caller, which reads them as "the session is
+    // legitimately still active" and then runs the agent turn against the
+    // very history this check exists to clear. A transient database blip
+    // would silently defeat session isolation.
+    throw error;
   }
 };
