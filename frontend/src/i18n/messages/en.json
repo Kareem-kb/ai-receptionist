@@ -1025,7 +1025,8 @@
       "relatedService": "Select a service only when the content is specific to that service.",
       "relatedPerson": "Select a person only when the content is specifically about them.",
       "sourceContent": "Enter approved facts in clear language. This content becomes searchable by the AI."
-    }
+    },
+    "removeConfirmation": "This permanently deletes {{label}}. This cannot be undone."
   },
   "channels": {
     "all": "All channels",

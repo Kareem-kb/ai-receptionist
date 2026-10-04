@@ -56,6 +56,10 @@ export async function requestJson<T>(
       const { data, error } = await supabase.auth.refreshSession();
       const refreshedToken = data.session?.access_token;
       if (!error && refreshedToken) response = await send(refreshedToken);
+      // A retry that is still 401 means the session cannot be recovered. Without
+      // signing out, onAuthStateChange never fires and the user is left in the
+      // dashboard where every subsequent mutation fails.
+      if (response.status === 401) await supabase.auth.signOut({ scope: 'local' });
     }
     const body = await response.json().catch(() => null) as (T & ErrorBody) | null;
     if (!response.ok || body === null) {

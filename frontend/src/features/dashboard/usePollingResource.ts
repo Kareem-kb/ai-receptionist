@@ -41,5 +41,5 @@ export function usePollingResource<T>(load: (bypassCache: boolean) => Promise<T>
     };
   }, [reload]);
 
-  return { data, loading, error, reload, setData };
+  return { data, loading, error, reload };
 }
