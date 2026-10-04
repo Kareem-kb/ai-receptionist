@@ -57,9 +57,21 @@ pnpm install --frozen-lockfile
 
 ### 2. Create and connect Supabase
 
-Create a project in the [Supabase Dashboard](https://supabase.com/dashboard). In the project, use **Connect** to copy a direct Postgres connection string or a session-pooler connection string. Session mode is the appropriate fallback when the development machine cannot reach the direct IPv6 endpoint. Do not use the transaction-pooler connection for this long-running Node.js backend.
+Two independent services are involved. **Authentication** runs on Supabase
+cloud; the **database** runs on our own PostgreSQL server.
 
-Also copy the project URL and publishable key. The existing environment-variable names retain `ANON_KEY` for compatibility; they can contain the project's publishable key or its legacy anon key. Never put a secret key or `service_role` key in the frontend environment.
+For authentication, create a project in the
+[Supabase Dashboard](https://supabase.com/dashboard) and copy its project URL
+and publishable key. The existing environment-variable names retain `ANON_KEY`
+for compatibility; they can contain the project's publishable key or its legacy
+anon key. Never put a secret key or `service_role` key in the frontend
+environment.
+
+For the database, start the `ai-mind-db` container from
+`ops/db/docker-compose.yml` and provision it with `ops/db/provision.sh` (step
+4). `DATABASE_URL` points at that server. Because dashboard authorization is
+resolved through `auth.users`, that database also needs the auth shim, which
+`provision.sh` applies automatically.
 
 ### 3. Configure the environment
 
@@ -104,53 +116,59 @@ VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY
 
 `backend/.env.example` remains the complete reference for optional LangSmith, WhatsApp, Instagram, reminder-template, pricing, and production settings.
 
-### 4. Deploy the demo database
+### 4. Deploy the database
 
-The demo uses a dedicated hosted Supabase project. Open that project's
-**SQL Editor** and run the complete `backend/supabase/seed.sql` file. The seed
-refuses to replace a profile belonging to a different business.
-
-It creates a fictional Jeddah clinic, four doctors, realistic SAR services, a
-package, promotions, hours, clinical rules, knowledge, and an initial dashboard
-user. It does not create fake patients, appointments, conversations, messages,
-or AI runs. Immediately change the initial password in
-**Authentication → Users** after loading a hosted demo.
-
-Never apply the demo seed to a live clinic, customer, staging, or production
-database.
-
-For an optional disposable local database, install Docker Desktop and the
-Supabase CLI, then run these commands from `backend/`:
+The database runs on our own PostgreSQL server. Start it from
+`ops/db/docker-compose.yml` (PostgreSQL 17):
 
 ```bash
-cd backend
-supabase start
-supabase db reset --local
+docker compose -f ops/db/docker-compose.yml up -d
 ```
 
-Run `supabase status -o env` and copy its local values into the application
-environment files:
+Create `ops/db/.env` containing `AI_MIND_DB_PASSWORD=<secret>`, then provision:
+
+```bash
+./ops/db/provision.sh --database-dir backend/database
+```
+
+This applies, in order: the auth shim, every file listed in
+`backend/database/config.toml`'s `schema_paths`, then `seed.sql`. See
+[`backend/database/README.md`](backend/database/README.md) for the full schema
+walkthrough and the provisioning reference.
+
+Point the backend at it:
 
 ```text
 backend/.env
-  SUPABASE_URL=<API_URL>
-  SUPABASE_ANON_KEY=<ANON_KEY>
-  DATABASE_URL=<DB_URL>
-
-frontend/.env
-  VITE_SUPABASE_URL=<API_URL>
-  VITE_SUPABASE_ANON_KEY=<ANON_KEY>
+  DATABASE_URL=postgres://postgres:<password>@<host>:5432/ai_mind
 ```
 
-Keep the other backend secrets and the OpenAI key already configured in
-`backend/.env`. Restart both applications after changing these values.
+`seed.sql` creates a fictional Jeddah clinic, four doctors, realistic SAR
+services, a package, promotions, hours, and approved clinical rules. It creates
+no authentication users, patients, appointments, conversations, messages, or AI
+runs, and it refuses to replace a profile belonging to a different business.
 
-The reset rebuilds the optional local database from the committed migration
-and then loads `backend/supabase/seed.sql`.
+To create the first dashboard user, pass its **real** Supabase Auth UUID before
+provisioning:
 
-The reset command is destructive to the local Supabase database. Never add
-`--linked`, never run it against staging or production, and never apply the
-demo seed to a hosted production project.
+```bash
+AI_MIND_OWNER_AUTH_ID=<supabase-auth-uuid> AI_MIND_OWNER_EMAIL=<email> \
+  ./ops/db/provision.sh --database-dir backend/database
+```
+
+`AI_MIND_OWNER_AUTH_ID` must be the UUID Supabase issued — see step 5. A
+generated UUID signs in but never authorizes.
+
+To rebuild a scratch database, drop it and re-provision. The script skips any
+database that already contains the domain schema:
+
+```bash
+docker exec -it ai-mind-db dropdb -U postgres ai_mind_dev
+./ops/db/provision.sh --database-dir backend/database --databases ai_mind_dev
+```
+
+Never apply the demo seed to a live clinic, customer, staging, or production
+database.
 
 ### 5. Create a dashboard user
 
@@ -231,28 +249,27 @@ The E2E suite requires working backend and frontend environment files plus a val
 
 Use `backend/.env.example` as the complete configuration reference. Provider identity encryption and lookup HMAC keys must be different secrets. A future website widget integration requires a signing secret and an explicit comma-separated origin allowlist; no widget UI is shipped in the administration frontend. Instagram additionally requires a connected Meta page, webhook token, app secret, and access token.
 
-Database changes are forward-only and live under
-`backend/supabase/migrations/`. Supabase is the operational source of truth
-for services, fixed prices, promotions, packages, doctor profiles, approved
-clinical rules, schedules, customers, and appointments. Knowledge ingestion
-may add approved explanatory content, but RAG is not authoritative for prices,
-provider eligibility, live availability, or clinic operations.
+Database schema lives in `backend/database/schemas/` and is the single source
+of truth; there are no migration files. The PostgreSQL server is the
+operational source of truth for services, fixed prices, promotions, packages,
+doctor profiles, approved clinical rules, schedules, customers, and
+appointments.
 
 ### Database authority and demo seed data
 
-`backend/supabase/seed.sql` is starter data for a dedicated demonstration
+`backend/database/seed.sql` is starter data for a dedicated demonstration
 database. It is not a production database and is not read as a file
 during normal conversations. After the seed is loaded, the receptionist reads
 the resulting approved records from PostgreSQL like any other runtime data.
 
-Supabase remains authoritative. Routine business changes must be made through
+PostgreSQL remains authoritative. Routine business changes must be made through
 the authorized catalog dashboard and stored in the database. Production data
 must be created through the deployment and administration process, never by
 running the local demo seed.
 
 Only approved catalog records and clinician-approved service rules are available to the receptionist. After bootstrap, manage catalog records in the dashboard rather than maintaining the TSV snapshot. `DATABASE_URL` is the primary PostgreSQL connection setting; `SUPABASE_DATABASE_KEY` remains a temporary compatibility fallback for existing deployments.
 
-Authenticated users linked to `business.people` can maintain the current declarative catalog at `/dashboard/catalog`. The page manages clinic hours, fixed-price services, package components, percentage or fixed promotions, supported professional routing fields, clinical service rules, and knowledge documents. Unsupported legacy price ranges, insurance rules, and age eligibility are not shown or inferred. Writes are validated and transactional, and no catalog screen changes the database schema.
+Authenticated users linked to `business.people` can maintain the current declarative catalog at `/dashboard/catalog`. The page manages clinic hours, fixed-price services, package components, percentage or fixed promotions, supported professional routing fields, clinical service rules. Unsupported legacy price ranges, insurance rules, and age eligibility are not shown or inferred. Writes are validated and transactional, and no catalog screen changes the database schema.
 
 ### Building for Production (Docker)
 
@@ -337,7 +354,7 @@ We use GitHub Actions to enforce code quality and stability on every pull reques
 
 - `frontend/src/features/` owns user-facing behavior, API access, types, and feature-only UI. Authenticated screens are grouped under `features/dashboard/`; `frontend/src/shared/` is reserved for primitives used across features.
 - `backend/src/features/` owns product modules, including receptionist orchestration and its tool adapters. `backend/src/platform/` contains infrastructure, `backend/src/shared/` contains stable cross-feature contracts, and `backend/src/app/` composes routes and jobs.
-- Operational entry points live in `backend/scripts/`. Declarative database files live in `backend/supabase/schemas/`, forward migrations in `backend/supabase/migrations/`, and disposable demo data in `backend/supabase/seed.sql`.
+- Operational entry points live in `backend/scripts/`. Declarative database files live in `backend/database/schemas/`, their apply order in `backend/database/config.toml`, and disposable demo data in `backend/database/seed.sql`. See [`backend/database/README.md`](backend/database/README.md).
 - Dependencies flow `app → features → platform/shared`; platform and shared code must not import product features. Tests stay beside the code they verify, and code moves to shared only after it has at least two real consumers.
 
 ## 📖 Project Guidelines

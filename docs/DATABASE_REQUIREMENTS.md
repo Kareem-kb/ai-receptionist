@@ -102,7 +102,7 @@ Views expose only approved services and currently-active promotions. The AI quot
 Due jobs are claimed by workers through a `FOR UPDATE SKIP LOCKED` function — safe under multiple concurrent workers, no double sends.
 
 > **File layout note:** `messages` and `notification_jobs` are `engagement` tables, but they
-> are created in `supabase/schemas/50_automation.sql` next to the automation tables they
+> are created in `database/schemas/50_automation.sql` next to the automation tables they
 > feed — not in `40_engagement.sql`. Counting tables per schema file will undercount
 > `engagement` by two.
 

@@ -19,11 +19,11 @@ BEGIN
     JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
     WHERE namespace.nspname IN (
       'business', 'catalog', 'scheduling', 'engagement',
-      'automation', 'knowledge', 'clinical'
+      'automation', 'clinical'
     )
       AND relation.relkind = 'r'
-  ) <> 25 THEN
-    RAISE EXCEPTION 'Expected 23 core and 2 optional application tables.';
+  ) <> 24 THEN
+    RAISE EXCEPTION 'Expected 24 application domain tables.';
   END IF;
 
   IF (SELECT count(*) FROM business.profile) <> 1 THEN
@@ -133,15 +133,6 @@ BEGIN
   END;
 
   BEGIN
-    UPDATE knowledge.documents
-    SET publication_status = 'published'
-    WHERE id = '70000000-0000-4000-8000-000000000901';
-    RAISE EXCEPTION 'Third knowledge status was unexpectedly accepted.';
-  EXCEPTION
-    WHEN check_violation THEN NULL;
-  END;
-
-  BEGIN
     UPDATE clinical.service_rules
     SET publication_status = 'published'
     WHERE id = '60000000-0000-4000-8000-000000000a01';
@@ -175,7 +166,7 @@ BEGIN
       'catalog.service_discovery_v',
       'SELECT'
     )
-    OR has_schema_privilege('anon', 'knowledge', 'USAGE')
+    OR has_schema_privilege('anon', 'catalog', 'USAGE')
   THEN
     RAISE EXCEPTION 'Browser roles can access an internal domain schema.';
   END IF;
@@ -186,7 +177,7 @@ BEGIN
     JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
     WHERE namespace.nspname IN (
       'business', 'catalog', 'scheduling', 'engagement',
-      'automation', 'knowledge', 'clinical'
+      'automation', 'clinical'
     )
       AND relation.relkind = 'r'
       AND NOT relation.relrowsecurity
@@ -307,49 +298,6 @@ BEGIN
       AND ordinal = 1
   ) <> snapshot_price THEN
     RAISE EXCEPTION 'Booking price snapshot changed with current service price.';
-  END IF;
-
-  INSERT INTO knowledge.documents (
-    id,
-    document_type,
-    source_content,
-    content_hash,
-    publication_status
-  ) VALUES (
-    '70000000-0000-4000-8000-00000000f902',
-    'clinic_faq',
-    'Draft acceptance-test document.',
-    encode(
-      extensions.digest('Draft acceptance-test document.', 'sha256'),
-      'hex'
-    ),
-    'draft'
-  );
-
-  INSERT INTO knowledge.document_chunks (
-    id,
-    document_id,
-    ordinal,
-    content,
-    embedding
-  ) VALUES (
-    '71000000-0000-4000-8000-00000000f912',
-    '70000000-0000-4000-8000-00000000f902',
-    1,
-    'Draft acceptance-test chunk.',
-    array_fill(0::REAL, ARRAY[3072])::extensions.vector(3072)
-  );
-
-  IF EXISTS (
-    SELECT 1
-    FROM knowledge.approved_chunks_v
-    WHERE document_id = '70000000-0000-4000-8000-00000000f902'
-  ) OR NOT EXISTS (
-    SELECT 1
-    FROM knowledge.approved_chunks_v
-    WHERE document_id = '70000000-0000-4000-8000-000000000901'
-  ) THEN
-    RAISE EXCEPTION 'Approved-only RAG filtering is incorrect.';
   END IF;
 
   INSERT INTO clinical.service_rules (
@@ -514,7 +462,7 @@ BEGIN
   WHERE foreign_key.contype = 'f'
     AND namespace.nspname IN (
       'business', 'catalog', 'scheduling', 'engagement',
-      'automation', 'knowledge', 'clinical'
+      'automation', 'clinical'
     )
     AND NOT EXISTS (
       SELECT 1
@@ -548,7 +496,6 @@ BEGIN
     'engagement.messages_retention_idx',
     'automation.request_sets_retention_idx',
     'automation.ai_runs_retention_idx',
-    'knowledge.knowledge_documents_service_idx',
     'clinical.clinical_service_rules_service_idx'
   ]
   LOOP

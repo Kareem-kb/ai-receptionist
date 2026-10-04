@@ -1,7 +1,0 @@
-# Supabase CLI runtime state
-.temp/
-.branches/
-
-# Review-only generated artifacts
-schema.generated.sql
-seed.generated.sql

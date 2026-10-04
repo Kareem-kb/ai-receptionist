@@ -100,11 +100,12 @@ psql $RELEASE_GATE_ADMIN_DATABASE_URL -c "\\c ai_mind_release_gate_abc123def456"
 
 Normally it's deleted automatically, even when a test fails.
 
-## The Supabase shim
+## The auth shim
 
-Your SQL files reference Supabase-specific things (`auth.users`, `anon`,
-`service_role`). A plain Postgres server doesn't have them, so
-`supabase/bootstrap/00_disposable_supabase_shim.sql` creates harmless stand-ins first.
+Your SQL files reference Supabase-specific things (`auth.users`, `auth.uid()`,
+`anon`, `service_role`). A plain Postgres server doesn't have them, so the gate
+applies the same shim the server does: `ops/db/auth_shim.sql`. There is one copy
+of that file, shared by the gate and `ops/db/provision.sh`.
 
 > **Never apply that shim to a real Supabase project.** If your target server already
 > has the real objects, set `RELEASE_GATE_SKIP_SUPABASE_SHIM=true`.

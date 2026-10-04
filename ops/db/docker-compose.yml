@@ -13,8 +13,9 @@
 
 services:
   db:
-    # Matches major_version = 17 in backend/supabase/config.toml.
-    # Ships pgvector; pgcrypto / uuid-ossp / btree_gist come with contrib.
+    # Matches major_version = 17 in backend/database/config.toml.
+    # btree_gist is required by the booking exclusion constraint and ships with
+    # contrib. pgvector is present in the image but no schema uses it.
     image: pgvector/pgvector:pg17
     container_name: ai-mind-db
     restart: unless-stopped

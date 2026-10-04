@@ -5,7 +5,11 @@ import pg from 'pg';
 const DATABASE_NAME_PREFIX = 'ai_mind_release_gate_';
 const SAFE_DATABASE_NAME = /^ai_mind_release_gate_[0-9a-f]{12}$/;
 
-const supabaseDirectory = new URL('../../supabase/', import.meta.url);
+const databaseDirectory = new URL('../../database/', import.meta.url);
+
+// Single source of truth for the Supabase stand-ins: ops/db/auth_shim.sql is
+// also what ops/db/provision.sh applies to a real server.
+const authShimUrl = new URL('../../../ops/db/auth_shim.sql', import.meta.url);
 
 const managedHostPatterns = [
   /(^|\.)supabase\.(co|com|net)$/,
@@ -22,18 +26,18 @@ export interface DisposableDatabase {
 }
 
 const readSql = async (relativePath: string): Promise<string> =>
-  readFile(new URL(relativePath, supabaseDirectory), 'utf8');
+  readFile(new URL(relativePath, databaseDirectory), 'utf8');
 
 /**
- * The numbered filenames in supabase/config.toml define dependency order, so
+ * The numbered filenames in database/config.toml define dependency order, so
  * the gate reads that list instead of guessing.
  */
 const readSchemaPaths = async (): Promise<string[]> => {
   const config = await readSql('config.toml');
   const block = config.match(/schema_paths\s*=\s*\[([\s\S]*?)\]/);
-  if (!block) throw new Error('supabase/config.toml does not declare schema_paths.');
+  if (!block) throw new Error('database/config.toml does not declare schema_paths.');
   const paths = [...block[1].matchAll(/"\.\/(schemas\/[^"]+\.sql)"/g)].map((match) => match[1]);
-  if (!paths.length) throw new Error('supabase/config.toml declares an empty schema_paths list.');
+  if (!paths.length) throw new Error('database/config.toml declares an empty schema_paths list.');
   return paths;
 };
 
@@ -87,7 +91,7 @@ export const provisionDisposableDatabase = async (): Promise<DisposableDatabase>
   const shim =
     process.env.RELEASE_GATE_SKIP_SUPABASE_SHIM === 'true'
       ? null
-      : await readSql('bootstrap/00_disposable_supabase_shim.sql');
+      : await readFile(authShimUrl, 'utf8');
   const schemas = await Promise.all(schemaPaths.map((path) => readSql(path)));
   const seed = await readSql('seed.sql');
 

@@ -5,10 +5,10 @@
 #   auth shim -> schema files (order declared by config.toml) -> seed.sql
 #
 # Usage (on the server):
-#   ./provision.sh --supabase-dir /opt/ai-mind/db/supabase
+#   ./provision.sh --database-dir /opt/ai-mind/db/database
 #
 # Options:
-#   --supabase-dir DIR   path to a copy of backend/supabase (required)
+#   --database-dir DIR   path to a copy of backend/database (required)
 #   --databases "a b"    databases to provision (default: "ai_mind ai_mind_dev")
 #   --container NAME     postgres container name (default: ai-mind-db)
 #   --db-user USER       superuser inside the container (default: postgres)
@@ -28,7 +28,7 @@ set -euo pipefail
 CONTAINER="ai-mind-db"
 DB_USER="postgres"
 DATABASES="ai_mind ai_mind_dev"
-SUPABASE_DIR=""
+DATABASE_DIR=""
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -36,13 +36,13 @@ while [[ $# -gt 0 ]]; do
     --container) CONTAINER="$2"; shift 2 ;;
     --db-user) DB_USER="$2"; shift 2 ;;
     --databases) DATABASES="$2"; shift 2 ;;
-    --supabase-dir) SUPABASE_DIR="$2"; shift 2 ;;
+    --database-dir) DATABASE_DIR="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-if [[ -z "$SUPABASE_DIR" ]]; then
-  echo "--supabase-dir is required (path to a copy of backend/supabase)." >&2
+if [[ -z "$DATABASE_DIR" ]]; then
+  echo "--database-dir is required (path to a copy of backend/database)." >&2
   exit 2
 fi
 
@@ -51,7 +51,7 @@ SCHEMAS=()
 while IFS= read -r line; do
   SCHEMAS+=("$line")
 done < <(
-  sed -n '/schema_paths/,/\]/p' "$SUPABASE_DIR/config.toml" \
+  sed -n '/schema_paths/,/\]/p' "$DATABASE_DIR/config.toml" \
     | grep -o '"\./[^"]*\.sql"' | tr -d '"' | sed 's|^\./||'
 )
 if [[ ${#SCHEMAS[@]} -eq 0 ]]; then
@@ -72,7 +72,7 @@ database_exists() {
 }
 
 domain_table_count() {
-  psql_sql "$1" "SELECT count(*) FROM pg_tables WHERE schemaname IN ('business','catalog','scheduling','engagement','automation','knowledge','clinical')"
+  psql_sql "$1" "SELECT count(*) FROM pg_tables WHERE schemaname IN ('business','catalog','scheduling','engagement','automation','clinical')"
 }
 
 # The dashboard owner cannot be seeded: the UUID belongs to Supabase Auth, and
@@ -148,11 +148,11 @@ for db in $DATABASES; do
   else
     for schema in "${SCHEMAS[@]}"; do
       echo "    applying $schema"
-      psql_file "$db" "$SUPABASE_DIR/$schema"
+      psql_file "$db" "$DATABASE_DIR/$schema"
     done
 
     echo "    applying seed.sql"
-    psql_file "$db" "$SUPABASE_DIR/seed.sql"
+    psql_file "$db" "$DATABASE_DIR/seed.sql"
   fi
 
   # Owner link first: it is required for dashboard access, whereas

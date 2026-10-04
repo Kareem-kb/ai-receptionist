@@ -99,7 +99,7 @@ These requirements apply even during the MVP. A shortcut is acceptable only when
 
 ### Webhooks, jobs, and failure handling
 
-- Webhook deduplication migrations must have unique ordered names and be applied by every reset/provisioning path.
+- Webhook deduplication constraints must have unique ordered names and be applied by every provisioning path.
 - Deduplication must distinguish pending, successful, and retryable failed events. Do not mark an event complete before its side effects succeed.
 - Provider failures must be observable and retryable. A function that fails to deliver a message must not report success to its caller.
 - Reminder and ingestion jobs must use atomic claims, idempotent writes, and a single-writer/atomic-generation strategy where concurrent execution could corrupt state.
@@ -114,7 +114,7 @@ Before merging or deploying a security-sensitive change:
 - [ ] Backend and frontend lint pass without new errors.
 - [ ] `git diff --check` passes.
 - [ ] Security regression tests cover forged webhooks, replayed events, unauthorized dashboard access or metadata-based privilege escalation, cross-patient booking access, calendar-link expiry, provider failure, and duplicate reminders.
-- [ ] Database migrations run successfully on a clean database and through the reset/seed workflow.
+- [ ] The declarative schema files apply successfully to a clean database and through the provisioning/seed workflow.
 - [ ] Logs are checked for accidental patient PII and secrets.
 
 ## Production Hardening Status
@@ -122,13 +122,13 @@ Before merging or deploying a security-sensitive change:
 The five execution phases above describe the build history and are complete. Production
 hardening was the next phase, and it is now largely implemented:
 
-| #   | Item                                                                                                                             | Status                                                                                                                                                                  |
-| --- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Replace metadata-role authorization with the `auth.users` → `business.people.auth_user_id` relationship; remove fallback secrets | Done. Authorization reads the linked person record only, and a regression test asserts `app_metadata.role` grants nothing.                                              |
-| 2   | Correct webhook deduplication, retries, reminders, and startup failures                                                          | Done. `engagement.webhook_events` ledger, `FOR UPDATE SKIP LOCKED` job claims, and startup schema validation in `pool.ts`.                                              |
-| 3   | Strict input schemas, PII-safe logging, calendar escaping                                                                        | Done. Zod schemas on dashboard payloads, newline stripping before ICS interpolation, and telemetry tests asserting secrets never reach logs.                            |
-| 4   | Deterministic migrations and reset/provisioning scripts                                                                          | Done. Numbered declarative schemas are the source of truth, migrations are generated with `supabase db diff`, and `ops/db/provision.sh` mirrors the release-gate order. |
-| 5   | Green build/lint status and the security regression suite                                                                        | Done. `pnpm build`, `pnpm lint`, and `pnpm test` run in CI alongside a Playwright workflow.                                                                             |
+| #   | Item                                                                                                                             | Status                                                                                                                                                                                             |
+| --- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Replace metadata-role authorization with the `auth.users` → `business.people.auth_user_id` relationship; remove fallback secrets | Done. Authorization reads the linked person record only, and a regression test asserts `app_metadata.role` grants nothing.                                                                         |
+| 2   | Correct webhook deduplication, retries, reminders, and startup failures                                                          | Done. `engagement.webhook_events` ledger, `FOR UPDATE SKIP LOCKED` job claims, and startup schema validation in `pool.ts`.                                                                         |
+| 3   | Strict input schemas, PII-safe logging, calendar escaping                                                                        | Done. Zod schemas on dashboard payloads, newline stripping before ICS interpolation, and telemetry tests asserting secrets never reach logs.                                                       |
+| 4   | Deterministic provisioning and reset scripts                                                                                     | Done. Numbered declarative schemas in `backend/database/schemas/` are the single source of truth, and `ops/db/provision.sh` applies them in `config.toml` order, mirroring the release-gate order. |
+| 5   | Green build/lint status and the security regression suite                                                                        | Done. `pnpm build`, `pnpm lint`, and `pnpm test` run in CI alongside a Playwright workflow.                                                                                                        |
 
 Remaining open work is tracked per review rather than here. The Required Development Gates
 above still apply, and the opt-in release gate

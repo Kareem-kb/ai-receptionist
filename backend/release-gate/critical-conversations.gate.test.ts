@@ -6,7 +6,7 @@ import {
   type ReleaseGate,
 } from './harness/gate-runtime.js';
 
-// Seeded demo catalog, from backend/supabase/seed.sql.
+// Seeded demo catalog, from backend/database/seed.sql.
 const DOCTOR = {
   sara: '20000000-0000-4000-8000-000000000101',
   omar: '20000000-0000-4000-8000-000000000102',

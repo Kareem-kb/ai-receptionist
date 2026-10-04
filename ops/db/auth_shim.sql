@@ -2,7 +2,7 @@
 --
 -- Architecture: PostgreSQL runs on our own server; user authentication stays on
 -- Supabase cloud. This file provides the only objects the declarative schemas
--- in backend/supabase/schemas/ expect from a Supabase-hosted database:
+-- in backend/database/schemas/ expect from a Supabase-hosted database:
 --
 --   * roles: anon, authenticated, service_role
 --   * auth schema with a minimal auth.users table
