@@ -1,9 +1,9 @@
-import axios from 'axios';
 import type { SendTextResult } from '@/features/messaging/channels/channel.types.js';
+import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
+import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
 import { pool } from '@/platform/database/pool.js';
 import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
-import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
-import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
+import axios from 'axios';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -93,6 +93,27 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<Sen
     { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+/**
+ * Marks the patient's inbound message as read and shows the typing bubble while
+ * the agent is still working. Meta dismisses the bubble once we reply, or after
+ * 25 seconds, so no cleanup call is needed.
+ *
+ * Best effort by design: a failure here must never stop the reply, so callers
+ * should treat a rejection as cosmetic rather than fatal.
+ */
+export const markWhatsAppReadAndTyping = async (inboundMessageId: string): Promise<void> => {
+  await axios.post(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: inboundMessageId,
+      typing_indicator: { type: 'text' },
+    },
+    { headers: getHeaders(), timeout: 5000 }
+  );
 };
 
 export const sendWhatsAppVerificationCode = async (
@@ -234,6 +255,9 @@ const processBufferedMessages = async (
   messageIds: string[]
 ) => {
   try {
+    // Show the typing bubble and mark the message read before the agent runs,
+    // so a slow turn does not look like a dropped message.
+    await markWhatsAppReadAndTyping(messageIds[messageIds.length - 1]).catch(() => undefined);
     const result = await processChannelMessages({
       channel: 'whatsapp',
       channelAccountId: 'default',
