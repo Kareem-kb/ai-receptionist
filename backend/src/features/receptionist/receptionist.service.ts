@@ -1,6 +1,8 @@
 import { createHash, createHmac } from 'node:crypto';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { GraphRecursionError } from '@langchain/langgraph';
 import { agent } from '@/features/receptionist/agent/graph.js';
+import { HttpError } from '@/platform/http/error-middleware.js';
 import type { Channel, SendTextResult } from '@/shared/contracts.js';
 import { clearThreadHistoryIfExpired } from '@/platform/database/checkpointer.js';
 import {
@@ -23,6 +25,7 @@ import {
 } from '@/platform/observability/telemetry.js';
 import { runNoncriticalAnalytics } from './receptionist.telemetry.js';
 import { ReceptionistTurnTrace } from './receptionist.trace.js';
+import { screenPatientInput } from './agent/input-guard.js';
 
 interface ProcessChannelMessagesInput {
   channel: Channel;
@@ -60,6 +63,14 @@ export const createOpenAiSafetyIdentifier = (
     : createHash('sha256').update(customerId).digest('hex');
 
 export const streamReceptionistTurn = async (input: ReceptionistTurnInput) => {
+  const guard = screenPatientInput(input.text);
+  if (guard.blocked) {
+    throw new HttpError(
+      400,
+      'invalid_message',
+      'This message cannot be processed. Please contact reception for help with your request.'
+    );
+  }
   const initialMessages: (HumanMessage | SystemMessage)[] = [];
   if (input.trustedContext) initialMessages.push(new SystemMessage(input.trustedContext));
   // Run the deterministic conservative screen before every model turn.
@@ -95,6 +106,9 @@ export const streamReceptionistTurn = async (input: ReceptionistTurnInput) => {
       tags: input.tags,
       metadata: input.metadata,
       streamMode: 'values',
+      // A normal booking needs about five tool calls. Anything beyond this
+      // means the conversation is stuck, and every extra step costs tokens.
+      recursionLimit: 8,
     }
   );
   return { initialMessages, stream };
@@ -260,6 +274,91 @@ export const processChannelMessages = async (
     ]);
     return { reply: finalReply, duplicate: false, conversationId };
   } catch (error) {
+    if (error instanceof HttpError && error.code === 'invalid_message') {
+      // The deterministic input guard refused this text. Tell the patient
+      // plainly instead of reporting a technical failure.
+      const refusal =
+        detectLanguage(combinedText) === 'ar'
+          ? 'ما أقدر أستقبل هذا النوع من الطلبات. إذا عندك طلب حقيقي يُرجى توضيحه، أو تواصل مع قسم الاستقبال.'
+          : 'I cannot accept that type of request. If you have a real request please describe it plainly, or contact our reception team.';
+      const turn = trace.snapshot(combinedText);
+      const delivery = await input.sendText(input.externalUserId, refusal);
+      await Promise.all([
+        runNoncriticalAnalytics('record refused input message', () =>
+          recordOutboundMessage({
+            conversationId,
+            aiRunId,
+            channelIdentityId: identity.id,
+            channel: input.channel,
+            providerMessageId: delivery.providerMessageId,
+            purpose: 'fallback',
+            status: 'sent',
+          })
+        ),
+        runNoncriticalAnalytics('mark refused inbound message processed', () =>
+          markInboundMessagesProcessed(input.channel, accepted, 'processed')
+        ),
+        runNoncriticalAnalytics('complete refused AI run', () =>
+          completeAiRun({
+            aiRunId,
+            conversationId,
+            status: 'failed',
+            intent: turn.intent,
+            resolution: 'refused',
+            language: turn.language,
+            usage: turn.usage,
+            modelName: turn.modelName,
+            toolEvents: turn.toolEvents,
+            catalogMetadata: turn.catalogMetadata,
+            errorCode: 'input_guard_refused',
+          })
+        ),
+      ]);
+      return { reply: refusal, duplicate: false, conversationId };
+    }
+    if (error instanceof GraphRecursionError) {
+      // The agent loop hit its step budget. Reply with a human handoff rather
+      // than a generic technical failure, and close the run cleanly.
+      const language = detectLanguage(combinedText) === 'ar' ? 'ar' : 'en';
+      const handoffReply =
+        language === 'ar'
+          ? 'عذرًا، ما قدرت أكمل طلبك. سأحولك إلى قسم الاستقبال لإكماله.'
+          : 'Sorry, I could not complete that request. I am handing you to our reception team to finish it.';
+      const turn = trace.snapshot(combinedText);
+      const delivery = await input.sendText(input.externalUserId, handoffReply);
+      await Promise.all([
+        runNoncriticalAnalytics('record recursion handoff message', () =>
+          recordOutboundMessage({
+            conversationId,
+            aiRunId,
+            channelIdentityId: identity.id,
+            channel: input.channel,
+            providerMessageId: delivery.providerMessageId,
+            purpose: 'fallback',
+            status: 'sent',
+          })
+        ),
+        runNoncriticalAnalytics('mark recursion-covered inbound message processed', () =>
+          markInboundMessagesProcessed(input.channel, accepted, 'processed')
+        ),
+        runNoncriticalAnalytics('complete recursion AI run', () =>
+          completeAiRun({
+            aiRunId,
+            conversationId,
+            status: 'failed',
+            intent: turn.intent,
+            resolution: 'needs_human',
+            language: turn.language,
+            usage: turn.usage,
+            modelName: turn.modelName,
+            toolEvents: turn.toolEvents,
+            catalogMetadata: turn.catalogMetadata,
+            errorCode: 'agent_recursion_limit',
+          })
+        ),
+      ]);
+      return { reply: handoffReply, duplicate: false, conversationId };
+    }
     const turn = trace.snapshot(combinedText);
     await markInboundMessagesProcessed(input.channel, accepted, 'failed').catch(() => undefined);
     await completeAiRun({

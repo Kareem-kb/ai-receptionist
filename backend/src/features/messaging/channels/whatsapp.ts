@@ -1,6 +1,7 @@
 import type { SendTextResult } from '@/features/messaging/channels/channel.types.js';
 import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
 import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
+import { consumePatientAllowance, patientRateLimitKey } from '@/platform/http/patient-rate-limit.js';
 import { pool } from '@/platform/database/pool.js';
 import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
 import axios from 'axios';
@@ -351,6 +352,21 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
             message.from,
             'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
           );
+          await updateWebhookStatus([message.id], 'processed');
+          continue;
+        }
+        const allowance = consumePatientAllowance(
+          patientRateLimitKey('whatsapp', message.from)
+        );
+        if (!allowance.allowed) {
+          console.error('[WhatsApp] Patient message allowance exhausted', {
+            retryAfterSeconds: allowance.retryAfterSeconds,
+          });
+          await sendWhatsAppMessage(
+            message.from,
+            'وصلت رسائلك كثيرة قليلًا. يُرجى الانتظار قليلًا قبل إرسال المزيد.\n' +
+              'You have sent quite a few messages. Please wait a moment before sending more.'
+          ).catch(() => undefined);
           await updateWebhookStatus([message.id], 'processed');
           continue;
         }

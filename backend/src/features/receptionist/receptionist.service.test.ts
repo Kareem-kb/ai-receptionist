@@ -1,4 +1,5 @@
 import { AIMessage } from '@langchain/core/messages';
+import { GraphRecursionError } from '@langchain/langgraph';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -261,5 +262,79 @@ describe('receptionist turn parity', () => {
     expect(mocks.stream.mock.calls[2]?.[1].configurable.openaiSafetyIdentifier).toBe(
       mocks.stream.mock.calls[0]?.[1].configurable.openaiSafetyIdentifier
     );
+  });
+});
+
+describe('the agent loop is bounded and hands off when it is not', () => {
+  const channelInput = {
+    channel: 'whatsapp' as const,
+    channelAccountId: 'default',
+    externalUserId: '+966500000000',
+    providerMessageIds: ['msg-1'],
+    texts: ['Book me with Dr. Lina'],
+    verifiedByChannel: true,
+    sendText: vi.fn(),
+  };
+
+  beforeEach(() => {
+    channelInput.sendText.mockReset().mockResolvedValue({ providerMessageId: 'out-1' });
+  });
+
+  it('passes a recursion limit so a stuck loop cannot burn tokens', async () => {
+    await streamReceptionistTurn({ text: 'I have pain', threadId: 'limit-thread' });
+
+    const [, config] = mocks.stream.mock.calls.at(-1) ?? [];
+    expect(config?.recursionLimit).toBe(8);
+  });
+
+  it('replies with a human handoff instead of a raw recursion failure', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new GraphRecursionError('Recursion limit of 8 reached');
+    });
+
+    const result = await processChannelMessages(channelInput);
+
+    expect(result).toEqual({
+      reply: expect.stringContaining('reception team'),
+      duplicate: false,
+      conversationId: 'conversation-1',
+    });
+    expect(channelInput.sendText).toHaveBeenCalledWith(
+      '+966500000000',
+      expect.stringContaining('reception team')
+    );
+  });
+
+  it('closes the run as needing a human rather than leaving it open', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new GraphRecursionError('Recursion limit of 8 reached');
+    });
+
+    await processChannelMessages(channelInput);
+
+    expect(mocks.completeAiRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiRunId: 'run-1',
+        conversationId: 'conversation-1',
+        status: 'failed',
+        resolution: 'needs_human',
+        errorCode: 'agent_recursion_limit',
+      })
+    );
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(mocks.recordOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'fallback', status: 'sent' })
+    );
+  });
+
+  it('does not swallow unrelated failures into a handoff', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new Error('database connection lost');
+    });
+
+    await expect(processChannelMessages(channelInput)).rejects.toThrow(
+      'database connection lost'
+    );
+    expect(channelInput.sendText).not.toHaveBeenCalled();
   });
 });
