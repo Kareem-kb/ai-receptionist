@@ -16,18 +16,35 @@ setup("authenticate", async ({ page }, testInfo) => {
     );
   }
 
-  await page.goto("/login");
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
 
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
 
+  // Race navigation against the visible login error so bad credentials fail
+  // fast with the page's message instead of a navigation timeout.
+  const dashboard = page.waitForURL(
+    (url) => new URL(url).pathname.replace(/\/$/, "") === "/dashboard",
+    { waitUntil: "domcontentloaded", timeout: 30_000 },
+  );
+  const loginError = page.getByRole("alert");
+
   await page.getByRole("button", { name: /Sign in/i }).click();
 
-  await page.waitForURL("/dashboard");
+  await Promise.race([dashboard, loginError.waitFor({ state: "visible" })]);
+
+  const pathname = new URL(page.url()).pathname.replace(/\/$/, "");
+  if (pathname !== "/dashboard") {
+    const message = (await loginError.textContent())?.trim();
+    throw new Error(
+      `Login did not reach /dashboard (page error: ${message ?? "none"}). ` +
+        "Verify TEST_USER_EMAIL/TEST_USER_PASSWORD match a confirmed Supabase user.",
+    );
+  }
 
   await expect(
     page.getByRole("heading", { name: "Overview", exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
 
   await page.context().storageState({ path: authFile });
 });

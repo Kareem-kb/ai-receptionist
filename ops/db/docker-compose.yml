@@ -6,10 +6,14 @@
 #   /opt/ai-mind/db/.env                 <- AI_MIND_DB_PASSWORD (never committed)
 #   /opt/ai-mind/postgres-data/          <- bind-mounted data directory
 #
-# The container joins the existing "ai-mind" Docker network created by the
-# backend deploy workflow; the backend reaches it at ai-mind-db:5432.
+# The container joins the external "proxy_network" shared with Nginx Proxy
+# Manager and the full stack in the root docker-compose.yml; the backend
+# reaches it at ai-mind-db:5432.
 # The host port is bound to loopback only (for SSH-tunnel admin access) and is
 # never reachable from the public internet.
+#
+# NOTE: this file and the root docker-compose.yml both define a container
+# named ai-mind-db. Run one or the other, never both.
 
 services:
   db:
@@ -69,5 +73,5 @@ services:
         max-file: "3"
 
 networks:
-  ai-mind:
+  proxy_network:
     external: true

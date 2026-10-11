@@ -32,4 +32,9 @@ USER node
 
 EXPOSE 3000
 
+# The root path returns 200 {"status":"ok"} once the HTTP server is listening;
+# startup (schema readiness check + DDL) is covered by the start period.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
+
 CMD ["node", "dist/index.js"]

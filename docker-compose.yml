@@ -1,0 +1,102 @@
+# Full stack behind Nginx Proxy Manager. No service publishes host ports;
+# NPM routes traffic inside the external "proxy_network":
+#   app.<domain> -> http://ai-mind-frontend:8080
+#   api.<domain> -> http://ai-mind-backend:3000 (only if webhooks need one)
+#
+# Stack .env requires: POSTGRES_PASSWORD, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+# Optional: AI_MIND_DB_DATA_DIR (default ./db-data), BACKEND_ENV_FILE (default ./backend.env)
+# backend.env must set DB_SSL_MODE=disable for this containerized Postgres.
+# POSTGRES_USER/POSTGRES_DB only apply when the data directory is first initialized.
+
+services:
+  ai-mind-db:
+    image: pgvector/pgvector:pg17
+    container_name: ai-mind-db
+    restart: unless-stopped
+    init: true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_mind}
+    volumes:
+      - ${AI_MIND_DB_DATA_DIR:-./db-data}:/var/lib/postgresql/data
+    shm_size: 256mb
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=30
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=1000
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - proxy_network
+
+  ai-mind-backend:
+    container_name: ai-mind-backend
+    # Dockerfiles build the pnpm workspace from the repo root, so the context
+    # must be "." rather than ./backend.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${BACKEND_ENV_FILE:-./backend.env}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack .env}@ai-mind-db:5432/${POSTGRES_DB:-ai_mind}
+    depends_on:
+      ai-mind-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - proxy_network
+
+  ai-mind-frontend:
+    container_name: ai-mind-frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set VITE_SUPABASE_URL in the stack .env}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set VITE_SUPABASE_ANON_KEY in the stack .env}
+    restart: unless-stopped
+    environment:
+      BACKEND_UPSTREAM: http://ai-mind-backend:3000
+    depends_on:
+      ai-mind-backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - proxy_network
+
+networks:
+  proxy_network:
+    external: true
