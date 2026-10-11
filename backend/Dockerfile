@@ -27,7 +27,6 @@ RUN pnpm install --prod --frozen-lockfile --filter @ai-mind/backend
 WORKDIR /app/backend
 
 COPY --chown=node:node --from=builder /app/backend/dist ./dist
-COPY --chown=node:node backend/certs ./certs
 
 USER node
 

@@ -263,7 +263,7 @@ export default function InboxPage({ session, onUpdated }: InboxPageProps) {
           />
         </div>
 
-        <Card className="flex min-h-[28rem] flex-col">
+        <Card className="flex min-h-122 flex-col">
           <CardHeader>
             <CardTitle className="text-base">
               {selected ? selected.customerName?.trim() || t('inbox.customer') : t('inbox.selectChat')}

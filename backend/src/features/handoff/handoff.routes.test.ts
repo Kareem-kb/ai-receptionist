@@ -19,7 +19,7 @@ vi.mock('@/platform/auth/auth.middleware.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/platform/auth/auth.middleware.js')>();
   return {
     ...original,
-    requireAuth: (_req, _res, next) => {
+    requireAuth: (_req: express.Request, _res: express.Response, next: express.NextFunction) => {
       next();
     },
     authenticatedPerson: vi.fn(),
