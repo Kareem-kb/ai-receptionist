@@ -1,12 +1,9 @@
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
+import { encryptExternalId, hashExternalId } from '@/features/identity/identity-crypto.js';
+import { getIdentityPrincipal } from '@/features/identity/identity.service.js';
+import { pool } from '@/platform/database/pool.js';
 import crypto from 'crypto';
 import type { PoolClient } from 'pg';
-import { pool } from '@/platform/database/pool.js';
-import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
-import { getIdentityPrincipal } from '@/features/identity/identity.service.js';
-import {
-  encryptExternalId,
-  hashExternalId,
-} from '@/features/identity/identity-crypto.js';
 import { findSingleDoctorForBooking } from './appointment-doctors.js';
 import {
   createAppointmentActionToken,
@@ -49,7 +46,7 @@ export interface AppointmentActionContext {
 }
 
 const getTrustedPatientPrincipal = async (
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ): Promise<TrustedPatientPrincipal> => {
   let identityVerified = context.identityVerified === true;
   let patientPhone = context.patientPhone;
@@ -61,9 +58,7 @@ const getTrustedPatientPrincipal = async (
     customerId = refreshed.customerId;
   }
   if (!identityVerified || !patientPhone || !customerId) {
-    throw new Error(
-      'Verify your phone through WhatsApp before accessing or changing bookings.',
-    );
+    throw new Error('Verify your phone through WhatsApp before accessing or changing bookings.');
   }
   return { patientPhone, customerId };
 };
@@ -90,31 +85,28 @@ const createSignedCalendarParams = (id: string, lang?: string): string => {
   return `?expires=${expires}&sig=${sig}${lang ? `&lang=${lang}` : ''}`;
 };
 
-const ownsActiveBooking = async (
-  bookingId: string,
-  customerId: string,
-): Promise<boolean> => {
+const ownsActiveBooking = async (bookingId: string, customerId: string): Promise<boolean> => {
   const result = await pool.query(
     `SELECT 1
      FROM scheduling.bookings
      WHERE id = $1
        AND customer_id = $2
        AND status = 'confirmed'`,
-    [bookingId, customerId],
+    [bookingId, customerId]
   );
   return Boolean(result.rowCount);
 };
 
 export const proposeAppointmentAction = async (
   input: ProposeAppointmentActionInput,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ) => {
   try {
     const principal = await getTrustedPatientPrincipal(context);
     const turn = requireTurnContext(context);
     if (
-      (input.actionType === 'cancel' || input.actionType === 'reschedule')
-      && (!input.bookingId || !(await ownsActiveBooking(input.bookingId, principal.customerId)))
+      (input.actionType === 'cancel' || input.actionType === 'reschedule') &&
+      (!input.bookingId || !(await ownsActiveBooking(input.bookingId, principal.customerId)))
     ) {
       return { ok: false, status: 'booking_not_found_or_not_owned' };
     }
@@ -145,7 +137,7 @@ export const proposeAppointmentAction = async (
         `UPDATE engagement.customers
          SET display_name = $2, updated_at = now()
          WHERE id = $1`,
-        [principal.customerId, payload.patientName],
+        [principal.customerId, payload.patientName]
       );
     }
     const doctor = payload.doctorId
@@ -173,6 +165,7 @@ export const proposeAppointmentAction = async (
       },
     };
   } catch (error) {
+    console.error('Error proposing appointment action:', error);
     return {
       ok: false,
       status: 'proposal_failed',
@@ -185,7 +178,7 @@ const authorizeActionToken = (
   pendingActionId: string | undefined,
   expectedType: 'book' | 'cancel' | 'reschedule',
   principal: TrustedPatientPrincipal,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ): ProposeAppointmentActionInput => {
   const turn = requireTurnContext(context);
   if (!pendingActionId || !isExplicitConfirmation(turn.currentUserText)) {
@@ -193,13 +186,13 @@ const authorizeActionToken = (
   }
   const token = verifyAppointmentActionToken(pendingActionId);
   if (
-    token.actionType !== expectedType
-    || token.customerId !== principal.customerId
-    || token.conversationId !== turn.conversationId
-    || token.proposedAiRunId === turn.analyticsRunId
+    token.actionType !== expectedType ||
+    token.customerId !== principal.customerId ||
+    token.conversationId !== turn.conversationId ||
+    token.proposedAiRunId === turn.analyticsRunId
   ) {
     throw new Error(
-      'The proposal does not belong to this customer or was not confirmed on a later turn.',
+      'The proposal does not belong to this customer or was not confirmed on a later turn.'
     );
   }
   return token.payload as unknown as ProposeAppointmentActionInput;
@@ -208,14 +201,14 @@ const authorizeActionToken = (
 const createBooking = async (
   client: PoolClient,
   payload: ProposeAppointmentActionInput,
-  principal: TrustedPatientPrincipal,
+  principal: TrustedPatientPrincipal
 ): Promise<string> => {
   if (
-    !payload.doctorId
-    || !payload.startTime
-    || !payload.serviceId
-    || !payload.patientName
-    || !payload.visitReason
+    !payload.doctorId ||
+    !payload.startTime ||
+    !payload.serviceId ||
+    !payload.patientName ||
+    !payload.visitReason
   ) {
     throw new Error('The confirmed proposal is missing required booking details.');
   }
@@ -231,13 +224,13 @@ const createBooking = async (
       payload.patientName,
       hashExternalId('whatsapp', principal.patientPhone),
       encryptExternalId(principal.patientPhone),
-    ],
+    ]
   );
   const bookingId = inserted.rows[0].id;
-  await client.query(
-    `UPDATE scheduling.bookings SET customer_note = $2 WHERE id = $1`,
-    [bookingId, payload.visitReason],
-  );
+  await client.query(`UPDATE scheduling.bookings SET customer_note = $2 WHERE id = $1`, [
+    bookingId,
+    payload.visitReason,
+  ]);
   return bookingId;
 };
 
@@ -260,7 +253,7 @@ const mutationFailure = (operation: string, error: unknown) => {
 
 export const bookAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
   const payload = authorizeActionToken(pendingActionId, 'book', principal, context);
@@ -288,7 +281,7 @@ export const bookAppointment = async (
 
 export const cancelAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
   const payload = authorizeActionToken(pendingActionId, 'cancel', principal, context);
@@ -302,7 +295,7 @@ export const cancelAppointment = async (
          AND customer_id = $2
          AND status = 'confirmed'
        RETURNING id`,
-      [payload.bookingId, principal.customerId],
+      [payload.bookingId, principal.customerId]
     );
     if (!updated.rowCount) {
       throw new Error('The booking is no longer active or does not belong to this customer.');
@@ -319,7 +312,7 @@ export const cancelAppointment = async (
 
 export const rescheduleAppointment = async (
   { pendingActionId }: PendingActionInput,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
   const payload = authorizeActionToken(pendingActionId, 'reschedule', principal, context);
@@ -333,11 +326,11 @@ export const rescheduleAppointment = async (
          AND customer_id = $2
          AND status = 'confirmed'
        FOR UPDATE`,
-      [payload.bookingId, principal.customerId],
+      [payload.bookingId, principal.customerId]
     );
     if (!owned.rowCount) {
       throw new Error(
-        'The original booking is no longer active or does not belong to this customer.',
+        'The original booking is no longer active or does not belong to this customer.'
       );
     }
     const newId = await createBooking(client, payload, principal);
@@ -345,7 +338,7 @@ export const rescheduleAppointment = async (
       `UPDATE scheduling.bookings
        SET status = 'cancelled', replaced_by_booking_id = $2
        WHERE id = $1`,
-      [payload.bookingId, newId],
+      [payload.bookingId, newId]
     );
     await client.query('COMMIT');
     const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
@@ -367,7 +360,7 @@ export const rescheduleAppointment = async (
 
 export const getPatientBookings = async (
   _input: Record<string, never>,
-  context: AppointmentActionContext,
+  context: AppointmentActionContext
 ) => {
   const principal = await getTrustedPatientPrincipal(context);
   try {
@@ -393,7 +386,7 @@ export const getPatientBookings = async (
          AND booking.status = 'confirmed'
        GROUP BY booking.id, person.display_name
        ORDER BY booking.starts_at`,
-      [principal.customerId],
+      [principal.customerId]
     );
     return {
       ok: true,

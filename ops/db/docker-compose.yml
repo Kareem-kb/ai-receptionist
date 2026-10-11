@@ -1,0 +1,77 @@
+# Self-hosted PostgreSQL for ai-mind — DATA ONLY.
+# Authentication stays on Supabase cloud; no Supabase software runs here.
+#
+# Server layout (see ops runbook):
+#   /opt/ai-mind/db/docker-compose.yml   <- this file
+#   /opt/ai-mind/db/.env                 <- AI_MIND_DB_PASSWORD (never committed)
+#   /opt/ai-mind/postgres-data/          <- bind-mounted data directory
+#
+# The container joins the external "proxy_network" shared with Nginx Proxy
+# Manager and the full stack in the root docker-compose.yml; the backend
+# reaches it at ai-mind-db:5432.
+# The host port is bound to loopback only (for SSH-tunnel admin access) and is
+# never reachable from the public internet.
+#
+# NOTE: this file and the root docker-compose.yml both define a container
+# named ai-mind-db. Run one or the other, never both.
+
+services:
+  db:
+    # Matches major_version = 17 in backend/database/config.toml.
+    # btree_gist is required by the booking exclusion constraint and ships with
+    # contrib. pgvector is present in the image but no schema uses it.
+    image: pgvector/pgvector:pg17
+    container_name: ai-mind-db
+    restart: unless-stopped
+    init: true
+    environment:
+      POSTGRES_PASSWORD: ${AI_MIND_DB_PASSWORD:?create /opt/ai-mind/db/.env with AI_MIND_DB_PASSWORD=<secret>}
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - /opt/ai-mind/postgres-data:/var/lib/postgresql/data
+    networks:
+      - ai-mind
+    shm_size: 256mb
+    # Tuning preset for a ~4 GB RAM server sharing the box with the backend.
+    # 2 GB server: change to shared_buffers=256MB, effective_cache_size=768MB,
+    # maintenance_work_mem=64MB.
+    #
+    # max_connections is sized for the backend pool (DB_POOL_MAX=10) plus admin
+    # and monitoring headroom. Do not raise it to "be safe": every slot costs
+    # memory on a 3.8 GiB box, and the app never opens more than its pool.
+    #
+    # pg_stat_statements must be preloaded, so it has to be declared here rather
+    # than installed later. The extension itself is created per database:
+    #   CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA extensions;
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_connections=30
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=1000
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy_network:
+    external: true

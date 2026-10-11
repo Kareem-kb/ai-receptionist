@@ -40,9 +40,6 @@ export type AuthenticatedRequest = Request & {
   dashboardPerson?: DashboardPerson;
 };
 
-export const authenticatedUser = (req: Request): User | undefined =>
-  (req as AuthenticatedRequest).user;
-
 export const authenticatedPerson = (req: Request): DashboardPerson | undefined =>
   (req as AuthenticatedRequest).dashboardPerson;
 
@@ -167,4 +164,3 @@ export const requireCatalogAccess: RequestHandler = (req, res, next) => {
   }
   next();
 };
-export const requireClinicalApprover = requireCatalogAccess;

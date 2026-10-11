@@ -1,14 +1,13 @@
-import { Router, type Request, type Response } from 'express';
-import { createHash } from 'node:crypto';
-import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
-import { z } from 'zod';
+import { invalidateClinicProfileCache } from '@/features/clinic/clinic.service.js';
 import {
   authenticatedPerson,
+  requireAdmin,
   requireCatalogAccess,
 } from '@/platform/auth/auth.middleware.js';
 import { pool } from '@/platform/database/pool.js';
 import { withTransaction } from '@/platform/database/transaction.js';
-import { embedKnowledgeDocuments } from '@/platform/database/vector-store.js';
+import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
 
 export const catalogDashboardRouter = Router();
 
@@ -60,13 +59,6 @@ const clinicalRuleInput = z.object({
   ruleType: z.enum(['preparation', 'eligibility', 'restriction', 'aftercare', 'warning']),
   ruleText: z.string().trim().max(4000).nullable().optional(),
   ruleData: z.record(z.string(), z.unknown()).default({}),
-  publicationStatus: publicationStatus.default('draft'),
-});
-const knowledgeDocumentInput = z.object({
-  documentType: z.string().trim().min(1).max(120),
-  serviceId: z.string().uuid().nullable().optional(),
-  personId: z.string().uuid().nullable().optional(),
-  sourceContent: z.string().trim().min(1).max(100_000),
   publicationStatus: publicationStatus.default('draft'),
 });
 const businessProfileInput = z.object({
@@ -127,7 +119,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
       people,
       qualifications,
       personWorkingHours,
-      knowledgeDocuments,
       clinicalRules,
     ] = await Promise.all([
       pool.query(
@@ -194,12 +185,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
           ORDER BY person_id, day_of_week, start_local`
       ),
       pool.query(
-        `SELECT id, document_type, service_id, person_id, source_content,
-                content_hash, publication_status, created_at, updated_at
-           FROM knowledge.documents
-          ORDER BY updated_at DESC, id`
-      ),
-      pool.query(
         `SELECT id, service_id, rule_type, rule_text, rule_data,
                 publication_status, created_at, updated_at
            FROM clinical.service_rules
@@ -219,7 +204,6 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
       people: people.rows,
       personServices: qualifications.rows,
       personWorkingHours: personWorkingHours.rows,
-      knowledgeDocuments: knowledgeDocuments.rows,
       clinicalRules: clinicalRules.rows,
     });
   } catch (error) {
@@ -228,7 +212,7 @@ catalogDashboardRouter.get('/catalog', requireCatalogAccess, async (_req, res) =
   }
 });
 
-catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.patch('/catalog/profile', requireAdmin, async (req, res) => {
   const parsed = businessProfileInput.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
   const value = parsed.data;
@@ -266,6 +250,7 @@ catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (re
         ),
       actorId(req)
     );
+    invalidateClinicProfileCache();
     res.json(result.rows[0]);
   } catch (error) {
     console.error('Failed to update business profile:', error);
@@ -273,7 +258,7 @@ catalogDashboardRouter.patch('/catalog/profile', requireCatalogAccess, async (re
   }
 });
 
-catalogDashboardRouter.put('/catalog/opening-hours', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.put('/catalog/opening-hours', requireAdmin, async (req, res) => {
   const parsed = workingHoursInput.safeParse(req.body?.openingHours);
   if (
     !parsed.success ||
@@ -307,6 +292,7 @@ catalogDashboardRouter.put('/catalog/opening-hours', requireCatalogAccess, async
           ORDER BY day_of_week, start_local`
       );
     }, actorId(req));
+    invalidateClinicProfileCache();
     res.json({ openingHours: result.rows });
   } catch (error) {
     console.error('Failed to save opening hours:', error);
@@ -314,7 +300,7 @@ catalogDashboardRouter.put('/catalog/opening-hours', requireCatalogAccess, async
   }
 });
 
-catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.put('/catalog/closures', requireAdmin, async (req, res) => {
   const parsed = closureInput.safeParse(req.body?.closures);
   if (!parsed.success || hasDuplicateClosures(parsed.data)) {
     return void res.status(400).json({ error: 'Invalid closure dates' });
@@ -330,10 +316,7 @@ catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req
                $1::date[],
                $2::text[]
              ) AS input(closed_on, reason)`,
-          [
-            parsed.data.map((row) => row.closedOn),
-            parsed.data.map((row) => row.reason ?? null),
-          ]
+          [parsed.data.map((row) => row.closedOn), parsed.data.map((row) => row.reason ?? null)]
         );
       }
       return client.query(
@@ -343,6 +326,7 @@ catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req
           ORDER BY closed_on`
       );
     }, actorId(req));
+    invalidateClinicProfileCache();
     res.json({ closures: result.rows });
   } catch (error) {
     console.error('Failed to save closure dates:', error);
@@ -350,30 +334,27 @@ catalogDashboardRouter.put('/catalog/closures', requireCatalogAccess, async (req
   }
 });
 
-catalogDashboardRouter.put(
-  '/catalog/people/:id/working-hours',
-  requireCatalogAccess,
-  async (req, res) => {
-    const personId = idSchema.safeParse(req.params.id);
-    const parsed = workingHoursInput.safeParse(req.body?.workingHours);
-    if (!personId.success || !parsed.success) {
-      return void res.status(400).json({ error: 'Invalid working hours' });
-    }
-    if (parsed.data.some((row) => row.startLocal >= row.endLocal)) {
-      return void res.status(400).json({ error: 'Working-hour start must be before end' });
-    }
-    try {
-      const result = await withTransaction(async (client) => {
-        const person = await client.query('SELECT id FROM business.people WHERE id=$1 FOR UPDATE', [
-          personId.data,
-        ]);
-        if (!person.rowCount) return null;
-        await client.query('DELETE FROM scheduling.person_working_hours WHERE person_id=$1', [
-          personId.data,
-        ]);
-        if (parsed.data.length) {
-          await client.query(
-            `INSERT INTO scheduling.person_working_hours (
+catalogDashboardRouter.put('/catalog/people/:id/working-hours', requireAdmin, async (req, res) => {
+  const personId = idSchema.safeParse(req.params.id);
+  const parsed = workingHoursInput.safeParse(req.body?.workingHours);
+  if (!personId.success || !parsed.success) {
+    return void res.status(400).json({ error: 'Invalid working hours' });
+  }
+  if (parsed.data.some((row) => row.startLocal >= row.endLocal)) {
+    return void res.status(400).json({ error: 'Working-hour start must be before end' });
+  }
+  try {
+    const result = await withTransaction(async (client) => {
+      const person = await client.query('SELECT id FROM business.people WHERE id=$1 FOR UPDATE', [
+        personId.data,
+      ]);
+      if (!person.rowCount) return null;
+      await client.query('DELETE FROM scheduling.person_working_hours WHERE person_id=$1', [
+        personId.data,
+      ]);
+      if (parsed.data.length) {
+        await client.query(
+          `INSERT INTO scheduling.person_working_hours (
                person_id, day_of_week, start_local, end_local
              )
              SELECT $1, input.day_of_week, input.start_local, input.end_local
@@ -382,32 +363,31 @@ catalogDashboardRouter.put(
                $3::time[],
                $4::time[]
              ) AS input(day_of_week, start_local, end_local)`,
-            [
-              personId.data,
-              parsed.data.map((row) => row.dayOfWeek),
-              parsed.data.map((row) => row.startLocal),
-              parsed.data.map((row) => row.endLocal),
-            ]
-          );
-        }
-        return client.query(
-          `SELECT person_id, day_of_week, start_local, end_local
+          [
+            personId.data,
+            parsed.data.map((row) => row.dayOfWeek),
+            parsed.data.map((row) => row.startLocal),
+            parsed.data.map((row) => row.endLocal),
+          ]
+        );
+      }
+      return client.query(
+        `SELECT person_id, day_of_week, start_local, end_local
            FROM scheduling.person_working_hours
            WHERE person_id=$1
            ORDER BY day_of_week, start_local`,
-          [personId.data]
-        );
-      }, actorId(req));
-      if (!result) return void res.status(404).json({ error: 'Person not found' });
-      res.json({ workingHours: result.rows });
-    } catch (error) {
-      console.error('Failed to save person working hours:', error);
-      res.status(409).json({ error: 'Working hours could not be saved' });
-    }
+        [personId.data]
+      );
+    }, actorId(req));
+    if (!result) return void res.status(404).json({ error: 'Person not found' });
+    res.json({ workingHours: result.rows });
+  } catch (error) {
+    console.error('Failed to save person working hours:', error);
+    res.status(409).json({ error: 'Working hours could not be saved' });
   }
-);
+});
 
-catalogDashboardRouter.post('/catalog/categories', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.post('/catalog/categories', requireAdmin, async (req, res) => {
   const parsed = categoryInput.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
   try {
@@ -425,7 +405,7 @@ catalogDashboardRouter.post('/catalog/categories', requireCatalogAccess, async (
   }
 });
 
-catalogDashboardRouter.patch('/catalog/categories/:id', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.patch('/catalog/categories/:id', requireAdmin, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   const parsed = categoryInput.safeParse(req.body);
   if (!id.success || !parsed.success)
@@ -447,7 +427,7 @@ catalogDashboardRouter.patch('/catalog/categories/:id', requireCatalogAccess, as
   }
 });
 
-catalogDashboardRouter.delete('/catalog/categories/:id', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.delete('/catalog/categories/:id', requireAdmin, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid category ID' });
   try {
@@ -522,15 +502,15 @@ const saveService = async (req: Request, res: Response, id?: string) => {
 
 catalogDashboardRouter.post(
   '/catalog/services',
-  requireCatalogAccess,
+  requireAdmin,
   (req, res) => void saveService(req, res)
 );
-catalogDashboardRouter.patch('/catalog/services/:id', requireCatalogAccess, (req, res) => {
+catalogDashboardRouter.patch('/catalog/services/:id', requireAdmin, (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid service ID' });
   void saveService(req, res, id.data);
 });
-catalogDashboardRouter.delete('/catalog/services/:id', requireCatalogAccess, async (req, res) => {
+catalogDashboardRouter.delete('/catalog/services/:id', requireAdmin, async (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid service ID' });
   try {
@@ -547,30 +527,27 @@ catalogDashboardRouter.delete('/catalog/services/:id', requireCatalogAccess, asy
   }
 });
 
-catalogDashboardRouter.put(
-  '/catalog/packages/:id/components',
-  requireCatalogAccess,
-  async (req, res) => {
-    const packageId = idSchema.safeParse(req.params.id);
-    const parsed = z
-      .array(
-        z.object({
-          serviceId: z.string().uuid(),
-          quantity: z.coerce.number().positive(),
-        })
-      )
-      .safeParse(req.body?.components);
-    if (!packageId.success || !parsed.success) {
-      return void res.status(400).json({ error: 'Invalid package components' });
-    }
-    try {
-      const components = await withTransaction(async (client) => {
-        await client.query('DELETE FROM catalog.service_components WHERE package_service_id = $1', [
-          packageId.data,
-        ]);
-        if (parsed.data.length) {
-          await client.query(
-            `INSERT INTO catalog.service_components (
+catalogDashboardRouter.put('/catalog/packages/:id/components', requireAdmin, async (req, res) => {
+  const packageId = idSchema.safeParse(req.params.id);
+  const parsed = z
+    .array(
+      z.object({
+        serviceId: z.string().uuid(),
+        quantity: z.coerce.number().positive(),
+      })
+    )
+    .safeParse(req.body?.components);
+  if (!packageId.success || !parsed.success) {
+    return void res.status(400).json({ error: 'Invalid package components' });
+  }
+  try {
+    const components = await withTransaction(async (client) => {
+      await client.query('DELETE FROM catalog.service_components WHERE package_service_id = $1', [
+        packageId.data,
+      ]);
+      if (parsed.data.length) {
+        await client.query(
+          `INSERT INTO catalog.service_components (
              package_service_id, component_service_id, quantity
            )
            SELECT $1, input.service_id, input.quantity
@@ -578,28 +555,27 @@ catalogDashboardRouter.put(
              $2::uuid[],
              $3::numeric[]
            ) AS input(service_id, quantity)`,
-            [
-              packageId.data,
-              parsed.data.map((component) => component.serviceId),
-              parsed.data.map((component) => component.quantity),
-            ]
-          );
-        }
-        return client.query(
-          `SELECT package_service_id, component_service_id, quantity
+          [
+            packageId.data,
+            parsed.data.map((component) => component.serviceId),
+            parsed.data.map((component) => component.quantity),
+          ]
+        );
+      }
+      return client.query(
+        `SELECT package_service_id, component_service_id, quantity
              FROM catalog.service_components
             WHERE package_service_id = $1
             ORDER BY component_service_id`,
-          [packageId.data]
-        );
-      }, actorId(req));
-      res.json({ components: components.rows });
-    } catch (error) {
-      console.error('Failed to save package components:', error);
-      res.status(409).json({ error: 'Package components could not be saved' });
-    }
+        [packageId.data]
+      );
+    }, actorId(req));
+    res.json({ components: components.rows });
+  } catch (error) {
+    console.error('Failed to save package components:', error);
+    res.status(409).json({ error: 'Package components could not be saved' });
   }
-);
+});
 
 const savePromotion = async (req: Request, res: Response, id?: string) => {
   const parsed = promotionInput.safeParse(req.body);
@@ -660,10 +636,10 @@ const savePromotion = async (req: Request, res: Response, id?: string) => {
 
 catalogDashboardRouter.post(
   '/catalog/promotions',
-  requireCatalogAccess,
+  requireAdmin,
   (req, res) => void savePromotion(req, res)
 );
-catalogDashboardRouter.patch('/catalog/promotions/:id', requireCatalogAccess, (req, res) => {
+catalogDashboardRouter.patch('/catalog/promotions/:id', requireAdmin, (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid promotion ID' });
   void savePromotion(req, res, id.data);
@@ -726,10 +702,10 @@ const savePerson = async (req: Request, res: Response, id?: string) => {
 
 catalogDashboardRouter.post(
   '/catalog/people',
-  requireCatalogAccess,
+  requireAdmin,
   (req, res) => void savePerson(req, res)
 );
-catalogDashboardRouter.patch('/catalog/people/:id', requireCatalogAccess, (req, res) => {
+catalogDashboardRouter.patch('/catalog/people/:id', requireAdmin, (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid person ID' });
   void savePerson(req, res, id.data);
@@ -780,145 +756,23 @@ const saveClinicalRule = async (req: Request, res: Response, id?: string) => {
 
 catalogDashboardRouter.post(
   '/catalog/clinical-rules',
-  requireCatalogAccess,
+  requireAdmin,
   (req, res) => void saveClinicalRule(req, res)
 );
-catalogDashboardRouter.patch('/catalog/clinical-rules/:id', requireCatalogAccess, (req, res) => {
+catalogDashboardRouter.patch('/catalog/clinical-rules/:id', requireAdmin, (req, res) => {
   const id = idSchema.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: 'Invalid rule ID' });
   void saveClinicalRule(req, res, id.data);
 });
 
-catalogDashboardRouter.delete(
-  '/catalog/clinical-rules/:id',
-  requireCatalogAccess,
-  async (req, res) => {
-    const id = idSchema.safeParse(req.params.id);
-    if (!id.success) return void res.status(400).json({ error: 'Invalid rule ID' });
-    const result = await withTransaction(
-      (client) =>
-        client.query('DELETE FROM clinical.service_rules WHERE id=$1 RETURNING id', [id.data]),
-      actorId(req)
-    );
-    if (!result.rowCount) return void res.status(404).json({ error: 'Rule not found' });
-    res.json(result.rows[0]);
-  }
-);
-
-const saveKnowledgeDocument = async (req: Request, res: Response, id?: string) => {
-  const parsed = knowledgeDocumentInput.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: issue(parsed.error) });
-  try {
-    const splitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 1000,
-      chunkOverlap: 200,
-    });
-    const chunks = await splitter.splitText(parsed.data.sourceContent);
-    const embeddings = await embedKnowledgeDocuments(chunks);
-    const contentHash = createHash('sha256').update(parsed.data.sourceContent).digest('hex');
-    const document = await withTransaction(async (client) => {
-      const result = id
-        ? await client.query(
-            `UPDATE knowledge.documents
-           SET document_type=$2,
-               service_id=$3,
-               person_id=$4,
-               source_content=$5,
-               content_hash=$6,
-               publication_status=$7
-           WHERE id=$1
-           RETURNING *`,
-            [
-              id,
-              parsed.data.documentType,
-              parsed.data.serviceId ?? null,
-              parsed.data.personId ?? null,
-              parsed.data.sourceContent,
-              contentHash,
-              parsed.data.publicationStatus,
-            ]
-          )
-        : await client.query(
-            `INSERT INTO knowledge.documents (
-             document_type,
-             service_id,
-             person_id,
-             source_content,
-             content_hash,
-             publication_status
-           ) VALUES ($1,$2,$3,$4,$5,$6)
-           RETURNING *`,
-            [
-              parsed.data.documentType,
-              parsed.data.serviceId ?? null,
-              parsed.data.personId ?? null,
-              parsed.data.sourceContent,
-              contentHash,
-              parsed.data.publicationStatus,
-            ]
-          );
-      if (!result.rowCount) return null;
-      const documentId = result.rows[0].id;
-      await client.query('DELETE FROM knowledge.document_chunks WHERE document_id=$1', [
-        documentId,
-      ]);
-      if (chunks.length) {
-        await client.query(
-          `INSERT INTO knowledge.document_chunks (
-             document_id,
-             ordinal,
-             content,
-             embedding
-           )
-           SELECT $1,
-                  input.ordinality::integer,
-                  input.content,
-                  input.embedding::extensions.vector
-           FROM unnest(
-             $2::text[],
-             $3::text[]
-           ) WITH ORDINALITY AS input(content, embedding, ordinality)`,
-          [documentId, chunks, embeddings.map((embedding) => `[${embedding.join(',')}]`)]
-        );
-      }
-      return { ...result.rows[0], chunkCount: chunks.length };
-    }, actorId(req));
-    if (!document) return void res.status(404).json({ error: 'Knowledge document not found' });
-    res.status(id ? 200 : 201).json(document);
-  } catch (error) {
-    console.error('Failed to save knowledge document:', error);
-    res.status(409).json({ error: 'Knowledge document could not be saved' });
-  }
-};
-
-catalogDashboardRouter.post(
-  '/catalog/knowledge-documents',
-  requireCatalogAccess,
-  (req, res) => void saveKnowledgeDocument(req, res)
-);
-catalogDashboardRouter.patch(
-  '/catalog/knowledge-documents/:id',
-  requireCatalogAccess,
-  (req, res) => {
-    const id = idSchema.safeParse(req.params.id);
-    if (!id.success) return void res.status(400).json({ error: 'Invalid document ID' });
-    void saveKnowledgeDocument(req, res, id.data);
-  }
-);
-catalogDashboardRouter.delete(
-  '/catalog/knowledge-documents/:id',
-  requireCatalogAccess,
-  async (req, res) => {
-    const id = idSchema.safeParse(req.params.id);
-    if (!id.success) return void res.status(400).json({ error: 'Invalid document ID' });
-    const result = await withTransaction(
-      (client) =>
-        client.query('DELETE FROM knowledge.documents WHERE id=$1 RETURNING id', [id.data]),
-      actorId(req)
-    );
-    if (!result.rowCount) {
-      return void res.status(404).json({ error: 'Knowledge document not found' });
-    }
-    res.json(result.rows[0]);
-  }
-);
+catalogDashboardRouter.delete('/catalog/clinical-rules/:id', requireAdmin, async (req, res) => {
+  const id = idSchema.safeParse(req.params.id);
+  if (!id.success) return void res.status(400).json({ error: 'Invalid rule ID' });
+  const result = await withTransaction(
+    (client) =>
+      client.query('DELETE FROM clinical.service_rules WHERE id=$1 RETURNING id', [id.data]),
+    actorId(req)
+  );
+  if (!result.rowCount) return void res.status(404).json({ error: 'Rule not found' });
+  res.json(result.rows[0]);
+});

@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Stethoscope } from 'lucide-react';
 import type { AppointmentStatus, CreateAppointmentInput, DashboardAppointment, DashboardDoctor } from '@/features/dashboard/appointments/appointments.types';
@@ -118,7 +118,7 @@ const createClinicClock = (timeZone: string) => {
 
 type ClinicClock = ReturnType<typeof createClinicClock>;
 
-const getClinicTimeSlots = (date: string, clock: ClinicClock) => {
+const getClinicTimeSlots = (date: string, clock: ClinicClock, now: number) => {
   if (!date) return [];
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   if (weekday === 5) return [];
@@ -127,12 +127,16 @@ const getClinicTimeSlots = (date: string, clock: ClinicClock) => {
   const slots: string[] = [];
   for (let minutes = startMinutes; minutes <= endMinutes; minutes += 30) {
     if (minutes === 12 * 60 || minutes === 12 * 60 + 30) continue;
-    if (date !== clock.getDayKey(new Date()) || minutes > clock.getMinutes(new Date())) {
+    if (date !== clock.getDayKey(new Date(now)) || minutes > clock.getMinutes(new Date(now))) {
       slots.push(`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`);
     }
   }
   return slots;
 };
+
+// Wall-clock tick: time-slot availability depends on "now", so any memo built on
+// it must also depend on this value or it will serve stale slots to an open dialog.
+const clockTickMs = 60_000;
 
 const formatTimeSlot = (time: string, locale: string) => {
   const [hour, minute] = time.split(':').map(Number);
@@ -157,9 +161,14 @@ export default function CalendarPage({ appointments, doctors, timeZone, onCreate
   const locale = getFormattingLocale(i18n.language);
   const isRtl = i18n.dir() === 'rtl';
   const clinicClock = useMemo(() => createClinicClock(timeZone), [timeZone]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), clockTickMs);
+    return () => window.clearInterval(timer);
+  }, []);
   const availableTimeSlots = useMemo(
-    () => getClinicTimeSlots(appointmentForm.date, clinicClock),
-    [appointmentForm.date, clinicClock]
+    () => getClinicTimeSlots(appointmentForm.date, clinicClock, now),
+    [appointmentForm.date, clinicClock, now]
   );
 
   const weekDays = useMemo(() => {

@@ -1,5 +1,4 @@
 import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
-import { getFormattingLocale } from '@/i18n';
 
 export const clinicTimeZone = JEDDAH_IANA_TIME_ZONE;
 
@@ -85,22 +84,4 @@ export const clinicDateTimeToIso = (
     instant = desiredUtc - (representedUtc - instant);
   }
   return new Date(instant).toISOString();
-};
-
-export const formatClinicDateTime = (
-  value: string,
-  language: 'ar' | 'en',
-  timeZone = clinicTimeZone
-) => {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(getFormattingLocale(language), {
-    timeZone,
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(date);
 };

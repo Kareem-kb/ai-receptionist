@@ -1,12 +1,10 @@
-import axios from 'axios';
-import type {
-  ChannelAdapter,
-  SendTextResult,
-} from '@/features/messaging/channels/channel.types.js';
+import type { SendTextResult } from '@/features/messaging/channels/channel.types.js';
+import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
+import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
+import { consumePatientAllowance, patientRateLimitKey } from '@/platform/http/patient-rate-limit.js';
 import { pool } from '@/platform/database/pool.js';
 import { updateMessageDelivery } from '@/platform/observability/telemetry.js';
-import { processChannelMessages } from '@/features/receptionist/receptionist.service.js';
-import { stripDoctorHonorific } from '@/features/notifications/reminder-formatting.js';
+import axios from 'axios';
 
 const getMetaApiUrl = () => {
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -96,6 +94,27 @@ export const sendWhatsAppMessage = async (to: string, text: string): Promise<Sen
     { headers: getHeaders(), timeout: 5000 }
   );
   return { providerMessageId: response.data.messages?.[0]?.id };
+};
+
+/**
+ * Marks the patient's inbound message as read and shows the typing bubble while
+ * the agent is still working. Meta dismisses the bubble once we reply, or after
+ * 25 seconds, so no cleanup call is needed.
+ *
+ * Best effort by design: a failure here must never stop the reply, so callers
+ * should treat a rejection as cosmetic rather than fatal.
+ */
+export const markWhatsAppReadAndTyping = async (inboundMessageId: string): Promise<void> => {
+  await axios.post(
+    getMetaApiUrl(),
+    {
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: inboundMessageId,
+      typing_indicator: { type: 'text' },
+    },
+    { headers: getHeaders(), timeout: 5000 }
+  );
 };
 
 export const sendWhatsAppVerificationCode = async (
@@ -192,11 +211,6 @@ export const sendWhatsAppReviewRequest = async (
   return { providerMessageId: response.data.messages?.[0]?.id };
 };
 
-export const whatsappAdapter: ChannelAdapter = {
-  channel: 'whatsapp',
-  sendText: sendWhatsAppMessage,
-};
-
 interface MetaWebhookPayload {
   entry?: Array<{
     changes?: Array<{
@@ -242,6 +256,9 @@ const processBufferedMessages = async (
   messageIds: string[]
 ) => {
   try {
+    // Show the typing bubble and mark the message read before the agent runs,
+    // so a slow turn does not look like a dropped message.
+    await markWhatsAppReadAndTyping(messageIds[messageIds.length - 1]).catch(() => undefined);
     const result = await processChannelMessages({
       channel: 'whatsapp',
       channelAccountId: 'default',
@@ -335,6 +352,21 @@ export const processIncomingWhatsAppMessage = async (body: MetaWebhookPayload): 
             message.from,
             'يمكنني حاليًا معالجة الرسائل النصية فقط.\nI can currently process text messages only.'
           );
+          await updateWebhookStatus([message.id], 'processed');
+          continue;
+        }
+        const allowance = consumePatientAllowance(
+          patientRateLimitKey('whatsapp', message.from)
+        );
+        if (!allowance.allowed) {
+          console.error('[WhatsApp] Patient message allowance exhausted', {
+            retryAfterSeconds: allowance.retryAfterSeconds,
+          });
+          await sendWhatsAppMessage(
+            message.from,
+            'وصلت رسائلك كثيرة قليلًا. يُرجى الانتظار قليلًا قبل إرسال المزيد.\n' +
+              'You have sent quite a few messages. Please wait a moment before sending more.'
+          ).catch(() => undefined);
           await updateWebhookStatus([message.id], 'processed');
           continue;
         }

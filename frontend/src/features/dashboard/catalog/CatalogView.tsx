@@ -1,11 +1,11 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { Badge } from '@/shared/ui/badge';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Button } from '@/shared/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
+import { Card, CardContent } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
-import { Label } from '@/shared/ui/label';
 import { Skeleton } from '@/shared/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs';
 import { Textarea } from '@/shared/ui/textarea';
@@ -17,23 +17,23 @@ import {
 } from './catalog-form.utils';
 import {
   deleteClinicalRule,
-  deleteKnowledgeDocument,
   deleteService,
   replacePackageComponents,
   replacePersonWorkingHours,
   saveClinicalRule,
-  saveKnowledgeDocument,
   savePerson,
   savePromotion,
   saveService,
 } from './catalog.api';
+import { EmptyState, Field, SectionHeading } from './catalog-ui';
+import { useCatalogMutation } from './catalog-mutation';
+import { controlClass, optional, timeValue, type RunMutation } from './catalog-form.shared';
 import type {
   CatalogDashboardData,
   CatalogPerson,
   CatalogPromotion,
   CatalogService,
   ClinicalRule,
-  KnowledgeDocument,
   PersonInput,
   ProfessionalData,
   PublicationStatus,
@@ -46,52 +46,30 @@ interface CatalogViewProps {
   error: boolean;
   accessToken: string;
   onReload: () => Promise<void>;
+  /** false for managers: every catalog mutation route is gated by the backend's requireAdmin. */
+  canManageCatalog: boolean;
 }
 
-type RunMutation = (action: () => Promise<unknown>) => Promise<boolean>;
-type CatalogTab = 'services' | 'promotions' | 'people' | 'rules' | 'knowledge';
+type CatalogTab = 'services' | 'promotions' | 'people' | 'rules';
 
-const controlClass =
-  'h-8 w-full rounded-lg border border-input bg-input/30 px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 const catalogGuidanceStorageKey = 'ai-mind.catalog-guidance.dismissed';
 const splitList = (value: string) =>
   [...new Set(value.split(/[,،\n]/u).map((item) => item.trim()).filter(Boolean))];
-const optional = (value: string) => value.trim() || null;
-const timeValue = (value: string) => value.slice(0, 5);
-
-function Field({
-  label,
-  description,
-  children,
-  className = '',
-}: {
-  label: string;
-  description?: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={`grid gap-1.5 ${className}`}>
-      <Label>{label}</Label>
-      {children}
-      {description ? <p className="text-xs leading-relaxed text-muted-foreground">{description}</p> : null}
-    </div>
-  );
-}
-
 function StatusSelect({
   value,
-  onChange,
+  onValueChange,
+  ...props
 }: {
   value: PublicationStatus;
-  onChange: (value: PublicationStatus) => void;
-}) {
+  onValueChange: (value: PublicationStatus) => void;
+} & Omit<React.ComponentProps<'select'>, 'onChange'>) {
   const { t } = useTranslation();
   return (
     <select
+      {...props}
       className={controlClass}
       value={value}
-      onChange={(event) => onChange(event.target.value as PublicationStatus)}
+      onChange={(event) => onValueChange(event.target.value as PublicationStatus)}
     >
       <option value="draft">{t('catalogCurrent.draft')}</option>
       <option value="approved">{t('catalogCurrent.approved')}</option>
@@ -99,23 +77,15 @@ function StatusSelect({
   );
 }
 
-function SectionHeading({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
+function ReadOnlyNotice({ title, description, items }: { title: string; description: string; items: string[] }) {
   return (
-    <CardHeader>
-      <CardTitle>{title}</CardTitle>
-      <CardDescription>{description}</CardDescription>
-    </CardHeader>
+    <Card>
+      <SectionHeading title={title} description={description} />
+      <CardContent className="space-y-2">
+        {items.length ? items.map((item) => <p className="rounded-md border p-3 text-sm" key={item} dir="auto">{item}</p>) : <EmptyState>{title}</EmptyState>}
+      </CardContent>
+    </Card>
   );
-}
-
-function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
 function CatalogGuidance({ tab, onAcknowledge }: { tab: CatalogTab; onAcknowledge: () => void }) {
@@ -143,7 +113,7 @@ const emptyService = {
   publicationStatus: 'draft' as PublicationStatus,
 };
 
-function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
+function ServicesSection({ data, accessToken, run, saving, onRequestDelete }: { data: CatalogDashboardData; accessToken: string; run: RunMutation; saving: boolean; onRequestDelete: (label: string, action: () => Promise<unknown>) => void }) {
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyService);
@@ -187,6 +157,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
       publicationStatus: form.publicationStatus,
     }, editingId ?? undefined);
     await replacePackageComponents(accessToken, saved.id, components);
+    reset();
   };
 
   return (
@@ -210,7 +181,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
               <Field label={t('catalogCurrent.bufferBefore')} description={t('catalogCurrent.fieldHelp.bufferBefore')}><Input type="number" min={0} value={form.bufferBeforeMinutes} onChange={(event) => setForm({ ...form, bufferBeforeMinutes: event.target.value })} /></Field>
               <Field label={t('catalogCurrent.bufferAfter')} description={t('catalogCurrent.fieldHelp.bufferAfter')}><Input type="number" min={0} value={form.bufferAfterMinutes} onChange={(event) => setForm({ ...form, bufferAfterMinutes: event.target.value })} /></Field>
             </div>
-            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
+            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onValueChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
             {editingId ? (
               <Field label={t('catalogCurrent.packageComponents')} description={t('catalogCurrent.fieldHelp.packageComponents')}>
                 <div className="max-h-48 space-y-2 overflow-auto rounded-md border p-3">
@@ -228,7 +199,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
               </Field>
             ) : null}
             <div className="flex gap-2">
-              <Button type="submit"><Save />{t('catalogCurrent.save')}</Button>
+              <Button type="submit" disabled={saving}><Save />{t('catalogCurrent.save')}</Button>
               {editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}
             </div>
           </form>
@@ -245,7 +216,7 @@ function ServicesSection({ data, accessToken, run }: { data: CatalogDashboardDat
                 </div>
                 <Badge variant={service.publication_status === 'approved' ? 'default' : 'secondary'}>{t(`catalogCurrent.${service.publication_status}`)}</Badge>
                 <Button type="button" size="sm" variant="outline" onClick={() => edit(service)}>{t('catalogCurrent.edit')}</Button>
-                <Button type="button" size="icon" variant="outline" aria-label={`${t('catalogCurrent.remove')} ${service.title}`} onClick={() => void run(() => deleteService(accessToken, service.id))}><Trash2 /></Button>
+                <Button type="button" size="icon" variant="outline" aria-label={`${t('catalogCurrent.remove')} ${service.title}`} onClick={() => onRequestDelete(service.title, () => deleteService(accessToken, service.id))}><Trash2 /></Button>
               </div>
             )) : <EmptyState>{t('catalogCurrent.noServices')}</EmptyState>}
           </CardContent>
@@ -265,7 +236,7 @@ const emptyPromotion = {
   serviceIds: [] as string[],
 };
 
-function PromotionsSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
+function PromotionsSection({ data, accessToken, run, saving }: { data: CatalogDashboardData; accessToken: string; run: RunMutation; saving: boolean;}) {
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyPromotion);
@@ -325,8 +296,8 @@ function PromotionsSection({ data, accessToken, run }: { data: CatalogDashboardD
                 {data.services.map((service) => <label className="flex gap-2 text-sm" key={service.id}><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={(event) => setForm({ ...form, serviceIds: event.target.checked ? [...form.serviceIds, service.id] : form.serviceIds.filter((id) => id !== service.id) })} /><span dir="auto">{service.title}</span></label>)}
               </div>
             </Field>
-            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
-            <div className="flex gap-2"><Button type="submit" disabled={!form.serviceIds.length}><Save />{t('catalogCurrent.save')}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
+            <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${form.publicationStatus}`)}><StatusSelect value={form.publicationStatus} onValueChange={(publicationStatus) => setForm({ ...form, publicationStatus })} /></Field>
+            <div className="flex gap-2"><Button type="submit" disabled={saving || !form.serviceIds.length}><Save />{t('catalogCurrent.save')}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
           </form>
         </CardContent>
       </Card>
@@ -355,14 +326,16 @@ const emptyPerson: PersonInput = {
   serviceIds: [],
 };
 
-function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
+function PeopleSection({ data, accessToken, run, saving }: { data: CatalogDashboardData; accessToken: string; run: RunMutation; saving: boolean;}) {
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PersonInput>(emptyPerson);
   const [languages, setLanguages] = useState('');
   const [expertiseEn, setExpertiseEn] = useState('');
   const [expertiseAr, setExpertiseAr] = useState('');
-  const [hours, setHours] = useState<Array<{ dayOfWeek: number; startLocal: string; endLocal: string }>>([]);
+  // `key` is a client id, not the array index: index keys make React reuse the DOM of the
+  // wrong row when one is removed mid-edit.
+  const [hours, setHours] = useState<Array<{ id: string; dayOfWeek: number; startLocal: string; endLocal: string }>>([]);
   const edit = (person: CatalogPerson) => {
     setEditingId(person.id);
     setForm({
@@ -377,7 +350,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
     setLanguages(person.spoken_languages.join(', '));
     setExpertiseEn(person.professional_data.expertise_en?.join(', ') ?? '');
     setExpertiseAr(person.professional_data.expertise_ar?.join('، ') ?? '');
-    setHours(data.personWorkingHours.filter((item) => item.person_id === person.id).map((item) => ({ dayOfWeek: item.day_of_week, startLocal: timeValue(item.start_local), endLocal: timeValue(item.end_local) })));
+    setHours(data.personWorkingHours.filter((item) => item.person_id === person.id).map((item) => ({ id: crypto.randomUUID(), dayOfWeek: item.day_of_week, startLocal: timeValue(item.start_local), endLocal: timeValue(item.end_local) })));
   };
   const reset = () => {
     setEditingId(null);
@@ -412,7 +385,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
                   expertise_ar: splitList(expertiseAr),
                 },
               }, editingId ?? undefined);
-              await replacePersonWorkingHours(accessToken, saved.id, hours);
+              await replacePersonWorkingHours(accessToken, saved.id, hours.map(({ id: _id, ...row }) => row));
               reset();
             });
           }}>
@@ -434,11 +407,11 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
             <Field label={t('catalogCurrent.approvedServices')} description={t('catalogCurrent.fieldHelp.approvedServices')}><div className="max-h-44 space-y-2 overflow-auto rounded-md border p-3">{data.services.map((service) => <label className="flex gap-2 text-sm" key={service.id}><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={(event) => setForm({ ...form, serviceIds: event.target.checked ? [...form.serviceIds, service.id] : form.serviceIds.filter((id) => id !== service.id) })} /><span dir="auto">{service.title}</span></label>)}</div></Field>
             <Field label={t('catalogCurrent.workingHours')} description={t('catalogCurrent.fieldHelp.workingHours')}>
               <div className="space-y-2">
-                {hours.map((row, index) => <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2" key={index}><select className={controlClass} value={row.dayOfWeek} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, dayOfWeek: Number(event.target.value) } : item))}>{Array.from({ length: 7 }, (_, day) => <option value={day} key={day}>{t(`catalogCurrent.days.${day}`)}</option>)}</select><Input type="time" value={row.startLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, startLocal: event.target.value } : item))} /><Input type="time" value={row.endLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, endLocal: event.target.value } : item))} /><Button type="button" size="icon" variant="outline" onClick={() => setHours(hours.filter((_, itemIndex) => itemIndex !== index))}><Trash2 /></Button></div>)}
-                <Button type="button" variant="outline" onClick={() => setHours([...hours, { dayOfWeek: 0, startLocal: '09:00', endLocal: '17:00' }])}><Plus />{t('catalogCurrent.addHours')}</Button>
+                {hours.map((row, index) => <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2" key={row.id}><select className={controlClass} value={row.dayOfWeek} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, dayOfWeek: Number(event.target.value) } : item))}>{Array.from({ length: 7 }, (_, day) => <option value={day} key={day}>{t(`catalogCurrent.days.${day}`)}</option>)}</select><Input type="time" value={row.startLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, startLocal: event.target.value } : item))} /><Input type="time" value={row.endLocal} onChange={(event) => setHours(hours.map((item, itemIndex) => itemIndex === index ? { ...item, endLocal: event.target.value } : item))} /><Button type="button" size="icon" variant="outline" onClick={() => setHours(hours.filter((_, itemIndex) => itemIndex !== index))}><Trash2 /></Button></div>)}
+                <Button type="button" variant="outline" onClick={() => setHours([...hours, { id: crypto.randomUUID(), dayOfWeek: 0, startLocal: '09:00', endLocal: '17:00' }])}><Plus />{t('catalogCurrent.addHours')}</Button>
               </div>
             </Field>
-            <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.save')}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
+            <div className="flex gap-2"><Button type="submit" disabled={saving}><Save />{t('catalogCurrent.save')}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
           </form>
         </CardContent>
       </Card>
@@ -450,7 +423,7 @@ function PeopleSection({ data, accessToken, run }: { data: CatalogDashboardData;
   );
 }
 
-function ClinicalRulesSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
+function ClinicalRulesSection({ data, accessToken, run, saving, onRequestDelete }: { data: CatalogDashboardData; accessToken: string; run: RunMutation; saving: boolean; onRequestDelete: (label: string, action: () => Promise<unknown>) => void }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<ClinicalRule | null>(null);
   const [serviceId, setServiceId] = useState('');
@@ -468,44 +441,13 @@ function ClinicalRulesSection({ data, accessToken, run }: { data: CatalogDashboa
           <Field label={t('catalogCurrent.service')} description={t('catalogCurrent.fieldHelp.ruleService')}><select className={controlClass} required value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.select')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
           <Field label={t('catalogCurrent.ruleType')} description={t(`catalogCurrent.ruleTypeDescriptions.${ruleType}`)}><select className={controlClass} value={ruleType} onChange={(event) => setRuleType(event.target.value as RuleType)}>{ruleTypes.map((type) => <option value={type} key={type}>{t(`catalogCurrent.ruleTypes.${type}`)} — {t(`catalogCurrent.ruleTypeDescriptions.${type}`)}</option>)}</select></Field>
           <Field label={t('catalogCurrent.ruleText')} description={t('catalogCurrent.fieldHelp.ruleText')}><Textarea required={!Object.keys(editing?.rule_data ?? {}).length} value={ruleText} onChange={(event) => setRuleText(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onChange={setStatus} /></Field>
-          <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.save')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
+          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onValueChange={setStatus} /></Field>
+          <div className="flex gap-2"><Button type="submit" disabled={saving}><Save />{t('catalogCurrent.save')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
         </form></CardContent>
       </Card>
       <Card>
         <SectionHeading title={t('catalogCurrent.clinicalRules')} description={t('catalogCurrent.clinicalRulesDescription')} />
-        <CardContent className="space-y-2">{data.clinicalRules.length ? data.clinicalRules.map((rule) => <div className="flex items-center gap-3 rounded-md border p-3" key={rule.id}><button type="button" className="min-w-0 flex-1 text-start" onClick={() => edit(rule)}><span className="block font-medium">{t(`catalogCurrent.ruleTypes.${rule.rule_type}`)}</span><span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">{rule.rule_text ?? JSON.stringify(rule.rule_data)}</span></button><Badge variant={rule.publication_status === 'approved' ? 'default' : 'secondary'}>{t(`catalogCurrent.${rule.publication_status}`)}</Badge><Button type="button" size="icon" variant="outline" onClick={() => void run(() => deleteClinicalRule(accessToken, rule.id))}><Trash2 /></Button></div>) : <EmptyState>{t('catalogCurrent.noRules')}</EmptyState>}</CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function KnowledgeSection({ data, accessToken, run }: { data: CatalogDashboardData; accessToken: string; run: RunMutation }) {
-  const { t } = useTranslation();
-  const [editing, setEditing] = useState<KnowledgeDocument | null>(null);
-  const [documentType, setDocumentType] = useState('');
-  const [serviceId, setServiceId] = useState('');
-  const [personId, setPersonId] = useState('');
-  const [content, setContent] = useState('');
-  const [status, setStatus] = useState<PublicationStatus>('draft');
-  const reset = () => { setEditing(null); setDocumentType(''); setServiceId(''); setPersonId(''); setContent(''); setStatus('draft'); };
-  const edit = (document: KnowledgeDocument) => { setEditing(document); setDocumentType(document.document_type); setServiceId(document.service_id ?? ''); setPersonId(document.person_id ?? ''); setContent(document.source_content); setStatus(document.publication_status); };
-  return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <SectionHeading title={editing ? t('catalogCurrent.editDocument') : t('catalogCurrent.addDocument')} description={t('catalogCurrent.knowledgeSaveWarning')} />
-        <CardContent><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void run(async () => { await saveKnowledgeDocument(accessToken, { documentType, serviceId: serviceId || null, personId: personId || null, sourceContent: content, publicationStatus: status }, editing?.id); reset(); }); }}>
-          <Field label={t('catalogCurrent.documentType')} description={t('catalogCurrent.fieldHelp.documentType')}><Input required value={documentType} onChange={(event) => setDocumentType(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.serviceOptional')} description={t('catalogCurrent.fieldHelp.relatedService')}><select className={controlClass} value={serviceId} onChange={(event) => setServiceId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.services.map((service) => <option value={service.id} key={service.id}>{service.title}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.personOptional')} description={t('catalogCurrent.fieldHelp.relatedPerson')}><select className={controlClass} value={personId} onChange={(event) => setPersonId(event.target.value)}><option value="">{t('catalogCurrent.none')}</option>{data.people.map((person) => <option value={person.id} key={person.id}>{person.display_name}</option>)}</select></Field>
-          <Field label={t('catalogCurrent.sourceContent')} description={t('catalogCurrent.fieldHelp.sourceContent')}><Textarea className="min-h-52" required value={content} onChange={(event) => setContent(event.target.value)} /></Field>
-          <Field label={t('catalogCurrent.status')} description={t(`catalogCurrent.fieldHelp.status.${status}`)}><StatusSelect value={status} onChange={setStatus} /></Field>
-          <div className="flex gap-2"><Button type="submit"><Save />{t('catalogCurrent.saveAndIndex')}</Button>{editing ? <Button type="button" variant="outline" onClick={reset}>{t('common.cancel')}</Button> : null}</div>
-        </form></CardContent>
-      </Card>
-      <Card>
-        <SectionHeading title={t('catalogCurrent.knowledge')} description={t('catalogCurrent.knowledgeDescription')} />
-        <CardContent className="space-y-2">{data.knowledgeDocuments.length ? data.knowledgeDocuments.map((document) => <div className="flex items-center gap-3 rounded-md border p-3" key={document.id}><button type="button" className="min-w-0 flex-1 text-start" onClick={() => edit(document)}><span className="block font-medium" dir="auto">{document.document_type}</span><span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">{document.source_content}</span></button><Badge variant={document.publication_status === 'approved' ? 'default' : 'secondary'}>{t(`catalogCurrent.${document.publication_status}`)}</Badge><Button type="button" size="icon" variant="outline" onClick={() => void run(() => deleteKnowledgeDocument(accessToken, document.id))}><Trash2 /></Button></div>) : <EmptyState>{t('catalogCurrent.noKnowledge')}</EmptyState>}</CardContent>
+        <CardContent className="space-y-2">{data.clinicalRules.length ? data.clinicalRules.map((rule) => <div className="flex items-center gap-3 rounded-md border p-3" key={rule.id}><button type="button" className="min-w-0 flex-1 text-start" onClick={() => edit(rule)}><span className="block font-medium">{t(`catalogCurrent.ruleTypes.${rule.rule_type}`)}</span><span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">{rule.rule_text ?? JSON.stringify(rule.rule_data)}</span></button><Badge variant={rule.publication_status === 'approved' ? 'default' : 'secondary'}>{t(`catalogCurrent.${rule.publication_status}`)}</Badge><Button type="button" size="icon" variant="outline" onClick={() => onRequestDelete(rule.rule_text ?? JSON.stringify(rule.rule_data), () => deleteClinicalRule(accessToken, rule.id))}><Trash2 /></Button></div>) : <EmptyState>{t('catalogCurrent.noRules')}</EmptyState>}</CardContent>
       </Card>
     </div>
   );
@@ -517,6 +459,7 @@ export default function CatalogView({
   error,
   accessToken,
   onReload,
+  canManageCatalog,
 }: CatalogViewProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<CatalogTab>('services');
@@ -527,29 +470,14 @@ export default function CatalogView({
       return false;
     }
   });
-  const [saving, setSaving] = useState(false);
-  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ label: string; run: () => Promise<unknown> } | null>(null);
+  const { run, saving, mutationError } = useCatalogMutation(onReload);
   const summary = useMemo(() => data ? {
     services: data.services.filter((item) => item.publication_status === 'approved').length,
     promotions: data.promotions.filter((item) => item.publication_status === 'approved').length,
     people: data.people.filter((item) => item.is_bookable).length,
     rules: data.clinicalRules.filter((item) => item.publication_status === 'approved').length,
   } : null, [data]);
-  const run: RunMutation = async (action) => {
-    setSaving(true);
-    setMutationError(null);
-    try {
-      await action();
-      await onReload();
-      return true;
-    } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : t('catalogCurrent.saveFailed'));
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
-
   if (loading && !data) return <div className="space-y-4">{Array.from({ length: 4 }, (_, index) => <Skeleton className="h-28 w-full" key={index} />)}</div>;
   if (error && !data) {
     return (
@@ -593,20 +521,29 @@ export default function CatalogView({
       </div>
       {summary ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Object.entries(summary).map(([key, value]) => <Card key={key}><CardContent className="p-4"><p className="text-3xl font-semibold">{value}</p><p className="text-base font-medium text-muted-foreground">{t(`catalogCurrent.summary.${key}`)}</p></CardContent></Card>)}</div> : null}
       {mutationError ? <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{mutationError}</p> : null}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={t('catalogCurrent.remove')}
+        description={t('catalogCurrent.removeConfirmation', { label: pendingDelete?.label ?? '' })}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        onConfirm={async () => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (target) await run(target.run);
+        }}
+      />
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as CatalogTab)}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="services">{t('catalogCurrent.services')}</TabsTrigger>
           <TabsTrigger value="promotions">{t('catalogCurrent.promotions')}</TabsTrigger>
           <TabsTrigger value="people">{t('catalogCurrent.people')}</TabsTrigger>
           <TabsTrigger value="rules">{t('catalogCurrent.clinicalRules')}</TabsTrigger>
-          <TabsTrigger value="knowledge">{t('catalogCurrent.knowledge')}</TabsTrigger>
         </TabsList>
         {guidanceDismissed ? null : <CatalogGuidance tab={activeTab} onAcknowledge={dismissGuidance} />}
-        <TabsContent value="services"><ServicesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="promotions"><PromotionsSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="people"><PeopleSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="rules"><ClinicalRulesSection data={data} accessToken={accessToken} run={run} /></TabsContent>
-        <TabsContent value="knowledge"><KnowledgeSection data={data} accessToken={accessToken} run={run} /></TabsContent>
+        <TabsContent value="services">{canManageCatalog ? <ServicesSection data={data} accessToken={accessToken} run={run} saving={saving} onRequestDelete={(label, action) => setPendingDelete({ label, run: action })} /> : <ReadOnlyNotice title={t('catalogCurrent.services')} description={t('catalogCurrent.servicesDescription')} items={data.services.map((service) => `${service.title} · ${Number(service.price).toFixed(2)} ${data.profile?.currency ?? ''}`)} />}</TabsContent>
+        <TabsContent value="promotions">{canManageCatalog ? <PromotionsSection data={data} accessToken={accessToken} run={run} saving={saving} /> : <ReadOnlyNotice title={t('catalogCurrent.promotions')} description={t('catalogCurrent.promotionsDescription')} items={data.promotions.map((promotion) => promotion.title)} />}</TabsContent>
+        <TabsContent value="people">{canManageCatalog ? <PeopleSection data={data} accessToken={accessToken} run={run} saving={saving} /> : <ReadOnlyNotice title={t('catalogCurrent.people')} description={t('catalogCurrent.peopleDescription')} items={data.people.filter((person) => person.person_type === 'doctor').map((person) => person.display_name)} />}</TabsContent>
+        <TabsContent value="rules">{canManageCatalog ? <ClinicalRulesSection data={data} accessToken={accessToken} run={run} saving={saving} onRequestDelete={(label, action) => setPendingDelete({ label, run: action })} /> : <ReadOnlyNotice title={t('catalogCurrent.clinicalRules')} description={t('catalogCurrent.clinicalRulesDescription')} items={data.clinicalRules.map((rule) => rule.rule_text ?? JSON.stringify(rule.rule_data))} />}</TabsContent>
       </Tabs>
     </div>
   );

@@ -19,10 +19,13 @@
 
 `EXPLAIN (ANALYZE, BUFFERS)` was not run during this refactor because no local Supabase stack was available. The Supabase CLI reported that it could not connect to the local Docker daemon. No remote, staging, or production database was used as a substitute.
 
+This is still the single largest verification gap in the backend. The budgets above are
+design intent, not measured outcomes.
+
 Run representative plans after starting the local Supabase stack, using fixture service IDs and dates:
 
 1. Service discovery from `catalog.service_discovery_v`.
-2. Aggregate service details from `catalog.approved_service_details`.
+2. Aggregate service details from `catalog.approved_service_details()` (a function, not a view).
 3. Each availability mode.
 4. The dashboard AI-run and channel cost summaries.
 

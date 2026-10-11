@@ -1,3 +1,4 @@
+import { getClinicSettings } from '@/features/clinic/clinic.service.js';
 import { pool } from '@/platform/database/pool.js';
 import {
   addDaysToYmd,
@@ -8,7 +9,6 @@ import {
 } from '@/platform/time/clinic-time.js';
 import { findDoctorRowsForName, resolveDepartmentName } from './appointment-doctors.js';
 import { createSlotToken } from './appointment-safety.js';
-import { getClinicSettings } from '@/features/clinic/clinic.service.js';
 
 export interface CheckAvailabilityInput {
   mode: 'date_summary' | 'exact_time' | 'earliest';
@@ -70,22 +70,26 @@ const publicSlot = (
   service: ServiceSchedule,
   serviceId: string,
   timeZone: string
-) => ({
-  doctorId: row.doctor_id,
-  doctorName: row.doctor_name,
-  doctorRank: row.doctor_rank,
-  department: row.department,
-  date: getClinicYmd(new Date(row.start_time), timeZone),
-  time: formatClinicTime(row.start_time, timeZone),
-  startTime: new Date(row.start_time).toISOString(),
-  durationMinutes: service.durationMinutes,
-  slotToken: createSlotToken({
+) => {
+  const start = new Date(row.start_time);
+  const startTime = start.toISOString();
+  return {
     doctorId: row.doctor_id,
-    startTime: new Date(row.start_time).toISOString(),
+    doctorName: row.doctor_name,
+    doctorRank: row.doctor_rank,
+    department: row.department,
+    date: getClinicYmd(start, timeZone),
+    time: formatClinicTime(start, timeZone),
+    startTime,
     durationMinutes: service.durationMinutes,
-    serviceId,
-  }),
-});
+    slotToken: createSlotToken({
+      doctorId: row.doctor_id,
+      startTime,
+      durationMinutes: service.durationMinutes,
+      serviceId,
+    }),
+  };
+};
 
 export const checkAvailability = async (input: CheckAvailabilityInput) => {
   try {
@@ -115,7 +119,8 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       : undefined;
     if (input.date && !resolvedDate) return { ok: false, status: 'invalid_date' };
 
-    const service = await getServiceSchedule(input.serviceId);
+    const serviceId = input.serviceId;
+    const service = await getServiceSchedule(serviceId);
     if (!service) {
       return { ok: false, status: 'service_not_approved', choices: [] };
     }
@@ -162,12 +167,24 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         : input.mode === 'exact_time'
           ? `SELECT start_time, end_time, slot_minute, doctor_id,
                     doctor_name, department, doctor_rank
-                FROM valid_slots
-               ORDER BY
-                 (slot_minute = $11::int) DESC,
-                 abs(slot_minute - $11::int),
-                 start_time,
-                 doctor_name
+                FROM (
+                  (SELECT start_time, end_time, slot_minute, doctor_id,
+                          doctor_name, department, doctor_rank,
+                          0 AS exactness
+                     FROM valid_slots
+                    WHERE slot_minute = $11::int
+                    ORDER BY start_time, doctor_name
+                    LIMIT 3)
+                  UNION ALL
+                  (SELECT start_time, end_time, slot_minute, doctor_id,
+                          doctor_name, department, doctor_rank,
+                          1 AS exactness
+                     FROM valid_slots
+                    WHERE slot_minute <> $11::int
+                    ORDER BY abs(slot_minute - $11::int), start_time, doctor_name
+                    LIMIT 3)
+                ) AS ranked_slots
+               ORDER BY exactness, start_time, doctor_name
                LIMIT 3`
           : `, marked_slots AS (
                SELECT valid_slots.*,
@@ -246,7 +263,9 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
        JOIN scheduling.person_services AS qualification
          ON qualification.person_id = person.id
         AND qualification.service_id = $4
-       WHERE slot.slot_time > now()
+       -- A slot must be far enough out to survive the propose-then-confirm
+       -- round trip (a separate patient message) before it is offered at all.
+       WHERE slot.slot_time > now() + interval '15 minutes'
          AND slot.slot_time <= now() + ($5 * interval '1 day')
          AND ($6::uuid[] IS NULL OR person.id = ANY($6::uuid[]))
          AND (
@@ -314,7 +333,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
         targetDate,
         searchEnd,
         service.durationMinutes,
-        input.serviceId,
+        serviceId,
         settings.booking_horizon_days,
         personFilter,
         department,
@@ -332,7 +351,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       operationsSource: 'database',
       durationMinutes: service.durationMinutes,
       appointmentType: 'procedure',
-      serviceId: input.serviceId,
+      serviceId,
       scope: { date: resolvedDate ?? null, timeOfDay: input.timeOfDay ?? null },
     };
     if (!result.rows.length) {
@@ -344,9 +363,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       return {
         ...base,
         status: 'available',
-        choices: rows.map((row) =>
-          publicSlot(row, service, input.serviceId!, settings.timezone)
-        ),
+        choices: rows.map((row) => publicSlot(row, service, serviceId, settings.timezone)),
       };
     }
     if (input.mode === 'exact_time') {
@@ -354,7 +371,7 @@ export const checkAvailability = async (input: CheckAvailabilityInput) => {
       const exact = rows.filter((row) => Number(row.slot_minute) === exactMinutes);
       const choices = (exact.length ? exact : rows)
         .slice(0, 3)
-        .map((row) => publicSlot(row, service, input.serviceId!, settings.timezone));
+        .map((row) => publicSlot(row, service, serviceId, settings.timezone));
       return {
         ...base,
         ok: exact.length > 0,

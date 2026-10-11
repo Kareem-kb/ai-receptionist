@@ -1,6 +1,3 @@
-import crypto from 'crypto';
-import { pool } from '@/platform/database/pool.js';
-import type { Channel } from '@/shared/contracts.js';
 import {
   decryptExternalId,
   encryptExternalId,
@@ -8,6 +5,9 @@ import {
   hashVerificationCode,
   secureCompare,
 } from '@/features/identity/identity-crypto.js';
+import { pool } from '@/platform/database/pool.js';
+import type { Channel } from '@/shared/contracts.js';
+import crypto from 'crypto';
 
 export interface ChannelIdentity {
   /**
@@ -23,15 +23,13 @@ export interface ChannelIdentity {
 
 const normalizePhone = (phone: string): string | null => {
   const normalized = phone.replace(/[\s()-]/g, '');
-  return /^\+?[1-9]\d{7,14}$/.test(normalized)
-    ? normalized.replace(/^\+/, '')
-    : null;
+  return /^\+?[1-9]\d{7,14}$/.test(normalized) ? normalized.replace(/^\+/, '') : null;
 };
 
 const customerIdForExternalIdentity = (
   channel: Channel,
   channelAccountId: string,
-  externalUserId: string,
+  externalUserId: string
 ): string => {
   const hex = hashExternalId(channel, `${channelAccountId}:${externalUserId}`);
   const bytes = Buffer.from(hex.slice(0, 32), 'hex');
@@ -57,31 +55,26 @@ export const getOrCreateChannelIdentity = async (params: {
   const candidateCustomerId = customerIdForExternalIdentity(
     channel,
     channelAccountId,
-    externalUserId,
+    externalUserId
   );
   const isVerifiedWhatsapp = channel === 'whatsapp' && verifiedByChannel;
-  const whatsappHash = isVerifiedWhatsapp
-    ? hashExternalId('whatsapp', externalUserId)
-    : null;
-  const whatsappCiphertext = isVerifiedWhatsapp
-    ? encryptExternalId(externalUserId)
-    : null;
+  const whatsappHash = isVerifiedWhatsapp ? hashExternalId('whatsapp', externalUserId) : null;
+  const whatsappCiphertext = isVerifiedWhatsapp ? encryptExternalId(externalUserId) : null;
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     if (whatsappHash) {
-      await client.query(
-        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-        [`whatsapp:${whatsappHash}`],
-      );
+      await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `whatsapp:${whatsappHash}`,
+      ]);
       const existing = await client.query<{ id: string; verified_at: Date | null }>(
         `SELECT id, verified_at
          FROM engagement.customers
          WHERE whatsapp_id_hash = $1
          LIMIT 1
          FOR UPDATE`,
-        [whatsappHash],
+        [whatsappHash]
       );
       if (existing.rowCount) {
         await client.query(
@@ -90,7 +83,7 @@ export const getOrCreateChannelIdentity = async (params: {
                verified_at = COALESCE(verified_at, now()),
                updated_at = now()
            WHERE id = $1`,
-          [existing.rows[0].id, whatsappCiphertext],
+          [existing.rows[0].id, whatsappCiphertext]
         );
         await client.query('COMMIT');
         return {
@@ -125,7 +118,7 @@ export const getOrCreateChannelIdentity = async (params: {
            END,
            updated_at = now()
        RETURNING id, verified_at`,
-      [candidateCustomerId, whatsappHash, whatsappCiphertext, isVerifiedWhatsapp],
+      [candidateCustomerId, whatsappHash, whatsappCiphertext, isVerifiedWhatsapp]
     );
     await client.query('COMMIT');
     return {
@@ -143,7 +136,9 @@ export const getOrCreateChannelIdentity = async (params: {
   }
 };
 
-export const getIdentityPrincipal = async (customerId: string): Promise<{
+export const getIdentityPrincipal = async (
+  customerId: string
+): Promise<{
   customerId: string;
   patientPhone?: string;
   verified: boolean;
@@ -157,7 +152,7 @@ export const getIdentityPrincipal = async (customerId: string): Promise<{
      FROM engagement.customers
      WHERE id = $1
      LIMIT 1`,
-    [customerId],
+    [customerId]
   );
   if (!result.rowCount) throw new Error('Customer identity not found.');
   const row = result.rows[0];
@@ -174,30 +169,44 @@ export const getIdentityPrincipal = async (customerId: string): Promise<{
 export const startPhoneVerification = async (
   customerId: string,
   phone: string,
-  sendCode: (normalizedPhone: string, code: string) => Promise<void>,
+  sendCode: (normalizedPhone: string, code: string) => Promise<void>
 ): Promise<{ challengeId: string; expiresAt: string }> => {
   const normalizedPhone = normalizePhone(phone);
   if (!normalizedPhone) throw new Error('Enter a valid international phone number.');
 
   const destinationHash = hashExternalId('whatsapp', normalizedPhone);
-  const recent = await pool.query<{ last_sent_at: Date }>(
-    `SELECT last_sent_at
+  // Key the throttle on the DESTINATION, not on customer_id. customer_id is
+  // derived from a session token that an anonymous caller can mint fresh at
+  // will, so a customer_id key resets the whole budget on every new session.
+  const recent = await pool.query<{ last_sent_at: Date | null; sent: number }>(
+    `SELECT max(last_sent_at) AS last_sent_at,
+            count(*)::int AS sent
      FROM engagement.verification_challenges
-     WHERE customer_id = $1
-       AND created_at > now() - interval '1 hour'
-     ORDER BY created_at DESC`,
-    [customerId],
+     WHERE destination_hash = $1
+       AND created_at > now() - interval '1 hour'`,
+    [destinationHash]
   );
-  if (recent.rowCount && Date.now() - new Date(recent.rows[0].last_sent_at).getTime() < 60_000) {
+  const lastSentAt = recent.rows[0]?.last_sent_at;
+  if (lastSentAt && Date.now() - new Date(lastSentAt).getTime() < 60_000) {
     throw new Error('Please wait one minute before requesting another code.');
   }
-  if ((recent.rowCount ?? 0) >= 3) {
+  if (Number(recent.rows[0]?.sent ?? 0) >= 3) {
     throw new Error('Verification code limit reached. Try again in one hour.');
   }
 
   const challengeId = crypto.randomUUID();
   const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
   const expiresAt = new Date(Date.now() + 10 * 60_000);
+  // Requesting a new code supersedes any code still pending for this customer.
+  // Previously an older challenge stayed 'pending' but confirmPhoneVerification
+  // only ever evaluates the newest one, so a user who re-requested because the
+  // first SMS was slow could never satisfy the first code it still had.
+  await pool.query(
+    `UPDATE engagement.verification_challenges
+     SET status = 'expired'
+     WHERE customer_id = $1 AND status = 'pending'`,
+    [customerId]
+  );
   await pool.query(
     `INSERT INTO engagement.verification_challenges (
        id,
@@ -214,7 +223,7 @@ export const startPhoneVerification = async (
       encryptExternalId(normalizedPhone),
       hashVerificationCode(challengeId, code),
       expiresAt,
-    ],
+    ]
   );
 
   try {
@@ -222,7 +231,7 @@ export const startPhoneVerification = async (
   } catch (error) {
     await pool.query(
       `UPDATE engagement.verification_challenges SET status = 'failed' WHERE id = $1`,
-      [challengeId],
+      [challengeId]
     );
     throw error;
   }
@@ -231,7 +240,7 @@ export const startPhoneVerification = async (
 
 export const confirmPhoneVerification = async (
   customerId: string,
-  code: string,
+  code: string
 ): Promise<{ customerId: string }> => {
   if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit code sent to WhatsApp.');
   const client = await pool.connect();
@@ -252,14 +261,14 @@ export const confirmPhoneVerification = async (
        ORDER BY created_at DESC
        LIMIT 1
        FOR UPDATE`,
-      [customerId],
+      [customerId]
     );
     if (!challenge.rowCount) throw new Error('No active verification challenge was found.');
     const row = challenge.rows[0];
     if (new Date(row.expires_at).getTime() <= Date.now()) {
       await client.query(
         `UPDATE engagement.verification_challenges SET status = 'expired' WHERE id = $1`,
-        [row.id],
+        [row.id]
       );
       await client.query('COMMIT');
       committed = true;
@@ -273,14 +282,14 @@ export const confirmPhoneVerification = async (
          SET attempts = $2,
              status = CASE WHEN $2 >= 5 THEN 'locked' ELSE status END
          WHERE id = $1`,
-        [row.id, attempts],
+        [row.id, attempts]
       );
       await client.query('COMMIT');
       committed = true;
       throw new Error(
         attempts >= 5
           ? 'Too many incorrect attempts. Request a new code later.'
-          : 'The verification code is incorrect.',
+          : 'The verification code is incorrect.'
       );
     }
 
@@ -289,7 +298,7 @@ export const confirmPhoneVerification = async (
        FROM engagement.customers
        WHERE whatsapp_id_hash = $1 AND id <> $2
        LIMIT 1`,
-      [row.destination_hash, customerId],
+      [row.destination_hash, customerId]
     );
     if (conflict.rowCount) {
       throw new Error('This WhatsApp number is already linked to another customer.');
@@ -302,13 +311,13 @@ export const confirmPhoneVerification = async (
            verified_at = now(),
            updated_at = now()
        WHERE id = $1`,
-      [customerId, row.destination_hash, row.destination_ciphertext],
+      [customerId, row.destination_hash, row.destination_ciphertext]
     );
     await client.query(
       `UPDATE engagement.verification_challenges
        SET status = 'verified', consumed_at = now()
        WHERE id = $1`,
-      [row.id],
+      [row.id]
     );
     await client.query('COMMIT');
     committed = true;

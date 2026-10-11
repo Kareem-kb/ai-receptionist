@@ -11,5 +11,5 @@ export interface DashboardInsights {
   intent_breakdown: Array<{ intent: string; runs: number }>;
   tool_breakdown: Array<{ tool_name: string; calls: number }>;
   department_activity: Array<{ department: string; appointments: number }>;
-  health: { knowledge_chunks: number; last_knowledge_ingestion: string | null; stuck_runs: number; failed_messages_24h: number; database_bytes: number };
+  health: { stuck_runs: number; failed_messages_24h: number; database_bytes: number };
 }

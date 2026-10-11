@@ -13,6 +13,7 @@ const baseRequiredVariables = [
 const productionRequiredVariables = [
   'BASE_URL',
   'SUPABASE_SECRET_KEY',
+  'DB_SSL_MODE',
   'APPOINTMENT_ACTION_SECRET',
   'WEBSITE_CHAT_ALLOWED_ORIGINS',
   'WHATSAPP_ACCESS_TOKEN',
@@ -37,6 +38,12 @@ const strongSecretVariables = [
 
 const isConfigured = (value: string | undefined): value is string => Boolean(value?.trim());
 
+// Same rule as `isConfigured`, but hands back the value so it can be used
+// directly. pool.ts applies the identical rule so a blank DATABASE_URL can
+// never pass validation here and then be treated as present there.
+const configuredValue = (value: string | undefined): string | undefined =>
+  value?.trim() || undefined;
+
 const isValidUrl = (value: string): boolean => {
   try {
     const parsed = new URL(value);
@@ -48,11 +55,10 @@ const isValidUrl = (value: string): boolean => {
 
 const hasValidEncryptionKey = (value: string): boolean => {
   if (/^[a-f\d]{64}$/i.test(value)) return true;
-  try {
-    return Buffer.from(value, 'base64').length === 32;
-  } catch {
-    return false;
-  }
+  // Buffer.from never throws for string input, so a try/catch here is dead
+  // code. Decoded length is the only reliable check; entropy is a property of
+  // how the key was generated, not something a startup validator can verify.
+  return Buffer.from(value, 'base64').length === 32;
 };
 
 export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void => {
@@ -75,12 +81,19 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
   if (isConfigured(env.SUPABASE_URL) && !isValidUrl(env.SUPABASE_URL)) {
     issues.push('SUPABASE_URL must be a valid HTTP or HTTPS URL.');
   }
-  const databaseUrl = env.DATABASE_URL ?? env.SUPABASE_DATABASE_KEY;
+  const databaseUrl =
+    configuredValue(env.DATABASE_URL) ?? configuredValue(env.SUPABASE_DATABASE_KEY);
   if (isConfigured(databaseUrl) && !/^postgres(?:ql)?:\/\//i.test(databaseUrl)) {
     issues.push('DATABASE_URL must be a PostgreSQL connection string.');
   }
   if (isConfigured(env.BASE_URL) && !isValidUrl(env.BASE_URL)) {
     issues.push('BASE_URL must be a valid HTTP or HTTPS URL.');
+  }
+  if (
+    isConfigured(env.DB_SSL_MODE) &&
+    !['disable', 'require', 'verify-full'].includes(env.DB_SSL_MODE.trim().toLowerCase())
+  ) {
+    issues.push('DB_SSL_MODE must be disable, require, or verify-full.');
   }
   if (isConfigured(env.WEBSITE_CHAT_ALLOWED_ORIGINS)) {
     const origins = env.WEBSITE_CHAT_ALLOWED_ORIGINS.split(',')
@@ -107,9 +120,11 @@ export const validateEnvironment = (env: NodeJS.ProcessEnv = process.env): void 
   }
   if (
     isConfigured(env.DB_POOL_MAX) &&
-    (!/^\d+$/.test(env.DB_POOL_MAX) || Number(env.DB_POOL_MAX) < 1)
+    (!/^\d+$/.test(env.DB_POOL_MAX.trim()) ||
+      Number(env.DB_POOL_MAX) < 1 ||
+      Number(env.DB_POOL_MAX) > 50)
   ) {
-    issues.push('DB_POOL_MAX must be a positive integer.');
+    issues.push('DB_POOL_MAX must be an integer between 1 and 50.');
   }
   if (
     isConfigured(env.BILLING_MARKUP_PERCENT) &&

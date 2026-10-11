@@ -56,7 +56,6 @@ const data: CatalogDashboardData = {
   people: [],
   personServices: [],
   personWorkingHours: [],
-  knowledgeDocuments: [],
   clinicalRules: [],
 };
 
@@ -73,6 +72,7 @@ describe('current catalog view', () => {
         error={false}
         accessToken="token"
         onReload={vi.fn().mockResolvedValue(undefined)}
+        canManageCatalog
       />,
     );
 
@@ -83,6 +83,24 @@ describe('current catalog view', () => {
     expect(screen.queryByText('Insurance')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Category name')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Clinic' })).not.toBeInTheDocument();
+  });
+
+  it('hides catalog mutation controls when the viewer cannot manage the catalog', () => {
+    render(
+      <CatalogView
+        data={data}
+        loading={false}
+        error={false}
+        accessToken="token"
+        onReload={vi.fn().mockResolvedValue(undefined)}
+        canManageCatalog={false}
+      />,
+    );
+
+    expect(screen.getByText(/General consultation/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
   });
 
   it('updates a service and its package components using current endpoints', async () => {
@@ -103,6 +121,7 @@ describe('current catalog view', () => {
         error={false}
         accessToken="token"
         onReload={onReload}
+        canManageCatalog
       />,
     );
 
@@ -122,6 +141,53 @@ describe('current catalog view', () => {
     expect(onReload).toHaveBeenCalled();
   });
 
+  it('associates each field label with its control', () => {
+    render(
+      <CatalogView
+        data={data}
+        loading={false}
+        error={false}
+        accessToken="token"
+        onReload={vi.fn().mockResolvedValue(undefined)}
+        canManageCatalog
+      />,
+    );
+
+    // getByLabelText only resolves a label wired to a real control via htmlFor/id.
+    expect(screen.getByLabelText('Title')).toBeInTheDocument();
+    expect(screen.getByLabelText('Fixed price (SAR)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Duration (minutes)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Publication status')).toBeInTheDocument();
+  });
+
+  it('requires confirmation before deleting a service', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <CatalogView
+        data={data}
+        loading={false}
+        error={false}
+        accessToken="token"
+        onReload={vi.fn().mockResolvedValue(undefined)}
+        canManageCatalog
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('explains catalog fields and each clinical rule type', () => {
     render(
       <CatalogView
@@ -130,6 +196,7 @@ describe('current catalog view', () => {
         error={false}
         accessToken="token"
         onReload={vi.fn().mockResolvedValue(undefined)}
+        canManageCatalog
       />,
     );
 

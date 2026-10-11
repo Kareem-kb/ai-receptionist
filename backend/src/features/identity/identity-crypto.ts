@@ -19,12 +19,6 @@ const requireSecret = (name: 'IDENTITY_HMAC_SECRET' | 'OTP_HMAC_SECRET' | 'WEBSI
   return value;
 };
 
-export const identityCryptoConfigured = () => Boolean(
-  getEncryptionKey()
-  && process.env.IDENTITY_HMAC_SECRET
-  && process.env.OTP_HMAC_SECRET,
-);
-
 export const hashExternalId = (channel: Channel, externalId: string): string => crypto
   .createHmac('sha256', requireSecret('IDENTITY_HMAC_SECRET'))
   .update(`${channel}:${externalId}`)

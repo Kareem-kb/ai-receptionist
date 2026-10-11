@@ -51,9 +51,13 @@ insightsDashboardRouter.get('/insights', async (req: Request, res: Response) => 
   if (!parsed.success) return void badQuery(res, parsed.error);
   try {
     const clinic = await getClinicIdentity();
+    const dashboard = await getDashboardInsights(resolveRange(parsed.data, clinic.timezone));
+    // Apply the cache headers only once the work has succeeded. Setting them
+    // first made every 400 and every 500 cacheable for ~30s, turning a
+    // transient database blip into a sticky failure for every dashboard user.
     res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=15');
     res.set('Vary', 'Authorization');
-    res.json(await getDashboardInsights(resolveRange(parsed.data, clinic.timezone)));
+    res.json(dashboard);
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Date range')) {
       return void res.status(400).json({ error: error.message });

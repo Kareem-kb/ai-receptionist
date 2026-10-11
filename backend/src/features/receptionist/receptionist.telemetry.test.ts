@@ -85,8 +85,8 @@ describe('receptionist telemetry mapping', () => {
   });
 
   it('normalizes provider metadata and usage variants', () => {
-    expect(getModelName({ response_metadata: { model_name: 'gpt-5.4-mini-2026-01-01' } })).toBe(
-      'gpt-5.4-mini'
+    expect(getModelName({ response_metadata: { model_name: 'gpt-5.6-terra-2026-07-09' } })).toBe(
+      'gpt-5.6-terra'
     );
     expect(getUsage({ usage_metadata: { inputTokens: 12, output_tokens: 4 } })).toEqual({
       inputTokens: 12,

@@ -23,7 +23,7 @@ export default function SettingsPage({
         <p className="text-sm text-muted-foreground">{t('settings.description')}</p>
       </div>
 
-      <SettingsCatalogPage session={session} onUpdated={onUpdated} />
+      <SettingsCatalogPage session={session} onUpdated={onUpdated} canManageCatalog={canManageAdmins} />
 
       {canManageAdmins ? <AdminUsersPage session={session} /> : null}
     </div>

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authAdmin = vi.hoisted(() => ({
   createUser: vi.fn(),
+  deleteUser: vi.fn(),
   listUsers: vi.fn(),
 }));
 const database = vi.hoisted(() => ({ query: vi.fn() }));
@@ -17,6 +18,8 @@ vi.mock('@/platform/database/pool.js', () => ({
 
 import { adminUsersRouter } from './admin-users.routes.js';
 
+const actorRole = { current: 'administrator' as 'owner' | 'administrator' | 'manager' };
+
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
@@ -26,7 +29,7 @@ app.use((req, _res, next) => {
       id: 'person-admin',
       authUserId: 'admin-user',
       personType: 'administrator',
-      dashboardRole: 'administrator',
+      dashboardRole: actorRole.current,
       displayName: 'Admin User',
     },
   });
@@ -42,6 +45,7 @@ describe('admin users routes', () => {
 
   beforeEach(() => {
     authAdmin.createUser.mockReset();
+    authAdmin.deleteUser.mockReset();
     authAdmin.listUsers.mockReset();
     database.query.mockReset();
   });
@@ -128,5 +132,111 @@ describe('admin users routes', () => {
 
     expect(response.status).toBe(502);
     expect(response.body).toEqual({ error: 'Failed to list dashboard users' });
+  });
+
+  it('mirrors the auth user and links the person in one statement', async () => {
+    authAdmin.createUser.mockResolvedValue({
+      data: { user: { id: '22222222-2222-2222-2222-222222222222' } },
+      error: null,
+    });
+    database.query.mockResolvedValue({ rows: [{ id: 'person-new' }] });
+
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: ' Manager@Clinic.com ', role: 'manager' });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({
+      id: '22222222-2222-2222-2222-222222222222',
+      personId: 'person-new',
+      email: 'manager@clinic.com',
+      displayName: 'manager@clinic.com',
+      role: 'manager',
+    });
+
+    expect(database.query).toHaveBeenCalledTimes(1);
+    const [sql, params] = database.query.mock.calls[0] as [string, unknown[]];
+    // The mirror insert must be guarded, not conflict-based: a Supabase-hosted
+    // auth.users rejects a bare insert on NOT NULL before any unique conflict.
+    expect(sql).toContain('INSERT INTO auth.users');
+    expect(sql).toContain('WHERE NOT EXISTS');
+    expect(sql).not.toContain('ON CONFLICT');
+    expect(sql).toContain('INSERT INTO business.people');
+    expect(params).toEqual([
+      '22222222-2222-2222-2222-222222222222',
+      'manager@clinic.com',
+      'staff',
+      'manager',
+    ]);
+  });
+
+  it('maps owner and administrator roles to the administrator person type', async () => {
+    actorRole.current = 'owner';
+    authAdmin.createUser.mockResolvedValue({
+      data: { user: { id: '33333333-3333-3333-3333-333333333333' } },
+      error: null,
+    });
+    database.query.mockResolvedValue({ rows: [{ id: 'person-owner' }] });
+
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: 'owner@clinic.com', role: 'owner' });
+
+    expect(response.status).toBe(201);
+    const [, params] = database.query.mock.calls[0] as [string, unknown[]];
+    expect(params).toEqual([
+      '33333333-3333-3333-3333-333333333333',
+      'owner@clinic.com',
+      'administrator',
+      'owner',
+    ]);
+  });
+
+  it('rolls back the Supabase user when the database link fails', async () => {
+    authAdmin.createUser.mockResolvedValue({
+      data: { user: { id: '44444444-4444-4444-4444-444444444444' } },
+      error: null,
+    });
+    authAdmin.deleteUser.mockResolvedValue({ error: null });
+    database.query.mockRejectedValue(
+      Object.assign(
+        new Error('insert or update on table "people" violates foreign key constraint'),
+        {
+          code: '23503',
+        }
+      )
+    );
+
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: 'broken@clinic.com', role: 'manager' });
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Failed to link dashboard user to the business' });
+    expect(authAdmin.deleteUser).toHaveBeenCalledWith('44444444-4444-4444-4444-444444444444');
+  });
+
+  it('rejects an invalid email before contacting Supabase', async () => {
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: 'not-an-email', role: 'manager' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Enter a valid email address' });
+    expect(authAdmin.createUser).not.toHaveBeenCalled();
+    expect(database.query).not.toHaveBeenCalled();
+  });
+
+  it('refuses to let a non-owner create an owner', async () => {
+    actorRole.current = 'administrator';
+    authAdmin.createUser.mockResolvedValue({ data: { user: { id: 'unused' } }, error: null });
+
+    const response = await request(app)
+      .post('/admin-users')
+      .send({ email: 'sneaky@clinic.com', role: 'owner' });
+
+    expect(response.status).toBe(403);
+    expect(authAdmin.createUser).not.toHaveBeenCalled();
+    expect(database.query).not.toHaveBeenCalled();
   });
 });

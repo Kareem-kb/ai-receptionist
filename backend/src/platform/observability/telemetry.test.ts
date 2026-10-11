@@ -21,19 +21,25 @@ beforeEach(() => {
 });
 
 describe('buffered AI-run telemetry', () => {
-  it('uses current GPT-5.4-mini standard and cached-input rates', () => {
+  it('uses current GPT-5.6 Terra standard and cached-input rates', () => {
     expect(
       estimateModelUsageCost({
-        model: 'gpt-5.4-mini',
+        model: 'gpt-5.6-terra',
         inputTokens: 1_000_000,
         cachedInputTokens: 500_000,
         outputTokens: 1_000_000,
       })
-    ).toBe(4_912_500);
+    ).toBe(13_100_000);
   });
 
   it('flushes model usage and all tool events in one run update', async () => {
-    database.query.mockResolvedValue({ rows: [], rowCount: 1 });
+    // completeAiRun writes the run row and the conversation row in one
+    // transaction, so the assertions follow the checked-out client.
+    const client = {
+      query: vi.fn().mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
     await completeAiRun({
       aiRunId: 'run-1',
       conversationId: 'conversation-1',
@@ -41,7 +47,7 @@ describe('buffered AI-run telemetry', () => {
       intent: 'booking',
       resolution: 'completed',
       language: 'en',
-      modelName: 'gpt-5.4-mini',
+      modelName: 'gpt-5.6-terra',
       usage: {
         inputTokens: 100,
         cachedInputTokens: 80,
@@ -65,11 +71,84 @@ describe('buffered AI-run telemetry', () => {
       ],
     });
 
-    expect(database.query).toHaveBeenCalledTimes(2);
-    expect(database.query.mock.calls[0]?.[0]).toContain('tool_calls = $7::jsonb');
-    expect(JSON.parse(database.query.mock.calls[0]?.[1]?.[6])).toHaveLength(2);
-    expect(database.query.mock.calls[1]?.[0]).toContain("status = 'open'");
-    expect(database.query.mock.calls[1]?.[0]).toContain('closed_at = NULL');
+    // BEGIN + run update + conversation update + COMMIT.
+    expect(client.query).toHaveBeenCalledTimes(4);
+    expect(client.query.mock.calls[0]?.[0]).toBe('BEGIN');
+    expect(client.query.mock.calls[1]?.[0]).toContain('tool_calls = $7::jsonb');
+    expect(JSON.parse(client.query.mock.calls[1]?.[1]?.[6])).toHaveLength(2);
+    expect(client.query.mock.calls[2]?.[0]).toContain("ELSE 'open' END");
+    expect(client.query.mock.calls[2]?.[0]).toContain('ELSE NULL END');
+    expect(client.query.mock.calls[3]?.[0]).toBe('COMMIT');
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('rolls back and releases when the conversation update fails', async () => {
+    const client = {
+      query: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        .mockRejectedValueOnce(new Error('conversation write failed'))
+        // Default for BEGIN and for the ROLLBACK issued afterwards.
+        .mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
+
+    await expect(
+      completeAiRun({
+        aiRunId: 'run-1',
+        conversationId: 'conversation-1',
+        status: 'succeeded',
+        intent: 'booking',
+        resolution: 'completed',
+        language: 'en',
+        usage: {
+          inputTokens: 1,
+          cachedInputTokens: 0,
+          outputTokens: 1,
+          calls: 1,
+          estimatedCostMicrousd: 1,
+        },
+      })
+    ).rejects.toThrow('conversation write failed');
+    // BEGIN, run update (rejects), then ROLLBACK.
+    expect(client.query.mock.calls[2]?.[0]).toBe('ROLLBACK');
+    expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('does not reopen a conversation when the turn failed', async () => {
+    const client = {
+      query: vi.fn().mockResolvedValue({ rows: [], rowCount: 1 }),
+      release: vi.fn(),
+    };
+    database.connect.mockResolvedValue(client);
+
+    await completeAiRun({
+      aiRunId: 'run-1',
+      conversationId: 'conversation-1',
+      status: 'failed',
+      intent: 'booking',
+      resolution: 'failed',
+      language: 'en',
+      usage: {
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        outputTokens: 1,
+        calls: 1,
+        estimatedCostMicrousd: 1,
+      },
+    });
+
+    const conversationSql = String(client.query.mock.calls[2]?.[0]);
+    // A failed turn must not flip a resolved/expired conversation back to open,
+    // which would hand the next message that conversation's checkpoint thread.
+    expect(conversationSql).toContain(
+      "status = CASE WHEN $5 = 'failed' THEN status ELSE 'open' END"
+    );
+    expect(conversationSql).toContain(
+      "closed_at = CASE WHEN $5 = 'failed' THEN closed_at ELSE NULL END"
+    );
   });
 
   it('batches inbound deduplication into one set-based insert', async () => {
@@ -84,12 +163,16 @@ describe('buffered AI-run telemetry', () => {
         channelIdentityId: 'identity-1',
         channel: 'whatsapp',
         providerMessageIds: ['message-1', 'message-2', 'message-3'],
+        texts: ['hello', 'there'],
         receivedAt: new Date('2026-07-26T00:00:00.000Z'),
       })
     ).resolves.toEqual(['message-1', 'message-3']);
     expect(database.query).toHaveBeenCalledTimes(1);
-    expect(database.query.mock.calls[0]?.[0]).toContain('unnest($4::text[])');
+    expect(database.query.mock.calls[0]?.[0]).toContain('unnest($4::text[], $5::text[])');
+    expect(database.query.mock.calls[0]?.[0]).toContain('content_text');
     expect(database.query.mock.calls[0]?.[0]).toContain('ON CONFLICT');
+    // A missing text becomes an empty string instead of failing the batch.
+    expect(database.query.mock.calls[0]?.[1]?.[4]).toEqual(['hello', 'there', '']);
   });
 
   it('reuses an active conversation even after a previous turn was resolved', async () => {

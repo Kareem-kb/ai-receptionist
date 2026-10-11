@@ -1,4 +1,5 @@
 import { AIMessage } from '@langchain/core/messages';
+import { GraphRecursionError } from '@langchain/langgraph';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   recordOutbound: vi.fn(),
   estimateModelUsageCost: vi.fn(),
   getClinicIdentity: vi.fn(),
+  getOpenHandoff: vi.fn(),
+  createHandoffRequest: vi.fn(),
+  recordHandoffMessage: vi.fn(),
+  touchHandoffActivity: vi.fn(),
 }));
 
 vi.mock('./agent/graph.js', () => ({ agent: { stream: mocks.stream } }));
@@ -33,6 +38,12 @@ vi.mock('@/features/identity/identity.service.js', () => ({
 }));
 vi.mock('@/features/catalog/catalog-runtime.js', () => ({
   getActiveCatalogVersion: () => 'catalog-test',
+}));
+vi.mock('@/features/handoff/handoff.service.js', () => ({
+  createHandoffRequest: mocks.createHandoffRequest,
+  getOpenHandoff: mocks.getOpenHandoff,
+  recordHandoffMessage: mocks.recordHandoffMessage,
+  touchHandoffActivity: mocks.touchHandoffActivity,
 }));
 vi.mock('@/platform/observability/telemetry.js', () => ({
   AGENT_VERSION: 'agent-test',
@@ -84,6 +95,10 @@ beforeEach(() => {
   mocks.markInbound.mockReset().mockResolvedValue(undefined);
   mocks.recordOutbound.mockReset().mockResolvedValue(undefined);
   mocks.estimateModelUsageCost.mockReset().mockReturnValue(0);
+  mocks.getOpenHandoff.mockReset().mockResolvedValue(undefined);
+  mocks.createHandoffRequest.mockReset().mockResolvedValue({ id: 'handoff-1', created: true });
+  mocks.recordHandoffMessage.mockReset().mockResolvedValue('notice-message-1');
+  mocks.touchHandoffActivity.mockReset().mockResolvedValue(undefined);
 });
 
 describe('receptionist turn parity', () => {
@@ -261,5 +276,196 @@ describe('receptionist turn parity', () => {
     expect(mocks.stream.mock.calls[2]?.[1].configurable.openaiSafetyIdentifier).toBe(
       mocks.stream.mock.calls[0]?.[1].configurable.openaiSafetyIdentifier
     );
+  });
+});
+
+describe('the agent loop is bounded and hands off when it is not', () => {
+  const channelInput = {
+    channel: 'whatsapp' as const,
+    channelAccountId: 'default',
+    externalUserId: '+966500000000',
+    providerMessageIds: ['msg-1'],
+    texts: ['Book me with Dr. Lina'],
+    verifiedByChannel: true,
+    sendText: vi.fn(),
+  };
+
+  beforeEach(() => {
+    channelInput.sendText.mockReset().mockResolvedValue({ providerMessageId: 'out-1' });
+  });
+
+  it('passes a recursion limit so a stuck loop cannot burn tokens', async () => {
+    await streamReceptionistTurn({ text: 'I have pain', threadId: 'limit-thread' });
+
+    const [, config] = mocks.stream.mock.calls.at(-1) ?? [];
+    expect(config?.recursionLimit).toBe(8);
+  });
+
+  it('replies with a human handoff instead of a raw recursion failure', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new GraphRecursionError('Recursion limit of 8 reached');
+    });
+
+    const result = await processChannelMessages(channelInput);
+
+    expect(result).toEqual({
+      reply: expect.stringContaining('reception team'),
+      duplicate: false,
+      conversationId: 'conversation-1',
+    });
+    expect(channelInput.sendText).toHaveBeenCalledWith(
+      '+966500000000',
+      expect.stringContaining('reception team')
+    );
+  });
+
+  it('closes the run as needing a human rather than leaving it open', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new GraphRecursionError('Recursion limit of 8 reached');
+    });
+
+    await processChannelMessages(channelInput);
+
+    expect(mocks.completeAiRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiRunId: 'run-1',
+        conversationId: 'conversation-1',
+        status: 'failed',
+        resolution: 'needs_human',
+        errorCode: 'agent_recursion_limit',
+      })
+    );
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(mocks.recordOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: 'fallback', status: 'sent' })
+    );
+  });
+
+  it('does not swallow unrelated failures into a handoff', async () => {
+    mocks.stream.mockReset().mockImplementation(async () => {
+      throw new Error('database connection lost');
+    });
+
+    await expect(processChannelMessages(channelInput)).rejects.toThrow('database connection lost');
+    expect(channelInput.sendText).not.toHaveBeenCalled();
+  });
+});
+
+describe('the human handoff gate', () => {
+  const channelInput = {
+    channel: 'whatsapp' as const,
+    channelAccountId: 'default',
+    externalUserId: '+966500000000',
+    providerMessageIds: ['msg-1'],
+    texts: ['I want to talk to a human'],
+    verifiedByChannel: true,
+    sendText: vi.fn(),
+  };
+
+  beforeEach(() => {
+    channelInput.sendText.mockReset().mockResolvedValue({ providerMessageId: 'out-1' });
+  });
+
+  it('opens a handoff and sends the connecting notice instead of invoking the model', async () => {
+    const result = await processChannelMessages(channelInput);
+
+    expect(mocks.createHandoffRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conversation-1',
+        customerId: 'identity-1',
+        channel: 'whatsapp',
+        sourceProviderMessageId: 'msg-1',
+      })
+    );
+    expect(channelInput.sendText).toHaveBeenCalledWith(
+      '+966500000000',
+      expect.stringContaining('Connecting you with our team')
+    );
+    expect(mocks.recordHandoffMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: 'handoff_notice',
+        providerMessageId: 'out-1',
+        status: 'sent',
+      })
+    );
+    expect(mocks.stream).not.toHaveBeenCalled();
+    expect(mocks.createAiRun).not.toHaveBeenCalled();
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(result.reply).toContain('Connecting you with our team');
+  });
+
+  it('stays silent while a handoff is open and keeps the message for staff', async () => {
+    mocks.getOpenHandoff.mockResolvedValue({
+      id: 'handoff-1',
+      status: 'active',
+      assignedPersonId: 'person-1',
+    });
+    const quietInput = { ...channelInput, texts: ['hello? are you there?'] };
+
+    const result = await processChannelMessages(quietInput);
+
+    expect(mocks.touchHandoffActivity).toHaveBeenCalledWith('handoff-1');
+    expect(mocks.stream).not.toHaveBeenCalled();
+    expect(mocks.createAiRun).not.toHaveBeenCalled();
+    expect(quietInput.sendText).not.toHaveBeenCalled();
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(result.reply).toBe('');
+  });
+
+  it('does not send a second notice when the handoff already exists', async () => {
+    mocks.createHandoffRequest.mockResolvedValue({ created: false });
+    const repeatInput = { ...channelInput, texts: ['I want to talk to a human!!'] };
+
+    const result = await processChannelMessages(repeatInput);
+
+    expect(repeatInput.sendText).not.toHaveBeenCalled();
+    expect(mocks.recordHandoffMessage).not.toHaveBeenCalled();
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(result.reply).toBe('');
+  });
+
+  it('suppresses an AI reply that finished after a handoff opened', async () => {
+    mocks.stream.mockResolvedValue({
+      async *[Symbol.asyncIterator]() {
+        yield { messages: [new AIMessage('Here is your answer.')] };
+      },
+    });
+    // The message itself is ordinary, so the gate lets it through to the
+    // model. The gate call sees no handoff; the post-run race-guard call sees
+    // one that opened while the model was working.
+    const normalInput = { ...channelInput, texts: ['Book me with Dr. Lina'] };
+    mocks.getOpenHandoff
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ id: 'handoff-1', status: 'queued', assignedPersonId: null });
+
+    const result = await processChannelMessages(normalInput);
+
+    expect(normalInput.sendText).not.toHaveBeenCalled();
+    expect(mocks.recordHandoffMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conversation-1',
+        aiRunId: 'run-1',
+        purpose: 'assistant_reply',
+        status: 'skipped',
+      })
+    );
+    expect(mocks.completeAiRun).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'succeeded', resolution: 'suppressed_by_handoff' })
+    );
+    expect(mocks.markInbound).toHaveBeenCalledWith('whatsapp', ['msg-1'], 'processed');
+    expect(result.reply).toBe('');
+  });
+
+  it('does not open a handoff outside WhatsApp and lets the AI answer', async () => {
+    const instagramInput = {
+      ...channelInput,
+      channel: 'instagram' as const,
+      texts: ['I want to talk to a human'],
+    };
+
+    await processChannelMessages(instagramInput);
+
+    expect(mocks.createHandoffRequest).not.toHaveBeenCalled();
+    expect(mocks.stream).toHaveBeenCalled();
   });
 });

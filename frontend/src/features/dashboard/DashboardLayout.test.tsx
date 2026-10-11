@@ -31,7 +31,7 @@ const responseFor = (url: string) => {
   if (url.includes('/context')) return { businessName: 'Naseem Jeddah Medical Center', timeZone: 'Asia/Riyadh' };
   if (url.includes('/overview')) return { kpis: {}, recentAppointments: [], doctorStats: [] };
   if (url.includes('/calendar')) return { appointments: [], doctors: [] };
-  if (url.includes('/catalog')) return { profile: null, openingHours: [], closures: [], categories: [], services: [], promotions: [], promotionServices: [], serviceComponents: [], people: [], personServices: [], personWorkingHours: [], knowledgeDocuments: [], clinicalRules: [] };
+  if (url.includes('/catalog')) return { profile: null, openingHours: [], closures: [], categories: [], services: [], promotions: [], promotionServices: [], serviceComponents: [], people: [], personServices: [], personWorkingHours: [], clinicalRules: [] };
   return { range: {}, ai: {}, funnel: {}, cost: {}, appointments: {}, daily_activity: [], channel_breakdown: [], intent_breakdown: [], tool_breakdown: [], department_activity: [], health: {} };
 };
 

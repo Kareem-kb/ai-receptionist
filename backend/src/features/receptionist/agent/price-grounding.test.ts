@@ -7,8 +7,8 @@ import {
 } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 import {
-  groundPriceReply,
   getSalesResolutionToolRequirements,
+  groundPriceReply,
   hasBroadOfferIntent,
   hasContextualSalesModifier,
   hasOfferIntent,
@@ -165,8 +165,10 @@ describe('current catalog sales intent', () => {
     const text = 'هل عندكم عروض على تبيض الاسنان';
     expect(hasOfferIntent(text)).toBe(true);
     expect(hasBroadOfferIntent(text)).toBe(false);
+    // A discount is meaningless without the base price, so a named-service
+    // offer question also requests pricing even without an explicit price ask.
     expect(getSalesResolutionToolRequirements([new HumanMessage(text)])).toEqual({
-      includePricing: false,
+      includePricing: true,
       includeOffers: true,
       queryOverride: undefined,
     });
@@ -251,7 +253,7 @@ describe('current catalog sales intent', () => {
     expect(isUnmatchedServiceSalesFollowUp(messages)).toBe(true);
     expect(shouldForcePriceResolution(messages)).toBe(true);
     expect(getSalesResolutionToolRequirements(messages)).toEqual({
-      includePricing: false,
+      includePricing: true,
       includeOffers: true,
       queryOverride: 'هل عندكم عروض على تبيض الاسنان عيادة الاسنان',
     });

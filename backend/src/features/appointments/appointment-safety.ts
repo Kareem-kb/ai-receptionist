@@ -94,6 +94,6 @@ export const verifyAppointmentActionToken = (
 
 export const isExplicitConfirmation = (value: string): boolean => {
   const normalized = value.trim().toLocaleLowerCase().replace(/[.!?،,]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!normalized || /\b(?:no|not|don't|do not|cancel|stop)\b|لا|مو|مش|الغ/u.test(normalized)) return false;
+  if (!normalized || /\b(?:no|not|don't|do not|cancel|stop)\b|(?:^|\s)(?:لا|مو|مش|الغ)(?:$|\s)/u.test(normalized)) return false;
   return /^(?:yes|confirm|confirmed|go ahead|proceed|book it|نعم|ايوه|أيوه|اكد|أكد|تأكيد|موافق|تمام ثبت|ثبت الموعد)$/u.test(normalized);
 };

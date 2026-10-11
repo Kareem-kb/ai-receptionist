@@ -67,6 +67,7 @@
     "demoWorkspace": "Demo workspace",
     "workspace": "Workspace",
     "overview": "Overview",
+    "inbox": "Inbox",
     "calendar": "Calendar",
     "insights": "Insights",
     "catalog": "Catalog",
@@ -89,9 +90,41 @@
       "manager": "Clinic manager"
     }
   },
+  "inbox": {
+    "title": "Inbox",
+    "queue": "Waiting",
+    "mine": "Mine",
+    "emptyQueue": "No one is waiting for a team member.",
+    "emptyMine": "You have no active chats.",
+    "selectChat": "Select a chat to see the conversation.",
+    "claim": "Claim",
+    "release": "Release",
+    "close": "End session",
+    "replyPlaceholder": "Type a reply...",
+    "send": "Send",
+    "sending": "Sending...",
+    "waitMinutes_one": "{{count}} min waiting",
+    "waitMinutes_other": "{{count}} min waiting",
+    "customer": "Customer",
+    "you": "You",
+    "suppressedReply": "AI reply not sent",
+    "systemNotice": "System",
+    "actionFailed": "The action failed. Try again.",
+    "loadFailed": "The conversation could not be loaded.",
+    "unavailable": "Inbox unavailable",
+    "unavailableDescription": "The handoff queue could not be loaded. Check your connection and try again.",
+    "refreshFailed": "The latest inbox refresh failed. Previously loaded chats are still shown.",
+    "status": {
+      "queued": "Waiting",
+      "claimed": "Claimed",
+      "active": "Active"
+    }
+  },
   "header": {
     "overviewTitle": "Overview",
     "overviewDescription": "Clinic operations and AI front desk performance",
+    "inboxTitle": "Inbox",
+    "inboxDescription": "Live customer chats handed over from the AI receptionist",
     "calendarTitle": "Calendar",
     "calendarDescription": "Appointments, availability, and daily operations",
     "insightsTitle": "Reports & insights",
@@ -327,7 +360,6 @@
       "confirm_phone_verification": "Checked the verification code and linked the customer identity."
     },
     "healthTitle": "System health needs attention",
-    "healthKnowledgeEmpty": "The knowledge base is empty. Run the ingestion job before relying on clinic answers.",
     "healthStuckRuns_zero": "No AI runs have been stuck for more than five minutes.",
     "healthStuckRuns_one": "One AI run is stuck for more than five minutes.",
     "healthStuckRuns_two": "Two AI runs are stuck for more than five minutes.",
@@ -1026,7 +1058,8 @@
       "relatedService": "Select a service only when the content is specific to that service.",
       "relatedPerson": "Select a person only when the content is specifically about them.",
       "sourceContent": "Enter approved facts in clear language. This content becomes searchable by the AI."
-    }
+    },
+    "removeConfirmation": "This permanently deletes {{label}}. This cannot be undone."
   },
   "channels": {
     "all": "All channels",

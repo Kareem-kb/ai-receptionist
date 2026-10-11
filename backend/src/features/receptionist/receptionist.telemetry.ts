@@ -4,8 +4,8 @@ export const getText = (content: unknown): string =>
 export const getModelName = (message: Record<string, unknown>): string => {
   const metadata = message.response_metadata as Record<string, unknown> | undefined;
   const value = metadata?.model_name ?? metadata?.model ?? metadata?.modelName;
-  if (typeof value === 'string') return value.includes('gpt-5.4-mini') ? 'gpt-5.4-mini' : value;
-  return 'gpt-5.4-mini';
+  if (typeof value === 'string') return value.includes('gpt-5.6-terra') ? 'gpt-5.6-terra' : value;
+  return 'gpt-5.6-terra';
 };
 
 const numericUsage = (value: unknown): number => {

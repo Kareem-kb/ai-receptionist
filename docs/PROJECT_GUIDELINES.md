@@ -1,20 +1,24 @@
 # WhatsApp AI Service-Business Booking System
 
 ## The Problem
+
 Traditional clinic booking systems feel slow, confusing, and impersonal. Patients want a simple way to ask questions, understand their options, and book appointments through a natural conversation instead of rigid forms and phone queues.
 
 ## The Solution (Project Description)
+
 An AI business coordinator that helps customers get approved information about services, find a qualified performing person, check live availability, and book through chat. The current reference deployment is a clinic, where customers are patients and performing people are doctors. The reusable database design also supports businesses such as salons without changing its core entities.
 
 ## The Goal
-The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-week timeline** to present to clients. The focus is on the core end-to-end user flow and a small operational footprint. Security, privacy, authorization, and failure-handling requirements are not optional “edge cases”; they are release criteria for every feature that handles patient data or changes appointments.
+
+The original goal was a **Minimum Viable Product (MVP)** within a **3-week timeline** to present to clients. That scope has shipped. The focus was the core end-to-end user flow and a small operational footprint. Security, privacy, authorization, and failure-handling requirements are not optional “edge cases”; they are release criteria for every feature that handles patient data or changes appointments.
 
 ## Technology Stack & Libraries
+
 - **Backend Runtime & Language:** Node.js with strict TypeScript
 - **Backend Framework:** Express.js
 - **Frontend Stack:** React, Vite, Tailwind CSS v4, Recharts
 - **AI Orchestration:** LangChain with `@langchain/core`, `@langchain/openai`, and the configured responder model
-- **Primary LLM:** `gpt-5.4-mini` with low reasoning and low verbosity
+- **Primary LLM:** `gpt-5.6-terra` with low reasoning and low verbosity
 - **Database & Vector Store:** Supabase (PostgreSQL with `pgvector` enabled)
 - **Authentication:** Supabase Auth (for the Admin Dashboard)
 - **External Integrations:**
@@ -23,6 +27,7 @@ The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-we
 - **Hosting Environment:** Docker-compatible deployment such as Render, Railway, or a managed private server with HTTPS
 
 ## Architecture & MVP Strategy
+
 - **One Business per Database:** Each Supabase/PostgreSQL database belongs to exactly one business and contains exactly one location in the first release. The schema uses reusable terms, but it has no tenant, organization, membership, or separate location model.
 - **Clinic Reference Deployment:** The current deployment is a clinic, but clinic-only structured rules live in the optional `clinical` schema rather than shaping the reusable core.
 - **Simple Publication Model:** Catalog, clinical-rule, and RAG content has only `draft` or `approved` status. Runtime AI reads only approved rows. Any linked dashboard user may edit content and leave it approved for an immediate update or return it to draft for immediate removal; there is no second approval, replacement-version, or clinician-only workflow.
@@ -40,7 +45,9 @@ The primary goal is to create a **Minimum Viable Product (MVP)** within a **3-we
   9. Respond through the official WhatsApp API.
 
 ## Guardrails & Constraints
-To ensure the MVP is shipped within the 3-week timeline, the following are strictly prohibited:
+
+These constraints still apply. The following are strictly prohibited:
+
 - **NO Go or Python:** The codebase must remain entirely in TypeScript. We use a distinct `frontend/` and `backend/` folder structure, but it operates as a unified repository.
 - **NO Redis or Message Queues:** Store active conversation memory and durable workflow state directly inside PostgreSQL. Use the planned `engagement.webhook_events` and `engagement.notification_jobs` tables for deduplication, atomic claims, retries, and delivery state; do not add another queue/outbox table without a later approved database change.
 - **NO Custom Authentication:** Supabase Auth owns dashboard credentials, sessions, and authentication. Dashboard authorization comes from a matching `business.people.auth_user_id`, not from editable user metadata or a second authentication provider.
@@ -55,6 +62,7 @@ To ensure the MVP is shipped within the 3-week timeline, the following are stric
 - Promote code to `shared` only after two real features consume it. Do not use shared folders as a holding area for code with unclear ownership.
 
 ## Execution Phases
+
 1. **Phase 1 (Local AI & Knowledge Prototype):** Build approved-document ingestion with `pgvector` and expose a local Express API (`/api/chat`) to test structured-first answering plus approved RAG in isolation.
 2. **Phase 2 (WhatsApp Webhook Skeleton):** Integrate the Meta WhatsApp Cloud API to handle the webhook handshake and connect incoming WhatsApp messages directly to our Phase 1 AI logic.
 3. **Phase 3 (Reusable Booking Database):** Set up the domain schemas and tables defined in `docs/DATABASE_REFACTOR_PLAN.md`, including people, catalog, person-service qualifications, bookings, booking service lines, messaging, AI operations, and approved knowledge.
@@ -91,7 +99,7 @@ These requirements apply even during the MVP. A shortcut is acceptable only when
 
 ### Webhooks, jobs, and failure handling
 
-- Webhook deduplication migrations must have unique ordered names and be applied by every reset/provisioning path.
+- Webhook deduplication constraints must have unique ordered names and be applied by every provisioning path.
 - Deduplication must distinguish pending, successful, and retryable failed events. Do not mark an event complete before its side effects succeed.
 - Provider failures must be observable and retryable. A function that fails to deliver a message must not report success to its caller.
 - Reminder and ingestion jobs must use atomic claims, idempotent writes, and a single-writer/atomic-generation strategy where concurrent execution could corrupt state.
@@ -106,17 +114,23 @@ Before merging or deploying a security-sensitive change:
 - [ ] Backend and frontend lint pass without new errors.
 - [ ] `git diff --check` passes.
 - [ ] Security regression tests cover forged webhooks, replayed events, unauthorized dashboard access or metadata-based privilege escalation, cross-patient booking access, calendar-link expiry, provider failure, and duplicate reminders.
-- [ ] Database migrations run successfully on a clean database and through the reset/seed workflow.
+- [ ] The declarative schema files apply successfully to a clean database and through the provisioning/seed workflow.
 - [ ] Logs are checked for accidental patient PII and secrets.
 
-## Current Delivery Priority
+## Production Hardening Status
 
-The original five phases describe the product build history. The next phase is **Production Hardening**:
+The five execution phases above describe the build history and are complete. Production
+hardening was the next phase, and it is now largely implemented:
 
-1. Replace legacy metadata-role authorization with the trusted `auth.users` to `business.people.auth_user_id` relationship, and remove all fallback secrets.
-2. Make webhook deduplication, retries, reminders, and startup failures correct.
-3. Add strict input schemas, PII-safe logging, and calendar escaping.
-4. Make migrations deterministic and update reset/provisioning scripts.
-5. Restore green backend build/lint status and add the security regression suite.
+| #   | Item                                                                                                                             | Status                                                                                                                                                                                             |
+| --- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Replace metadata-role authorization with the `auth.users` → `business.people.auth_user_id` relationship; remove fallback secrets | Done. Authorization reads the linked person record only, and a regression test asserts `app_metadata.role` grants nothing.                                                                         |
+| 2   | Correct webhook deduplication, retries, reminders, and startup failures                                                          | Done. `engagement.webhook_events` ledger, `FOR UPDATE SKIP LOCKED` job claims, and startup schema validation in `pool.ts`.                                                                         |
+| 3   | Strict input schemas, PII-safe logging, calendar escaping                                                                        | Done. Zod schemas on dashboard payloads, newline stripping before ICS interpolation, and telemetry tests asserting secrets never reach logs.                                                       |
+| 4   | Deterministic provisioning and reset scripts                                                                                     | Done. Numbered declarative schemas in `backend/database/schemas/` are the single source of truth, and `ops/db/provision.sh` applies them in `config.toml` order, mirroring the release-gate order. |
+| 5   | Green build/lint status and the security regression suite                                                                        | Done. `pnpm build`, `pnpm lint`, and `pnpm test` run in CI alongside a Playwright workflow.                                                                                                        |
 
-The MVP is complete only when the core user flow works **and** these production-hardening gates pass.
+Remaining open work is tracked per review rather than here. The Required Development Gates
+above still apply, and the opt-in release gate
+(`pnpm --filter @ai-mind/backend test:release-gate`) must pass against a disposable database
+before a release.

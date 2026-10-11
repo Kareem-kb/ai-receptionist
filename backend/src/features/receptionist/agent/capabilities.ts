@@ -1,17 +1,11 @@
-import type { StructuredToolInterface } from '@langchain/core/tools';
-import { searchClinicKnowledgeBase } from '@/features/receptionist/tools/knowledge.tools.js';
 import {
-  checkAvailability,
-  proposeAppointmentAction,
   bookAppointment,
   cancelAppointment,
-  rescheduleAppointment,
+  checkAvailability,
   getPatientBookings,
+  proposeAppointmentAction,
+  rescheduleAppointment,
 } from '@/features/receptionist/tools/appointments.tools.js';
-import {
-  confirmPhoneVerificationTool,
-  startPhoneVerificationTool,
-} from '@/features/receptionist/tools/identity.tools.js';
 import {
   findQualifiedDoctorsTool,
   listActivePromotionsTool,
@@ -19,6 +13,11 @@ import {
   resolveServiceTool,
 } from '@/features/receptionist/tools/catalog.tools.js';
 import { getClinicOperationsTool } from '@/features/receptionist/tools/clinic.tools.js';
+import {
+  confirmPhoneVerificationTool,
+  startPhoneVerificationTool,
+} from '@/features/receptionist/tools/identity.tools.js';
+import type { StructuredToolInterface } from '@langchain/core/tools';
 
 export const agentTools: StructuredToolInterface[] = [
   resolveServiceTool,
@@ -26,7 +25,6 @@ export const agentTools: StructuredToolInterface[] = [
   listServicesTool,
   findQualifiedDoctorsTool,
   getClinicOperationsTool,
-  searchClinicKnowledgeBase,
   checkAvailability,
   getPatientBookings,
   startPhoneVerificationTool,

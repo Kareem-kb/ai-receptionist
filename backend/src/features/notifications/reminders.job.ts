@@ -2,6 +2,8 @@ import cron from 'node-cron';
 import { pool } from '@/platform/database/pool.js';
 import { sendWhatsAppAppointmentReminder } from '@/features/messaging/channels/whatsapp.js';
 import { decryptExternalId } from '@/features/identity/identity-crypto.js';
+import { DEFAULT_CLINIC_TIME_ZONE } from '@/platform/time/clinic-time.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { recordOutboundMessage } from '@/platform/observability/telemetry.js';
 import { formatReminderAppointmentTime, type ReminderLanguage } from './reminder-formatting.js';
 
@@ -136,13 +138,40 @@ export const runReminderCycle = async () => {
   }
 };
 
-export const startReminderService = () => {
-  cron.schedule('0 * * * *', () => {
-    void runReminderCycle().catch((error) => {
+export const startReminderService = (): void => {
+  // Reminder lead time is anchored in UTC by the scheduling trigger, so an
+  // hourly schedule fires whenever that happens to land. For a 09:00 clinic
+  // appointment that is 00:00 local, waking the patient at midnight and
+  // training them to mute the sender. Poll on local hours instead so sends land
+  // between 08:00 and 20:00 clinic time.
+  const scheduleCycle = (timezone: string): void => {
+    cron.schedule(
+      '0 8-20 * * *',
+      () => {
+        void runReminderCycle().catch((error) => {
+          console.error(
+            '[Reminders] Cycle failed:',
+            error instanceof Error ? error.message : 'unknown error',
+          );
+        });
+      },
+      {
+        name: 'appointment-reminders',
+        timezone,
+        noOverlap: true,
+      },
+    );
+  };
+
+  void getClinicIdentity()
+    .then((clinic) => scheduleCycle(clinic.timezone))
+    .catch((error) => {
+      // Never leave reminders unscheduled: fall back to the clinic's home zone so
+      // a transient config read cannot silence the feature entirely.
       console.error(
-        '[Reminders] Cycle failed:',
+        '[Reminders] Falling back to the default clinic timezone:',
         error instanceof Error ? error.message : 'unknown error',
       );
+      scheduleCycle(DEFAULT_CLINIC_TIME_ZONE);
     });
-  });
 };

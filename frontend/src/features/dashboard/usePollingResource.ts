@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const refreshIntervalMs = 30_000;
-
-export function usePollingResource<T>(load: (bypassCache: boolean) => Promise<T>, onUpdated: (date: Date) => void) {
+export function usePollingResource<T>(
+  load: (bypassCache: boolean) => Promise<T>,
+  onUpdated: (date: Date) => void,
+  refreshIntervalMs = 30_000,
+) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -39,7 +41,7 @@ export function usePollingResource<T>(load: (bypassCache: boolean) => Promise<T>
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [reload]);
+  }, [reload, refreshIntervalMs]);
 
-  return { data, loading, error, reload, setData };
+  return { data, loading, error, reload };
 }

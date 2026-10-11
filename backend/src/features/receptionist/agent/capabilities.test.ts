@@ -1,9 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('@/platform/database/vector-store.js', () => ({
-  vectorStore: { maxMarginalRelevanceSearch: vi.fn() },
-}));
+import { describe, expect, it } from 'vitest';
 
 import { agentTools } from './capabilities.js';
 import { getAgentSystemPrompt } from './prompts.js';
@@ -18,7 +14,6 @@ describe('lean receptionist graph', () => {
       'list_services',
       'find_qualified_doctors',
       'get_clinic_operations',
-      'search_clinic_knowledge_base',
       'check_availability',
       'get_patient_bookings',
       'start_phone_verification',
@@ -63,15 +58,15 @@ describe('lean receptionist graph', () => {
     expect(prompt).not.toContain('Three options may use one flat hyphen list');
   });
 
-  it('uses one GPT-5.4-mini model and no responder model', () => {
+  it('uses one GPT-5.6 Terra model and no responder model', () => {
     const graph = readFileSync(new URL('./graph.ts', import.meta.url), 'utf8');
-    expect(graph).toContain("MODEL_NAME = 'gpt-5.4-mini'");
+    expect(graph).toContain("MODEL_NAME = 'gpt-5.6-terra'");
     expect(graph).toContain('useResponsesApi: true');
     expect(graph).toContain('bindTools(tools');
-    expect(graph).toContain("tool_choice: 'list_services'");
-    expect(graph).toContain("tool_choice: 'list_active_promotions'");
+    expect(graph).toContain("forcedToolModel('list_services')");
+    expect(graph).toContain("forcedToolModel('list_active_promotions')");
     expect(graph).toContain('shouldForceServiceDiscovery(state.messages)');
-    expect(graph).toContain("tool_choice: 'none'");
+    expect(graph).toContain("forcedToolModel('none')");
     expect(graph).toContain('hasServiceDiscoveryResult(state.messages)');
     expect(graph).toContain('new ToolNode(tools');
     expect(graph).not.toMatch(/ChatGoogleGenerativeAI|responderModel|responderNode/);

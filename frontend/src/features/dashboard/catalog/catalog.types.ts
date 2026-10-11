@@ -149,7 +149,6 @@ export interface CatalogDashboardData {
   people: CatalogPerson[];
   personServices: PersonService[];
   personWorkingHours: PersonWorkingHour[];
-  knowledgeDocuments: KnowledgeDocument[];
   clinicalRules: ClinicalRule[];
 }
 
@@ -191,13 +190,5 @@ export interface ClinicalRuleInput {
   ruleType: RuleType;
   ruleText: string | null;
   ruleData: Record<string, unknown>;
-  publicationStatus: PublicationStatus;
-}
-
-export interface KnowledgeDocumentInput {
-  documentType: string;
-  serviceId: string | null;
-  personId: string | null;
-  sourceContent: string;
   publicationStatus: PublicationStatus;
 }

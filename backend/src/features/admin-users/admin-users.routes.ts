@@ -1,8 +1,11 @@
+import {
+  authenticatedRole,
+  requireAdmin,
+} from '@/platform/auth/auth.middleware.js';
+import { pool } from '@/platform/database/pool.js';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAdmin } from '@/platform/auth/auth.middleware.js';
-import { pool } from '@/platform/database/pool.js';
 
 export const adminUsersRouter = Router();
 
@@ -13,7 +16,12 @@ const adminUserSchema = z.object({
 
 const dashboardUserResponse = (
   user: User,
-  person: { id: string; person_type: string; dashboard_role: 'owner' | 'administrator' | 'manager'; display_name: string },
+  person: {
+    id: string;
+    person_type: string;
+    dashboard_role: 'owner' | 'administrator' | 'manager';
+    display_name: string;
+  }
 ) => ({
   id: user.id,
   personId: person.id,
@@ -23,18 +31,16 @@ const dashboardUserResponse = (
   role: person.dashboard_role,
   createdAt: user.created_at,
   lastSignInAt: user.last_sign_in_at ?? null,
-  status: user.banned_until && Date.parse(user.banned_until) > Date.now()
-    ? 'blocked' as const
-    : user.last_sign_in_at
-      ? 'active' as const
-      : 'never_signed_in' as const,
+  status:
+    user.banned_until && Date.parse(user.banned_until) > Date.now()
+      ? ('blocked' as const)
+      : user.last_sign_in_at
+        ? ('active' as const)
+        : ('never_signed_in' as const),
 });
 
 const isMissingDashboardRoleColumn = (error: unknown): boolean =>
-  typeof error === 'object'
-  && error !== null
-  && 'code' in error
-  && error.code === '42703';
+  typeof error === 'object' && error !== null && 'code' in error && error.code === '42703';
 
 let adminClient: SupabaseClient | undefined;
 
@@ -72,16 +78,15 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
     if (data.users.length < perPage || (data.total > 0 && authUsers.length >= data.total)) break;
   }
 
-  const users = authUsers
-    .map((user) => user);
+  const users = authUsers.map((user) => user);
 
   let people: {
     rows: Array<{
-    id: string;
-    auth_user_id: string;
-    person_type: string;
-    dashboard_role: 'owner' | 'administrator' | 'manager';
-    display_name: string;
+      id: string;
+      auth_user_id: string;
+      person_type: string;
+      dashboard_role: 'owner' | 'administrator' | 'manager';
+      display_name: string;
     }>;
   };
   try {
@@ -96,7 +101,7 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
        FROM business.people
       WHERE auth_user_id = ANY($1::uuid[])
         AND dashboard_role IS NOT NULL`,
-      [users.map((user) => user.id)],
+      [users.map((user) => user.id)]
     );
   } catch (error) {
     if (!isMissingDashboardRoleColumn(error)) throw error;
@@ -109,7 +114,7 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
       `SELECT id, auth_user_id, person_type, display_name
          FROM business.people
         WHERE auth_user_id = ANY($1::uuid[])`,
-      [users.map((user) => user.id)],
+      [users.map((user) => user.id)]
     );
     people = {
       ...legacyPeople,
@@ -122,7 +127,7 @@ adminUsersRouter.get('/admin-users', requireAdmin, async (_req, res) => {
   const peopleByAuthId = new Map(
     people.rows
       .filter((person) => person.person_type !== 'doctor')
-      .map((person) => [person.auth_user_id, person]),
+      .map((person) => [person.auth_user_id, person])
   );
 
   const linkedUsers = users
@@ -149,6 +154,15 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
     return;
   }
 
+  // requireAdmin admits owner and administrator alike, so without this a
+  // non-owner administrator could mint an owner. Nothing else in the codebase
+  // distinguishes owner today, which is exactly why the assignment has to be
+  // constrained here rather than left to the first feature that cares.
+  if (parsed.data.role === 'owner' && authenticatedRole(req) !== 'owner') {
+    res.status(403).json({ error: 'Only an owner can create another owner' });
+    return;
+  }
+
   const email = parsed.data.email.toLowerCase();
   const { data, error: creationError } = await supabaseAdmin.auth.admin.createUser({
     email,
@@ -156,9 +170,10 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
   });
 
   if (creationError || !data.user) {
-    const duplicate = creationError?.status === 422
-      || creationError?.code === 'email_exists'
-      || creationError?.code === 'user_already_exists';
+    const duplicate =
+      creationError?.status === 422 ||
+      creationError?.code === 'email_exists' ||
+      creationError?.code === 'user_already_exists';
     console.error('Failed to create admin user:', creationError);
     res.status(duplicate ? 409 : 502).json({
       error: duplicate ? 'A user with this email already exists' : 'Failed to create admin user',
@@ -167,22 +182,34 @@ adminUsersRouter.post('/admin-users', requireAdmin, async (req, res) => {
   }
 
   try {
+    // On self-hosted PostgreSQL, auth.users is a two-column mirror of Supabase
+    // Auth, so business.people.auth_user_id needs its row inserted here. On a
+    // Supabase-hosted database the row already exists and carries many NOT NULL
+    // columns, so the guard has to skip the insert outright instead of relying
+    // on ON CONFLICT: a NOT NULL violation fires before the unique conflict is
+    // ever evaluated. Both writes share one statement, so they commit together.
     const created = await pool.query<{ id: string }>(
-      `INSERT INTO business.people (
+      `WITH auth_mirror AS (
+         INSERT INTO auth.users (id, email)
+         SELECT $1::uuid, $2::text
+          WHERE NOT EXISTS (
+                  SELECT 1 FROM auth.users WHERE id = $1::uuid
+                )
+       )
+       INSERT INTO business.people (
          auth_user_id,
          person_type,
          dashboard_role,
          display_name,
          is_bookable
-       ) VALUES ($1, $2, $3, $4, $5)
+       ) VALUES ($1::uuid, $3::text, $4::text, $2::text, false)
        RETURNING id`,
       [
         data.user.id,
+        email,
         parsed.data.role === 'manager' ? 'staff' : 'administrator',
         parsed.data.role,
-        email,
-        false,
-      ],
+      ]
     );
     res.status(201).json({
       id: data.user.id,

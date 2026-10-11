@@ -8,6 +8,7 @@ import { appointmentDashboardRouter } from '@/features/appointments/appointments
 import { insightsDashboardRouter } from '@/features/insights/insights.routes.js';
 import { catalogDashboardRouter } from '@/features/catalog/admin/catalog.routes.js';
 import { adminUsersRouter } from '@/features/admin-users/admin-users.routes.js';
+import { handoffRouter } from '@/features/handoff/handoff.routes.js';
 import { rejectNonAsciiDigits } from '@/platform/validation/ascii-digits.js';
 import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 
@@ -45,3 +46,4 @@ dashboardRouter.use(appointmentDashboardRouter);
 dashboardRouter.use(insightsDashboardRouter);
 dashboardRouter.use(catalogDashboardRouter);
 dashboardRouter.use(adminUsersRouter);
+dashboardRouter.use(handoffRouter);

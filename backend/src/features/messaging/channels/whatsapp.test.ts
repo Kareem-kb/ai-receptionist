@@ -21,11 +21,50 @@ vi.mock('@/features/receptionist/receptionist.service.js', () => ({
 }));
 
 import {
+  markWhatsAppReadAndTyping,
   sendWhatsAppAppointmentReminder,
   sendWhatsAppMessage,
   sendWhatsAppReviewRequest,
   sendWhatsAppVerificationCode,
 } from './whatsapp.js';
+
+describe('WhatsApp read receipt and typing indicator', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.META_GRAPH_API_VERSION = 'v25.0';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'phone-number-id';
+    process.env.WHATSAPP_ACCESS_TOKEN = 'access-token';
+  });
+
+  afterEach(() => {
+    delete process.env.META_GRAPH_API_VERSION;
+    delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    delete process.env.WHATSAPP_ACCESS_TOKEN;
+  });
+
+  it('marks the inbound message read and shows the typing bubble', async () => {
+    mocks.post.mockResolvedValueOnce({ data: {} });
+
+    await markWhatsAppReadAndTyping('wamid.INBOUND123');
+
+    expect(mocks.post).toHaveBeenCalledWith(
+      'https://graph.facebook.com/v25.0/phone-number-id/messages',
+      {
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: 'wamid.INBOUND123',
+        typing_indicator: { type: 'text' },
+      },
+      {
+        headers: {
+          Authorization: 'Bearer access-token',
+          'Content-Type': 'application/json',
+        },
+        timeout: 5000,
+      }
+    );
+  });
+});
 
 describe('WhatsApp appointment reminders', () => {
   beforeEach(() => {

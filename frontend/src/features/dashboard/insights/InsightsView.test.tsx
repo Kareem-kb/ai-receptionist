@@ -57,8 +57,6 @@ const emptyInsights = {
   tool_breakdown: [],
   department_activity: [],
   health: {
-    knowledge_chunks: 1,
-    last_knowledge_ingestion: null,
     stuck_runs: 0,
     failed_messages_24h: 0,
     database_bytes: 0,
