@@ -58,6 +58,7 @@ const requiredDatabaseObjects = [
   'scheduling.bookings',
   'scheduling.create_confirmed_booking',
   'engagement.customers',
+  'engagement.handoffs',
   'automation.ai_runs',
 ] as const;
 

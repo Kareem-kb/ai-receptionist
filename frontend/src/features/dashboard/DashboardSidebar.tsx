@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarDays,
   Database,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -34,6 +35,7 @@ const navigation: Array<{
   end?: boolean;
 }> = [
   { titleKey: 'sidebar.overview', to: '/dashboard', icon: LayoutDashboard, end: true },
+  { titleKey: 'sidebar.inbox', to: '/dashboard/inbox', icon: Inbox },
   { titleKey: 'sidebar.calendar', to: '/dashboard/calendar', icon: CalendarDays },
   { titleKey: 'sidebar.insights', to: '/dashboard/insights', icon: BarChart3 },
   { titleKey: 'sidebar.catalog', to: '/dashboard/catalog', icon: Database },

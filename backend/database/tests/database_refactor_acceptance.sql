@@ -22,8 +22,8 @@ BEGIN
       'automation', 'clinical'
     )
       AND relation.relkind = 'r'
-  ) <> 24 THEN
-    RAISE EXCEPTION 'Expected 24 application domain tables.';
+  ) <> 25 THEN
+    RAISE EXCEPTION 'Expected 25 application domain tables.';
   END IF;
 
   IF (SELECT count(*) FROM business.profile) <> 1 THEN
@@ -442,6 +442,86 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Four-calendar-month WhatsApp cutoff is incorrect.';
   END IF;
+
+  -- Human handoff lifecycle: one open handoff per conversation, valid state
+  -- transitions, and a reason on close.
+  INSERT INTO engagement.conversations (
+    id,
+    customer_id,
+    status,
+    started_at,
+    last_activity_at
+  ) VALUES (
+    'a0000000-0000-4000-8000-000000000602',
+    '80000000-0000-4000-8000-000000000501',
+    'open',
+    now(),
+    now()
+  );
+
+  INSERT INTO engagement.handoffs (
+    id,
+    conversation_id,
+    customer_id,
+    channel,
+    status
+  ) VALUES (
+    '00000000-0000-4000-8000-00000000c001',
+    'a0000000-0000-4000-8000-000000000601',
+    '80000000-0000-4000-8000-000000000501',
+    'whatsapp',
+    'queued'
+  );
+
+  BEGIN
+    INSERT INTO engagement.handoffs (
+      conversation_id,
+      customer_id,
+      channel
+    ) VALUES (
+      'a0000000-0000-4000-8000-000000000601',
+      '80000000-0000-4000-8000-000000000501',
+      'whatsapp'
+    );
+    RAISE EXCEPTION 'A second open handoff for one conversation was unexpectedly accepted.';
+  EXCEPTION
+    WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO engagement.handoffs (
+      conversation_id,
+      customer_id,
+      channel,
+      status,
+      assigned_person_id
+    ) VALUES (
+      'a0000000-0000-4000-8000-000000000602',
+      '80000000-0000-4000-8000-000000000501',
+      'whatsapp',
+      'claimed',
+      NULL
+    );
+    RAISE EXCEPTION 'A claimed handoff without an assignee was unexpectedly accepted.';
+  EXCEPTION
+    WHEN check_violation THEN NULL;
+  END;
+
+  UPDATE engagement.handoffs
+  SET status = 'closed',
+      closed_at = now(),
+      close_reason = 'agent_ended'
+  WHERE id = '00000000-0000-4000-8000-00000000c001';
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM engagement.handoffs
+    WHERE id = '00000000-0000-4000-8000-00000000c001'
+      AND status = 'closed'
+      AND close_reason = 'agent_ended'
+  ) THEN
+    RAISE EXCEPTION 'Closing a handoff with a reason did not persist.';
+  END IF;
 END
 $$;
 
@@ -494,6 +574,12 @@ BEGIN
     'scheduling.booking_services_service_idx',
     'engagement.messages_conversation_created_idx',
     'engagement.messages_retention_idx',
+    'engagement.handoffs_one_open_per_conversation_idx',
+    'engagement.handoffs_queue_idx',
+    'engagement.handoffs_assignee_idx',
+    'engagement.handoffs_retention_idx',
+    'engagement.handoffs_customer_idx',
+    'engagement.handoffs_source_message_idx',
     'automation.request_sets_retention_idx',
     'automation.ai_runs_retention_idx',
     'clinical.clinical_service_rules_service_idx'

@@ -1,31 +1,38 @@
-import { createHash, createHmac } from 'node:crypto';
-import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { GraphRecursionError } from '@langchain/langgraph';
-import { agent } from '@/features/receptionist/agent/graph.js';
-import { HttpError } from '@/platform/http/error-middleware.js';
-import type { Channel, SendTextResult } from '@/shared/contracts.js';
-import { clearThreadHistoryIfExpired } from '@/platform/database/checkpointer.js';
-import {
-  getOrCreateChannelIdentity,
-  getIdentityPrincipal,
-} from '@/features/identity/identity.service.js';
 import { getCareGuidance } from '@/features/catalog/care-guidance.service.js';
-import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
 import { getActiveCatalogVersion } from '@/features/catalog/catalog-runtime.js';
+import { getClinicIdentity } from '@/features/clinic/clinic.service.js';
+import { detectHandoffRequest } from '@/features/handoff/handoff-intent.js';
 import {
+  createHandoffRequest,
+  getOpenHandoff,
+  recordHandoffMessage,
+  touchHandoffActivity,
+} from '@/features/handoff/handoff.service.js';
+import {
+  getIdentityPrincipal,
+  getOrCreateChannelIdentity,
+} from '@/features/identity/identity.service.js';
+import { agent } from '@/features/receptionist/agent/graph.js';
+import { clearThreadHistoryIfExpired } from '@/platform/database/checkpointer.js';
+import { HttpError } from '@/platform/http/error-middleware.js';
+import {
+  AGENT_VERSION,
   completeAiRun,
   createAiRun,
-  AGENT_VERSION,
   detectLanguage,
   getOrCreateConversation,
   markInboundMessagesProcessed,
+  PROMPT_VERSION,
   recordInboundMessages,
   recordOutboundMessage,
-  PROMPT_VERSION,
 } from '@/platform/observability/telemetry.js';
+import type { Channel, SendTextResult } from '@/shared/contracts.js';
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { GraphRecursionError } from '@langchain/langgraph';
+import { createHash, createHmac } from 'node:crypto';
+import { screenPatientInput } from './agent/input-guard.js';
 import { runNoncriticalAnalytics } from './receptionist.telemetry.js';
 import { ReceptionistTurnTrace } from './receptionist.trace.js';
-import { screenPatientInput } from './agent/input-guard.js';
 
 interface ProcessChannelMessagesInput {
   channel: Channel;
@@ -136,9 +143,51 @@ export const processChannelMessages = async (
     channelIdentityId: identity.id,
     channel: input.channel,
     providerMessageIds: input.providerMessageIds,
+    texts: input.texts,
     receivedAt,
   });
   if (!accepted.length) return { reply: '', duplicate: true, conversationId };
+
+  // Human handoff gate. Runs before any model call: an open handoff pauses the
+  // AI for this conversation, and an explicit handoff request opens one. Both
+  // paths keep the inbound messages in the transcript and never create an AI
+  // run, so the model cannot talk over a human conversation.
+  const openHandoff = await getOpenHandoff(conversationId);
+  if (openHandoff) {
+    await touchHandoffActivity(openHandoff.id);
+    await markInboundMessagesProcessed(input.channel, accepted, 'processed');
+    return { reply: '', duplicate: false, conversationId };
+  }
+  if (input.channel === 'whatsapp' && detectHandoffRequest(combinedText).requested) {
+    const created = await createHandoffRequest({
+      conversationId,
+      customerId: identity.id,
+      channel: input.channel,
+      sourceProviderMessageId: accepted[0],
+    });
+    let reply = '';
+    if (created.created) {
+      const notice =
+        detectLanguage(combinedText) === 'ar'
+          ? 'جاري تحويلك إلى فريقنا، وسيرد أحد أعضاء الفريق هنا قريبًا.'
+          : 'Connecting you with our team. A team member will reply here shortly.';
+      const delivery = await input.sendText(input.externalUserId, notice);
+      await recordHandoffMessage({
+        conversationId,
+        channelIdentityId: identity.id,
+        channel: input.channel,
+        purpose: 'handoff_notice',
+        providerMessageId: delivery.providerMessageId,
+        status: 'sent',
+        contentText: notice,
+      });
+      reply = notice;
+    }
+    // When created is false another concurrent batch opened the handoff first
+    // and already sent the notice, so this path stays quiet.
+    await markInboundMessagesProcessed(input.channel, accepted, 'processed');
+    return { reply, duplicate: false, conversationId };
+  }
 
   const aiRunId = await createAiRun({
     conversationId,
@@ -197,6 +246,47 @@ export const processChannelMessages = async (
       toolEvents,
       catalogMetadata,
     } = turn;
+
+    // Race guard: a handoff can open while this run is already in flight, for
+    // example when a second buffered batch reaches the gate first. The patient
+    // must never see an AI reply after the connecting notice, so the reply is
+    // suppressed before any send, fallback or real, and kept in the
+    // transcript as a skipped message.
+    if (await getOpenHandoff(conversationId)) {
+      await Promise.all([
+        runNoncriticalAnalytics('record handoff-suppressed reply', () =>
+          recordHandoffMessage({
+            conversationId,
+            aiRunId,
+            channelIdentityId: identity.id,
+            channel: input.channel,
+            purpose: 'assistant_reply',
+            status: 'skipped',
+            contentText: finalReply,
+            payloadExtras: { suppressedBy: 'open_handoff' },
+          })
+        ),
+        runNoncriticalAnalytics('mark handoff-suppressed inbound processed', () =>
+          markInboundMessagesProcessed(input.channel, accepted, 'processed')
+        ),
+        runNoncriticalAnalytics('complete handoff-suppressed AI run', () =>
+          completeAiRun({
+            aiRunId,
+            conversationId,
+            status: 'succeeded',
+            intent,
+            resolution: 'suppressed_by_handoff',
+            language,
+            usage,
+            modelName,
+            toolEvents,
+            catalogMetadata,
+          })
+        ),
+      ]);
+      return { reply: '', duplicate: false, conversationId };
+    }
+
     if (!finalReply) {
       const fallbackReply =
         language === 'ar'
@@ -213,6 +303,7 @@ export const processChannelMessages = async (
             providerMessageId: delivery.providerMessageId,
             purpose: 'fallback',
             status: 'sent',
+            contentText: fallbackReply,
           })
         ),
         runNoncriticalAnalytics('mark fallback-covered inbound message processed', () =>
@@ -248,6 +339,7 @@ export const processChannelMessages = async (
           providerMessageId: delivery.providerMessageId,
           purpose: 'assistant_reply',
           status: 'sent',
+          contentText: finalReply,
         })
       ),
       runNoncriticalAnalytics('mark inbound message processed', () =>
@@ -293,6 +385,7 @@ export const processChannelMessages = async (
             providerMessageId: delivery.providerMessageId,
             purpose: 'fallback',
             status: 'sent',
+            contentText: refusal,
           })
         ),
         runNoncriticalAnalytics('mark refused inbound message processed', () =>
@@ -336,6 +429,7 @@ export const processChannelMessages = async (
             providerMessageId: delivery.providerMessageId,
             purpose: 'fallback',
             status: 'sent',
+            contentText: handoffReply,
           })
         ),
         runNoncriticalAnalytics('mark recursion-covered inbound message processed', () =>

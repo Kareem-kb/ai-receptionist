@@ -93,9 +93,14 @@ export const recordInboundMessages = async (params: {
   channelIdentityId: string;
   channel: Channel;
   providerMessageIds: string[];
+  texts: string[];
   receivedAt: Date;
 }): Promise<string[]> => {
   if (!params.providerMessageIds.length) return [];
+  // providerMessageIds and texts are parallel arrays by channel-adapter
+  // contract. A missing text becomes an empty string rather than failing the
+  // whole batch, because a stored message without text still beats a lost one.
+  const contentTexts = params.providerMessageIds.map((_, index) => params.texts[index] ?? '');
   const created = await pool.query<{ provider_message_id: string }>(
     `INSERT INTO engagement.messages (
        conversation_id,
@@ -104,16 +109,18 @@ export const recordInboundMessages = async (params: {
        provider_message_id,
        status,
        provider_payload,
+       content_text,
        created_at
      )
      SELECT $1,
             'inbound',
             'customer_message',
-            provider_message_id,
+            input.provider_message_id,
             'received',
             $2::jsonb,
+            input.content_text,
             $3
-     FROM unnest($4::text[]) AS input(provider_message_id)
+     FROM unnest($4::text[], $5::text[]) AS input(provider_message_id, content_text)
      ON CONFLICT (provider_message_id) DO NOTHING
      RETURNING provider_message_id`,
     [
@@ -124,6 +131,7 @@ export const recordInboundMessages = async (params: {
       }),
       params.receivedAt,
       params.providerMessageIds,
+      contentTexts,
     ]
   );
   return created.rows.map((row) => row.provider_message_id);
@@ -240,6 +248,7 @@ export const recordOutboundMessage = async (params: {
   status: 'sent' | 'delivered' | 'failed';
   appointmentId?: string;
   failureCode?: string;
+  contentText?: string;
 }): Promise<string> => {
   const created = await pool.query<{ id: string }>(
     `INSERT INTO engagement.messages (
@@ -251,8 +260,9 @@ export const recordOutboundMessage = async (params: {
        provider_message_id,
        status,
        provider_payload,
-       failure_code
-     ) VALUES ($1, $2, $3, 'outbound', $4, $5, $6, $7::jsonb, $8)
+       failure_code,
+       content_text
+     ) VALUES ($1, $2, $3, 'outbound', $4, $5, $6, $7::jsonb, $8, $9)
      RETURNING id`,
     [
       params.conversationId ?? null,
@@ -266,6 +276,7 @@ export const recordOutboundMessage = async (params: {
         customerId: params.channelIdentityId,
       }),
       params.failureCode ?? null,
+      params.contentText ?? null,
     ]
   );
   return created.rows[0].id;
@@ -312,7 +323,7 @@ export const completeAiRun = async (params: {
   try {
     await client.query('BEGIN');
     await client.query(
-    `UPDATE automation.ai_runs
+      `UPDATE automation.ai_runs
      SET status = $2,
          output_payload = COALESCE(output_payload, '{}'::jsonb) || $3::jsonb,
          model_name = COALESCE(model_name, $4),
@@ -321,27 +332,27 @@ export const completeAiRun = async (params: {
          tool_calls = $7::jsonb,
          completed_at = now()
      WHERE id = $1`,
-    [
-      params.aiRunId,
-      params.status,
-      JSON.stringify({
-        intent: params.intent,
-        resolution: params.resolution,
-        language: params.language,
-        usage: params.usage,
-        errorCode: params.errorCode,
-        catalogMetadata: params.catalogMetadata ?? {},
-        promptVersion: PROMPT_VERSION,
-        agentVersion: AGENT_VERSION,
-      }),
-      params.modelName ?? null,
-      params.usage.inputTokens,
-      params.usage.outputTokens,
-      JSON.stringify(params.toolEvents ?? []),
-    ]
-  );
-  await client.query(
-    `UPDATE engagement.conversations
+      [
+        params.aiRunId,
+        params.status,
+        JSON.stringify({
+          intent: params.intent,
+          resolution: params.resolution,
+          language: params.language,
+          usage: params.usage,
+          errorCode: params.errorCode,
+          catalogMetadata: params.catalogMetadata ?? {},
+          promptVersion: PROMPT_VERSION,
+          agentVersion: AGENT_VERSION,
+        }),
+        params.modelName ?? null,
+        params.usage.inputTokens,
+        params.usage.outputTokens,
+        JSON.stringify(params.toolEvents ?? []),
+      ]
+    );
+    await client.query(
+      `UPDATE engagement.conversations
      SET primary_intent = COALESCE(primary_intent, $2),
          customer_language = COALESCE(customer_language, $3),
          resolution_status = $4,
@@ -349,8 +360,8 @@ export const completeAiRun = async (params: {
          status = CASE WHEN $5 = 'failed' THEN status ELSE 'open' END,
          closed_at = CASE WHEN $5 = 'failed' THEN closed_at ELSE NULL END
      WHERE id = $1`,
-    [params.conversationId, params.intent, params.language, params.resolution, params.status]
-  );
+      [params.conversationId, params.intent, params.language, params.resolution, params.status]
+    );
     await client.query('COMMIT');
   } catch (error) {
     // A rollback failure here means the connection is already gone, which is

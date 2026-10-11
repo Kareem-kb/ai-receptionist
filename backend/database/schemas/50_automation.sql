@@ -38,7 +38,8 @@ CREATE TABLE engagement.messages (
   purpose TEXT NOT NULL CHECK (
     purpose IN (
       'customer_message', 'assistant_reply', 'reminder',
-      'verification', 'fallback', 'status', 'review_request'
+      'verification', 'fallback', 'status', 'review_request',
+      'human_agent_reply', 'handoff_notice'
     )
   ),
   provider_message_id TEXT UNIQUE,

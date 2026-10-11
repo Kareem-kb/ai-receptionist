@@ -21,6 +21,7 @@ ALTER TABLE engagement.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engagement.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engagement.webhook_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE engagement.notification_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE engagement.handoffs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation.service_request_sets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation.service_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE automation.ai_runs ENABLE ROW LEVEL SECURITY;

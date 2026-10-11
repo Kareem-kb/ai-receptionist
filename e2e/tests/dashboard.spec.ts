@@ -19,6 +19,14 @@ test.describe("Dashboard (Authenticated)", () => {
     ).toBeVisible();
   });
 
+  test("should navigate to the inbox from the sidebar", async ({ page }) => {
+    await page.goto("/dashboard");
+
+    await page.getByRole("link", { name: "Inbox", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/dashboard\/inbox$/);
+  });
+
   test("should allow the user to log out", async ({ page }) => {
     await page.goto("/dashboard");
 

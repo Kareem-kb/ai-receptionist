@@ -22,6 +22,7 @@ schema_paths = [
   "./schemas/30_scheduling.sql",
   "./schemas/40_engagement.sql",
   "./schemas/50_automation.sql",
+  "./schemas/60_handoff.sql",
   "./schemas/70_clinical.sql",
   "./schemas/90_security.sql",
 ]

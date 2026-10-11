@@ -163,12 +163,16 @@ describe('buffered AI-run telemetry', () => {
         channelIdentityId: 'identity-1',
         channel: 'whatsapp',
         providerMessageIds: ['message-1', 'message-2', 'message-3'],
+        texts: ['hello', 'there'],
         receivedAt: new Date('2026-07-26T00:00:00.000Z'),
       })
     ).resolves.toEqual(['message-1', 'message-3']);
     expect(database.query).toHaveBeenCalledTimes(1);
-    expect(database.query.mock.calls[0]?.[0]).toContain('unnest($4::text[])');
+    expect(database.query.mock.calls[0]?.[0]).toContain('unnest($4::text[], $5::text[])');
+    expect(database.query.mock.calls[0]?.[0]).toContain('content_text');
     expect(database.query.mock.calls[0]?.[0]).toContain('ON CONFLICT');
+    // A missing text becomes an empty string instead of failing the batch.
+    expect(database.query.mock.calls[0]?.[1]?.[4]).toEqual(['hello', 'there', '']);
   });
 
   it('reuses an active conversation even after a previous turn was resolved', async () => {

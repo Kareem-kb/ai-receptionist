@@ -18,6 +18,7 @@ import { JEDDAH_IANA_TIME_ZONE } from '@/shared/lib/clinic-time';
 
 const OverviewPage = lazy(() => import('@/features/dashboard/overview/OverviewPage'));
 const CalendarPage = lazy(() => import('@/features/dashboard/appointments/CalendarPage'));
+const InboxPage = lazy(() => import('@/features/dashboard/inbox/InboxPage'));
 const InsightsPage = lazy(() => import('@/features/dashboard/insights/InsightsPage'));
 const CatalogPage = lazy(() => import('@/features/dashboard/catalog/CatalogPage'));
 const SettingsPage = lazy(() => import('@/features/dashboard/settings/SettingsPage'));
@@ -34,6 +35,10 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard/calendar': {
     title: 'header.calendarTitle',
     description: 'header.calendarDescription',
+  },
+  '/dashboard/inbox': {
+    title: 'header.inboxTitle',
+    description: 'header.inboxDescription',
   },
   '/dashboard/insights': {
     title: 'header.insightsTitle',
@@ -157,6 +162,10 @@ export default function DashboardLayout({ session }: DashboardLayoutProps) {
                     timeZone={timeZone}
                   />
                 }
+              />
+              <Route
+                path="inbox"
+                element={<InboxPage session={session} onUpdated={onUpdated} />}
               />
               <Route
                 path="insights"
