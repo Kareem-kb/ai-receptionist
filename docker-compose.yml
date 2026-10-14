@@ -1,12 +1,6 @@
-# Full stack behind Nginx Proxy Manager. No service publishes host ports;
-# NPM routes traffic inside the external "proxy_network":
-#   app.<domain> -> http://ai-mind-frontend:8080
-#   api.<domain> -> http://ai-mind-backend:3000 (only if webhooks need one)
-#
-# Stack .env requires: POSTGRES_PASSWORD, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
-# Optional: AI_MIND_DB_DATA_DIR (default ./db-data), BACKEND_ENV_FILE (default ./backend.env)
-# backend.env must set DB_SSL_MODE=disable for this containerized Postgres.
-# POSTGRES_USER/POSTGRES_DB only apply when the data directory is first initialized.
+# Run every compose command through Doppler: doppler run -- docker compose ...
+# backend.env is generated from Doppler on the server before each deploy:
+#   doppler secrets download --format env > backend.env && chmod 600 backend.env
 
 services:
   ai-mind-db:
@@ -16,7 +10,7 @@ services:
     init: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Doppler}
       POSTGRES_DB: ${POSTGRES_DB:-ai_mind}
     volumes:
       - ${AI_MIND_DB_DATA_DIR:-./db-data}:/var/lib/postgresql/data
@@ -53,17 +47,20 @@ services:
 
   ai-mind-backend:
     container_name: ai-mind-backend
-    # Dockerfiles build the pnpm workspace from the repo root, so the context
-    # must be "." rather than ./backend.
     build:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     init: true
     env_file:
-      - ${BACKEND_ENV_FILE:-./backend.env}
+      - ./backend.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack .env}@ai-mind-db:5432/${POSTGRES_DB:-ai_mind}
+      # Always targets the containerized Postgres, overriding any DATABASE_URL
+      # that backend.env may contain.
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in Doppler}@ai-mind-db:5432/${POSTGRES_DB:-ai_mind}
+      - NODE_ENV=production
+      # Containerized Postgres serves no TLS; production default is verify-full.
+      - DB_SSL_MODE=disable
     depends_on:
       ai-mind-db:
         condition: service_healthy
@@ -81,8 +78,8 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set VITE_SUPABASE_URL in the stack .env}
-        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set VITE_SUPABASE_ANON_KEY in the stack .env}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set VITE_SUPABASE_URL in Doppler}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set VITE_SUPABASE_ANON_KEY in Doppler}
     restart: unless-stopped
     environment:
       BACKEND_UPSTREAM: http://ai-mind-backend:3000
