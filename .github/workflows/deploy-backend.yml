@@ -1,24 +1,10 @@
 name: Deploy backend
 
+# Auto-deploys are disabled: production runs the Docker Compose stack behind
+# Nginx Proxy Manager (docker-compose.yml). This workflow's `docker run`
+# deployment targets a different network/port layout and would replace the
+# compose container with one NPM cannot route to. Manual runs only.
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "backend/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - ".github/workflows/deploy-backend.yml"
-  push:
-    branches:
-      - main
-    paths:
-      - "backend/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
 
 permissions:
