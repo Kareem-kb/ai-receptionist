@@ -1,0 +1,9 @@
+# Local development conveniences only — merged automatically by
+# `docker compose up`. Never deploy this file to the server.
+services:
+  ai-mind-frontend:
+    ports:
+      - "127.0.0.1:8080:8080"
+  ai-mind-backend:
+    ports:
+      - "127.0.0.1:3000:3000"

@@ -9,6 +9,9 @@ dist-ssr
 .env
 *.local
 
+# Generated from Doppler — contains real secrets, never commit
+backend.env
+
 # MacOS system files
 .DS_Store
 
