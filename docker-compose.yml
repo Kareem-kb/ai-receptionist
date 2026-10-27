@@ -2,7 +2,7 @@
 # Secrets come from the environment at runtime (Doppler on the server,
 # a local .env + backend.env on your laptop). Never inside images.
 
-name: ai-mind
+name: ai-receptionist
 
 services:
   # ── Database ─────────────────────────────────────────────────────────
