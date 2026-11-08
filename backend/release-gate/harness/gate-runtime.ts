@@ -105,12 +105,14 @@ const ephemeralHex = (bytes: number) => randomBytes(bytes).toString('hex');
  */
 const applyGateEnvironment = (): void => {
   dotenv.config();
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY is required. The release gate runs against the real model.');
+  if (!process.env.GOOGLE_API_KEY) {
+    throw new Error('GOOGLE_API_KEY is required. The release gate runs against the real model.');
   }
   process.env.NODE_ENV = 'test';
   process.env.BASE_URL = 'http://release-gate.invalid';
-  process.env.LANGSMITH_TRACING = 'false';
+  // Tracing does not change outcomes, so an explicitly requested value is
+  // respected for debugging; otherwise tracing stays off for the gate.
+  process.env.LANGSMITH_TRACING = process.env.LANGSMITH_TRACING ?? 'false';
   process.env.WHATSAPP_AUTH_ENABLED = 'false';
   process.env.DB_POOL_MAX = process.env.DB_POOL_MAX ?? '10';
   process.env.IDENTITY_ENCRYPTION_KEY = ephemeralHex(32);
