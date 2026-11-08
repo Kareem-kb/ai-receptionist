@@ -88,6 +88,10 @@ describe('receptionist telemetry mapping', () => {
     expect(getModelName({ response_metadata: { model_name: 'gpt-5.6-terra-2026-07-09' } })).toBe(
       'gpt-5.6-terra'
     );
+    expect(getModelName({ response_metadata: { model_name: 'models/gemini-3.8-flash' } })).toBe(
+      'gemini-3.8-flash'
+    );
+    expect(getModelName({ response_metadata: {} })).toBe('gemini-3.8-flash');
     expect(getUsage({ usage_metadata: { inputTokens: 12, output_tokens: 4 } })).toEqual({
       inputTokens: 12,
       cachedInputTokens: 0,

@@ -113,9 +113,13 @@ export const streamReceptionistTurn = async (input: ReceptionistTurnInput) => {
       tags: input.tags,
       metadata: input.metadata,
       streamMode: 'values',
-      // A normal booking needs about five tool calls. Anything beyond this
-      // means the conversation is stuck, and every extra step costs tokens.
-      recursionLimit: 8,
+      // A normal booking is about seven graph steps (model + tools rounds).
+      // The release gate measured legitimate Gemini flows at eleven steps:
+      // five tool rounds for a reschedule (bookings, resolve, doctors,
+      // availability, proposal) and four for an earliest-slot search that
+      // included one retry. Fourteen tolerates those plus one self-correction;
+      // beyond that the loop is stuck and every extra step only burns tokens.
+      recursionLimit: 14,
     }
   );
   return { initialMessages, stream };

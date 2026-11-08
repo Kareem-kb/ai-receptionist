@@ -32,6 +32,17 @@ describe('buffered AI-run telemetry', () => {
     ).toBe(13_100_000);
   });
 
+  it('uses Gemini 3.8 Flash Developer API intro rates', () => {
+    expect(
+      estimateModelUsageCost({
+        model: 'gemini-3.8-flash',
+        inputTokens: 1_000_000,
+        cachedInputTokens: 0,
+        outputTokens: 1_000_000,
+      })
+    ).toBe(2_250_000);
+  });
+
   it('flushes model usage and all tool events in one run update', async () => {
     // completeAiRun writes the run row and the conversation row in one
     // transaction, so the assertions follow the checked-out client.
