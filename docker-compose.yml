@@ -6,17 +6,17 @@ name: ai-receptionist
 
 services:
   # ── Database ─────────────────────────────────────────────────────────
-  ai-mind-db:
+  ai-receptionist-db:
     image: pgvector/pgvector:pg17      # official image — no Dockerfile needed
-    container_name: ai-mind-db
+    container_name: ai-receptionist-db
     restart: unless-stopped
     init: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env or Doppler}
-      POSTGRES_DB: ${POSTGRES_DB:-ai_mind}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_receptionist}
     volumes:
-      - ai-mind-db-data:/var/lib/postgresql/data   # data survives container removal
+      - ai-receptionist-db-data:/var/lib/postgresql/data   # data survives container removal
     shm_size: 256mb
     command:                           # postgres tuning (sized for a ~4GB server)
       - postgres
@@ -35,7 +35,7 @@ services:
       - -c
       - log_min_duration_statement=1000
     healthcheck:                       # the DB has no Dockerfile, so its healthcheck lives here
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -49,13 +49,13 @@ services:
       - proxy_network
 
   # ── Database initializer ─────────────────────────────────────────────
-  # Runs once after the DB is healthy: creates the ai_mind database,
+  # Runs once after the DB is healthy: creates the ai_receptionist database,
   # applies the auth shim, schema files (order from config.toml), and seed.
   # Exits when done; backend waits for it before starting.
-  ai-mind-db-init:
+  ai-receptionist-db-init:
     image: pgvector/pgvector:pg17
     depends_on:
-      ai-mind-db:
+      ai-receptionist-db:
         condition: service_healthy
     volumes:
       - ./backend/database:/sql:ro
@@ -64,30 +64,30 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env or Doppler}
     command: >
       sh -c "
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname='${POSTGRES_DB:-ai_mind}'\" | grep -q 1 ||
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d postgres -c 'CREATE DATABASE ${POSTGRES_DB:-ai_mind}' &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql-ops/auth_shim.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/00_extensions.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/10_business.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/20_catalog.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/30_scheduling.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/40_engagement.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/50_automation.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/60_handoff.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/70_clinical.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/schemas/90_security.sql &&
-        psql -h ai-mind-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_mind} -f /sql/seed.sql
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname='${POSTGRES_DB:-ai_receptionist}'\" | grep -q 1 ||
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d postgres -c 'CREATE DATABASE ${POSTGRES_DB:-ai_receptionist}' &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql-ops/auth_shim.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/00_extensions.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/10_business.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/20_catalog.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/30_scheduling.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/40_engagement.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/50_automation.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/60_handoff.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/70_clinical.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/schemas/90_security.sql &&
+        psql -h ai-receptionist-db -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_receptionist} -f /sql/seed.sql
       "
     restart: "no"
     networks:
       - proxy_network
 
   # ── Backend API ──────────────────────────────────────────────────────
-  ai-mind-backend:
+  ai-receptionist-backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: ai-mind-backend
+    container_name: ai-receptionist-backend
     restart: unless-stopped
     init: true
     env_file:
@@ -95,13 +95,13 @@ services:
     environment:
       # Always target the containerized Postgres — overrides any DATABASE_URL
       # that backend.env may contain. environment: beats env_file:.
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env or Doppler}@ai-mind-db:5432/${POSTGRES_DB:-ai_mind}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env or Doppler}@ai-receptionist-db:5432/${POSTGRES_DB:-ai_receptionist}
       - NODE_ENV=production
       - DB_SSL_MODE=disable            # container-to-container traffic is not TLS
     depends_on:
-      ai-mind-db:
+      ai-receptionist-db:
         condition: service_healthy     # wait until the DB is READY, not merely started
-      ai-mind-db-init:
+      ai-receptionist-db-init:
         condition: service_completed_successfully  # schema + seed loaded before backend starts
     logging:
       driver: json-file
@@ -112,17 +112,17 @@ services:
       - proxy_network
 
   # ── Frontend ─────────────────────────────────────────────────────────
-  ai-mind-frontend:
+  ai-receptionist-frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
       args:                            # build-time: baked into the JS bundle
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set VITE_SUPABASE_URL in .env or Doppler}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set VITE_SUPABASE_ANON_KEY in .env or Doppler}
-    container_name: ai-mind-frontend
+    container_name: ai-receptionist-frontend
     restart: unless-stopped
     depends_on:
-      ai-mind-backend:
+      ai-receptionist-backend:
         condition: service_healthy
     logging:
       driver: json-file
@@ -133,7 +133,7 @@ services:
       - proxy_network
 
 volumes:
-  ai-mind-db-data:
+  ai-receptionist-db-data:
 
 networks:
   proxy_network:

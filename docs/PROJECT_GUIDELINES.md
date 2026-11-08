@@ -132,5 +132,5 @@ hardening was the next phase, and it is now largely implemented:
 
 Remaining open work is tracked per review rather than here. The Required Development Gates
 above still apply, and the opt-in release gate
-(`pnpm --filter @ai-mind/backend test:release-gate`) must pass against a disposable database
+(`pnpm --filter @ai-receptionist/backend test:release-gate`) must pass against a disposable database
 before a release.

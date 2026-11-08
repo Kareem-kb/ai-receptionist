@@ -1,4 +1,4 @@
--- Self-hosted auth shim for the ai-mind databases (PRODUCTION-GRADE VARIANT).
+-- Self-hosted auth shim for the ai-receptionist databases (PRODUCTION-GRADE VARIANT).
 --
 -- Architecture: PostgreSQL runs on our own server; user authentication stays on
 -- Supabase cloud. This file provides the only objects the declarative schemas

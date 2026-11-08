@@ -1,4 +1,4 @@
-project_id = "ai-mind"
+project_id = "ai-receptionist"
 
 [api]
 enabled = true
@@ -16,15 +16,15 @@ major_version = 17
 [db.migrations]
 enabled = true
 schema_paths = [
-  "./schemas/00_extensions.sql",
-  "./schemas/10_business.sql",
-  "./schemas/20_catalog.sql",
-  "./schemas/30_scheduling.sql",
-  "./schemas/40_engagement.sql",
-  "./schemas/50_automation.sql",
-  "./schemas/60_handoff.sql",
-  "./schemas/70_clinical.sql",
-  "./schemas/90_security.sql",
+    "./schemas/00_extensions.sql",
+    "./schemas/10_business.sql",
+    "./schemas/20_catalog.sql",
+    "./schemas/30_scheduling.sql",
+    "./schemas/40_engagement.sql",
+    "./schemas/50_automation.sql",
+    "./schemas/60_handoff.sql",
+    "./schemas/70_clinical.sql",
+    "./schemas/90_security.sql",
 ]
 
 [db.seed]

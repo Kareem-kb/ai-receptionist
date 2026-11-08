@@ -7,7 +7,7 @@
 -- produces this exact end state.
 --
 -- Run once per database, as one transaction:
---   docker exec -i ai-mind-db psql -U postgres -d ai_mind -v ON_ERROR_STOP=1 \
+--   docker exec -i ai-receptionist-db psql -U postgres -d ai_receptionist -v ON_ERROR_STOP=1 \
 --     -f - < backend/database/oneoff/2026-10-handoff.sql
 --
 -- The script fails loudly and applies nothing if the handoffs table already

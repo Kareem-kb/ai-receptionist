@@ -1,4 +1,4 @@
-# AI Mind
+# AI Receptionist
 
 An AI-powered clinic coordinator that serves WhatsApp and Instagram Direct Messages, with a shared secure booking and knowledge core that can support a future standalone website chat integration.
 
@@ -50,7 +50,7 @@ Patient responses use the dominant conversation language, including formal Hijaz
 From the repository checkout:
 
 ```bash
-cd ai-mind
+cd ai-receptionist
 corepack enable
 pnpm install --frozen-lockfile
 ```
@@ -67,7 +67,7 @@ for compatibility; they can contain the project's publishable key or its legacy
 anon key. Never put a secret key or `service_role` key in the frontend
 environment.
 
-For the database, start the `ai-mind-db` container from
+For the database, start the `ai-receptionist-db` container from
 `ops/db/docker-compose.yml` and provision it with `ops/db/provision.sh` (step
 4). `DATABASE_URL` points at that server. Because dashboard authorization is
 resolved through `auth.users`, that database also needs the auth shim, which
@@ -140,7 +140,7 @@ Point the backend at it:
 
 ```text
 backend/.env
-  DATABASE_URL=postgres://postgres:<password>@<host>:5432/ai_mind
+  DATABASE_URL=postgres://postgres:<password>@<host>:5432/ai_receptionist
 ```
 
 `seed.sql` creates a fictional Jeddah clinic, four doctors, realistic SAR
@@ -163,8 +163,8 @@ To rebuild a scratch database, drop it and re-provision. The script skips any
 database that already contains the domain schema:
 
 ```bash
-docker exec -it ai-mind-db dropdb -U postgres ai_mind_dev
-./ops/db/provision.sh --database-dir backend/database --databases ai_mind_dev
+docker exec -it ai-receptionist-db dropdb -U postgres ai_receptionist_dev
+./ops/db/provision.sh --database-dir backend/database --databases ai_receptionist_dev
 ```
 
 Never apply the demo seed to a live clinic, customer, staging, or production
@@ -195,9 +195,9 @@ pnpm dev
 Or use three terminals from the repository root:
 
 ```bash
-pnpm --filter @ai-mind/backend dev
-pnpm --filter @ai-mind/frontend dev
-pnpm --filter @ai-mind/backend chat
+pnpm --filter @ai-receptionist/backend dev
+pnpm --filter @ai-receptionist/frontend dev
+pnpm --filter @ai-receptionist/backend chat
 ```
 
 The frontend is available at `http://localhost:5173`, the backend at
@@ -239,7 +239,7 @@ After Meta approves it, set `WHATSAPP_REVIEW_TEMPLATE_NAME`, `WHATSAPP_REVIEW_TE
 pnpm build
 pnpm lint
 pnpm test
-pnpm --filter @ai-mind/e2e exec playwright install
+pnpm --filter @ai-receptionist/e2e exec playwright install
 pnpm test:e2e
 ```
 
@@ -276,31 +276,31 @@ Authenticated users linked to `business.people` can maintain the current declara
 The backend and frontend have separate production images. The frontend image serves the React SPA with Nginx, applies immutable asset caching and security headers, supports SPA route fallback, and proxies `/api` to the backend container.
 
 ```bash
-docker build -f backend/Dockerfile -t ai-mind-backend .
+docker build -f backend/Dockerfile -t ai-receptionist-backend .
 docker build -f frontend/Dockerfile \
   --build-arg VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
   --build-arg VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_LEGACY_ANON_KEY \
-  -t ai-mind-frontend .
+  -t ai-receptionist-frontend .
 
-docker network create ai-mind
+docker network create ai-receptionist
 
 docker run -d \
-  --name ai-mind-backend \
-  --network ai-mind \
+  --name ai-receptionist-backend \
+  --network ai-receptionist \
   --restart unless-stopped \
   --init \
   --env-file backend/.env \
-  ai-mind-backend
+  ai-receptionist-backend
 
 docker run -d \
-  --name ai-mind-frontend \
-  --network ai-mind \
+  --name ai-receptionist-frontend \
+  --network ai-receptionist \
   --restart unless-stopped \
   --publish 127.0.0.1:8080:8080 \
-  ai-mind-frontend
+  ai-receptionist-frontend
 ```
 
-Put the VPS host reverse proxy in front of `127.0.0.1:8080` and terminate HTTPS there. Do not expose the backend container separately unless Meta webhooks or another integration explicitly require a dedicated API hostname. The frontend image defaults to `BACKEND_UPSTREAM=http://ai-mind-backend:3000`; override that environment variable if the backend uses another container or address.
+Put the VPS host reverse proxy in front of `127.0.0.1:8080` and terminate HTTPS there. Do not expose the backend container separately unless Meta webhooks or another integration explicitly require a dedicated API hostname. The frontend image defaults to `BACKEND_UPSTREAM=http://ai-receptionist-backend:3000`; override that environment variable if the backend uses another container or address.
 
 `VITE_*` values are compiled into the frontend bundle, so changing the Supabase project requires rebuilding the image. The Docker build fails when either required value is missing. Only a Supabase publishable/legacy anon key belongs in the frontend—never a secret or `service_role` key.
 
@@ -318,7 +318,7 @@ The GitHub workflows deploy the backend and frontend independently after a
 successful push to `main`. Pull requests run build, lint, test, and Docker image
 checks without changing the VPS. Production uses `api.stealthnode.link` for the
 backend and `app.stealthnode.link` for the frontend. Both containers join the
-private `ai-mind` Docker network, while the host publishes only loopback ports
+private `ai-receptionist` Docker network, while the host publishes only loopback ports
 for Nginx.
 
 See [docs/FRONTEND_PRODUCTION_REVIEW.md](docs/FRONTEND_PRODUCTION_REVIEW.md) for the frontend audit, remaining risks, and release checklist.
@@ -331,8 +331,8 @@ We follow the **Testing Pyramid** industry standard to ensure high-quality, main
 
 We use `vitest` for extremely fast, isolated testing of our code logic.
 
-- **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment. Run with `pnpm --filter @ai-mind/backend test`.
-- **Frontend:** Integrated through `frontend/vite.config.ts` with jsdom and Testing Library. Run with `pnpm --filter @ai-mind/frontend test`.
+- **Backend:** Configured via `backend/vitest.config.ts` using the `node` environment. Run with `pnpm --filter @ai-receptionist/backend test`.
+- **Frontend:** Integrated through `frontend/vite.config.ts` with jsdom and Testing Library. Run with `pnpm --filter @ai-receptionist/frontend test`.
 
 ### 2. End-to-End (E2E) Testing (Playwright)
 
@@ -341,7 +341,7 @@ We use Playwright to simulate real user behavior inside actual browser engines (
 - **Location:** The `e2e/` folder contains our overarching tests.
 - **Authentication:** Browser-specific setup fixtures log into Supabase and store isolated sessions under `playwright-.auth/`, preventing a logout test in one browser from invalidating the other browser projects.
 - **Automation:** The `playwright.config.ts` automatically boots up both the frontend and backend local servers and resolves the auth fixture dependency before running the suites.
-- **Execution:** Run `pnpm test:e2e` for headless execution, or `pnpm --filter @ai-mind/e2e test:ui` for the trace viewer.
+- **Execution:** Run `pnpm test:e2e` for headless execution, or `pnpm --filter @ai-receptionist/e2e test:ui` for the trace viewer.
 
 ### 3. Continuous Integration (CI)
 

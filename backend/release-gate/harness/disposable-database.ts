@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
-const DATABASE_NAME_PREFIX = 'ai_mind_release_gate_';
-const SAFE_DATABASE_NAME = /^ai_mind_release_gate_[0-9a-f]{12}$/;
+const DATABASE_NAME_PREFIX = 'ai_receptionist_release_gate_';
+const SAFE_DATABASE_NAME = /^ai_receptionist_release_gate_[0-9a-f]{12}$/;
 
 const databaseDirectory = new URL('../../database/', import.meta.url);
 
@@ -73,7 +73,10 @@ const runOnAdmin = async <T>(
   adminUrl: string,
   operation: (client: pg.Client) => Promise<T>
 ): Promise<T> => {
-  const client = new pg.Client({ connectionString: adminUrl, application_name: 'ai-mind-gate' });
+  const client = new pg.Client({
+    connectionString: adminUrl,
+    application_name: 'ai-receptionist-gate',
+  });
   await client.connect();
   try {
     return await operation(client);
@@ -117,7 +120,10 @@ export const provisionDisposableDatabase = async (): Promise<DisposableDatabase>
   };
 
   try {
-    const client = new pg.Client({ connectionString: url, application_name: 'ai-mind-gate' });
+    const client = new pg.Client({
+      connectionString: url,
+      application_name: 'ai-receptionist-gate',
+    });
     await client.connect();
     try {
       if (shim) await client.query(shim);

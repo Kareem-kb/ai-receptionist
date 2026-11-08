@@ -52,7 +52,7 @@ interface CatalogViewProps {
 
 type CatalogTab = 'services' | 'promotions' | 'people' | 'rules';
 
-const catalogGuidanceStorageKey = 'ai-mind.catalog-guidance.dismissed';
+const catalogGuidanceStorageKey = 'ai-receptionist.catalog-guidance.dismissed';
 const splitList = (value: string) =>
   [...new Set(value.split(/[,،\n]/u).map((item) => item.trim()).filter(Boolean))];
 function StatusSelect({

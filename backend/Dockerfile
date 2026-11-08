@@ -9,10 +9,10 @@ RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json ./backend/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile --filter @ai-mind/backend
+    pnpm install --frozen-lockfile --filter @ai-receptionist/backend
 
 COPY backend ./backend
-RUN pnpm --filter @ai-mind/backend build
+RUN pnpm --filter @ai-receptionist/backend build
 
 # Stage 2: runner — clean image with only prod deps + compiled output
 FROM node:22-alpine AS runner
@@ -24,7 +24,7 @@ RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json ./backend/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
-    pnpm install --prod --frozen-lockfile --filter @ai-mind/backend
+    pnpm install --prod --frozen-lockfile --filter @ai-receptionist/backend
 
 WORKDIR /app/backend
 COPY --chown=node:node --from=builder /app/backend/dist ./dist

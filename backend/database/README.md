@@ -28,15 +28,15 @@ ops/db/auth_shim.sql  ->  schemas (config.toml order)  ->  seed.sql
 Run it on the server:
 
 ```bash
-./provision.sh --database-dir /opt/ai-mind/db/database
+./provision.sh --database-dir /opt/ai-receptionist/db/database
 ```
 
-| Flag                 | Default               | Notes                                |
-| -------------------- | --------------------- | ------------------------------------ |
-| `--database-dir DIR` | _(required)_          | Path to a copy of `backend/database` |
-| `--databases "a b"`  | `ai_mind ai_mind_dev` |                                      |
-| `--container NAME`   | `ai-mind-db`          |                                      |
-| `--db-user USER`     | `postgres`            |                                      |
+| Flag                 | Default                               | Notes                                |
+| -------------------- | ------------------------------------- | ------------------------------------ |
+| `--database-dir DIR` | _(required)_                          | Path to a copy of `backend/database` |
+| `--databases "a b"`  | `ai_receptionist ai_receptionist_dev` |                                      |
+| `--container NAME`   | `ai-receptionist-db`                  |                                      |
+| `--db-user USER`     | `postgres`                            |                                      |
 
 Two optional environment variables link the first dashboard owner. Both are
 skipped if either is unset:
@@ -267,8 +267,8 @@ There is no diff-and-generate step. The file is the change.
 4. Run the acceptance tests.
 
 ```bash
-docker exec -it ai-mind-db dropdb -U postgres ai_mind_dev
-./provision.sh --database-dir /opt/ai-mind/db/database --databases ai_mind_dev
+docker exec -it ai-receptionist-db dropdb -U postgres ai_receptionist_dev
+./provision.sh --database-dir /opt/ai-receptionist/db/database --databases ai_receptionist_dev
 ```
 
 Because there is no migration history, **destructive changes are the normal
