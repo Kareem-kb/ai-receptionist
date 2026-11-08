@@ -1,5 +1,4 @@
-import { tool } from '@langchain/core/tools';
-import { z } from 'zod';
+import type { AppointmentActionContext } from '@/features/appointments/appointments.service.js';
 import {
   bookAppointment as bookAppointmentService,
   cancelAppointment as cancelAppointmentService,
@@ -8,7 +7,8 @@ import {
   rescheduleAppointment as rescheduleAppointmentService,
 } from '@/features/appointments/appointments.service.js';
 import { checkAvailability as checkAvailabilityService } from '@/features/appointments/availability.service.js';
-import type { AppointmentActionContext } from '@/features/appointments/appointments.service.js';
+import { tool } from '@langchain/core/tools';
+import { z } from 'zod';
 import { executeReceptionistTool } from './tool-result.js';
 
 const actionContext = (config: unknown): AppointmentActionContext => {
@@ -53,35 +53,45 @@ export const checkAvailability = tool(
     schema: z
       .object({
         mode: z.enum(['date_summary', 'exact_time', 'earliest']),
-        doctorName: z.string().nullable().describe('Doctor name to filter by, otherwise null.'),
+        doctorName: z
+          .string()
+          .nullable()
+          .default(null)
+          .describe('Doctor name to filter by, otherwise null.'),
         department: z
           .string()
           .nullable()
+          .default(null)
           .describe('Authoritative department returned by doctor resolution, otherwise null.'),
         date: z
           .string()
           .nullable()
+          .default(null)
           .describe(
             'Requested date in the clinic timezone returned by clinic operations. Required for date_summary and exact_time.'
           ),
         timeOfDay: z
           .enum(['morning', 'afternoon', 'evening'])
           .nullable()
+          .default(null)
           .describe(
             'Optional time of day to filter by. morning (8 AM-12 PM), afternoon (12 PM-5 PM), evening (5 PM-10 PM).'
           ),
         exactTime: z
           .string()
           .nullable()
+          .default(null)
           .describe('Exact patient-requested time. Required only for exact_time.'),
         eligibleDoctorIds: z
           .array(z.string().uuid())
           .nullable()
+          .default(null)
           .describe('Eligible doctor IDs returned by find_qualified_doctors. Do not invent IDs.'),
         serviceId: z
           .string()
           .uuid()
           .nullable()
+          .default(null)
           .describe(
             'Resolved approved catalog service ID used for qualification, duration, and buffers.'
           ),
@@ -133,29 +143,33 @@ export const proposeAppointmentAction = tool(
           .string()
           .uuid()
           .nullable()
+          .default(null)
           .describe(
             'Appointment ID from get_patient_bookings; required for cancel and reschedule.'
           ),
         slotToken: z
           .string()
           .nullable()
+          .default(null)
           .describe(
             'Signed token from an exact check_availability result; required for book and reschedule.'
           ),
-        patientName: z.string().min(2).max(160).nullable(),
+        patientName: z.string().min(2).max(160).nullable().default(null),
         visitReason: z
           .string()
           .min(2)
           .max(500)
           .nullable()
+          .default(null)
           .describe(
             "Concise neutral summary derived from the patient's stated symptom, requested care, and clarification answers. Include only stated facts and no diagnosis."
           ),
-        serviceId: z.string().uuid().nullable(),
-        language: z.enum(['en', 'ar']).nullable(),
+        serviceId: z.string().uuid().nullable().default(null),
+        language: z.enum(['en', 'ar']).nullable().default(null),
         rememberName: z
           .boolean()
           .nullable()
+          .default(null)
           .describe('True only after the patient consents to storing the display name.'),
       })
       .superRefine((value, context) => {
@@ -199,6 +213,7 @@ export const bookAppointment = tool(
       pendingActionId: z
         .string()
         .nullable()
+        .default(null)
         .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }
@@ -220,6 +235,7 @@ export const cancelAppointment = tool(
       pendingActionId: z
         .string()
         .nullable()
+        .default(null)
         .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }
@@ -241,6 +257,7 @@ export const rescheduleAppointment = tool(
       pendingActionId: z
         .string()
         .nullable()
+        .default(null)
         .describe('Signed proposal token returned by propose_appointment_action.'),
     }),
   }

@@ -29,7 +29,7 @@ export default function Login() {
   const location = useLocation();
 
   useEffect(() => {
-    document.title = `${t('login.signIn')} | AI Mind`;
+    document.title = `${t('login.signIn')} | AI Receptionist`;
   }, [t]);
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function Login() {
       <section className="hidden bg-sidebar p-10 lg:flex lg:flex-col lg:justify-between ltr:border-r rtl:border-l">
         <div className="flex items-center gap-3">
           <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Sparkles className="size-5" /></div>
-          <div><p className="font-semibold">AI Mind</p><p className="text-xs text-muted-foreground">{t('login.tagline')}</p></div>
+          <div><p className="font-semibold">AI Receptionist</p><p className="text-xs text-muted-foreground">{t('login.tagline')}</p></div>
         </div>
 
         <div className="max-w-xl">

@@ -14,15 +14,13 @@ vi.mock('langchain/chat_models/universal', () => ({
 }));
 
 describe('dependency-injected receptionist agent factory', () => {
-  it('keeps production on GPT-5.6 Terra and strict tool schemas', async () => {
-    expect(MODEL_NAME).toBe('gpt-5.6-terra');
+  it('keeps production on Gemini 3.8 Flash and strict tool schemas', async () => {
+    expect(MODEL_NAME).toBe('gemini-3.8-flash');
     expect(mocks.initChatModel).toHaveBeenCalledWith(
-      'gpt-5.6-terra',
+      'gemini-3.8-flash',
       expect.objectContaining({
-        modelProvider: 'openai',
-        useResponsesApi: true,
-        reasoning: { effort: 'low' },
-        verbosity: 'low',
+        modelProvider: 'google',
+        thinkingLevel: 'low',
       })
     );
 

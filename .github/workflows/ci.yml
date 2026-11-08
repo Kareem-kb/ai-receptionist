@@ -2,53 +2,53 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22'
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v3
-      with:
-        version: 10
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10
 
-    - name: Install Workspace Dependencies
-      run: pnpm install --frozen-lockfile
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
 
-    - name: Backend Build
-      run: pnpm --filter @ai-mind/backend build
+      - name: Backend Build
+        run: pnpm --filter @ai-receptionist/backend build
 
-    - name: Backend Lint
-      run: pnpm --filter @ai-mind/backend lint
+      - name: Backend Lint
+        run: pnpm --filter @ai-receptionist/backend lint
 
-    - name: Backend Tests
-      run: pnpm --filter @ai-mind/backend test
+      - name: Backend Tests
+        run: pnpm --filter @ai-receptionist/backend test
 
-    - name: Frontend Build
-      run: pnpm --filter @ai-mind/frontend build
+      - name: Frontend Build
+        run: pnpm --filter @ai-receptionist/frontend build
 
-    - name: Frontend Lint
-      run: pnpm --filter @ai-mind/frontend lint
+      - name: Frontend Lint
+        run: pnpm --filter @ai-receptionist/frontend lint
 
-    - name: Frontend Tests
-      run: pnpm --filter @ai-mind/frontend test
+      - name: Frontend Tests
+        run: pnpm --filter @ai-receptionist/frontend test
 
-    - name: Frontend Production Image
-      run: |
-        docker build \
-          --file frontend/Dockerfile \
-          --build-arg VITE_SUPABASE_URL=https://example.supabase.co \
-          --build-arg VITE_SUPABASE_ANON_KEY=ci-publishable-key \
-          --tag ai-mind-frontend:ci \
-          .
+      - name: Frontend Production Image
+        run: |
+          docker build \
+            --file frontend/Dockerfile \
+            --build-arg VITE_SUPABASE_URL=https://example.supabase.co \
+            --build-arg VITE_SUPABASE_ANON_KEY=ci-publishable-key \
+            --tag ai-receptionist-frontend:ci \
+            .

@@ -1,19 +1,19 @@
-# Self-hosted PostgreSQL for ai-mind — DATA ONLY.
+# Self-hosted PostgreSQL for ai-receptionist — DATA ONLY.
 # Authentication stays on Supabase cloud; no Supabase software runs here.
 #
 # Server layout (see ops runbook):
-#   /opt/ai-mind/db/docker-compose.yml   <- this file
-#   /opt/ai-mind/db/.env                 <- AI_MIND_DB_PASSWORD (never committed)
-#   /opt/ai-mind/postgres-data/          <- bind-mounted data directory
+#   /opt/ai-receptionist/db/docker-compose.yml   <- this file
+#   /opt/ai-receptionist/db/.env                 <- AI_RECEPTIONIST_DB_PASSWORD (never committed)
+#   /opt/ai-receptionist/postgres-data/          <- bind-mounted data directory
 #
 # The container joins the external "proxy_network" shared with Nginx Proxy
 # Manager and the full stack in the root docker-compose.yml; the backend
-# reaches it at ai-mind-db:5432.
+# reaches it at ai-receptionist-db:5432.
 # The host port is bound to loopback only (for SSH-tunnel admin access) and is
 # never reachable from the public internet.
 #
 # NOTE: this file and the root docker-compose.yml both define a container
-# named ai-mind-db. Run one or the other, never both.
+# named ai-receptionist-db. Run one or the other, never both.
 
 services:
   db:
@@ -21,18 +21,18 @@ services:
     # btree_gist is required by the booking exclusion constraint and ships with
     # contrib. pgvector is present in the image but no schema uses it.
     image: pgvector/pgvector:pg17
-    container_name: ai-mind-db
+    container_name: ai-receptionist-db
     restart: unless-stopped
     init: true
     environment:
-      POSTGRES_PASSWORD: ${AI_MIND_DB_PASSWORD:?create /opt/ai-mind/db/.env with AI_MIND_DB_PASSWORD=<secret>}
+      POSTGRES_PASSWORD: ${AI_RECEPTIONIST_DB_PASSWORD:?create /opt/ai-receptionist/db/.env with AI_RECEPTIONIST_DB_PASSWORD=<secret>}
       POSTGRES_DB: postgres
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - /opt/ai-mind/postgres-data:/var/lib/postgresql/data
+      - /opt/ai-receptionist/postgres-data:/var/lib/postgresql/data
     networks:
-      - ai-mind
+      - proxy_network
     shm_size: 256mb
     # Tuning preset for a ~4 GB RAM server sharing the box with the backend.
     # 2 GB server: change to shared_buffers=256MB, effective_cache_size=768MB,

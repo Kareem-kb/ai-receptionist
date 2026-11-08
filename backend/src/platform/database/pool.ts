@@ -38,7 +38,7 @@ export const pool = new Pool({
   max: Number.parseInt(process.env.DB_POOL_MAX || '10', 10),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 2000,
-  application_name: 'ai-mind-backend',
+  application_name: 'ai-receptionist-backend',
   statement_timeout: 15000,
   ssl: databaseSsl,
 });

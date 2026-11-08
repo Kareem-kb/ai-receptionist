@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-mind-production
+  group: ai-receptionist-production
   cancel-in-progress: false
 
 env:
@@ -54,13 +54,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: pnpm --filter @ai-mind/frontend build
+        run: pnpm --filter @ai-receptionist/frontend build
 
       - name: Lint
-        run: pnpm --filter @ai-mind/frontend lint
+        run: pnpm --filter @ai-receptionist/frontend lint
 
       - name: Test
-        run: pnpm --filter @ai-mind/frontend test
+        run: pnpm --filter @ai-receptionist/frontend test
 
       - name: Build production Docker image
         run: |
@@ -68,7 +68,7 @@ jobs:
             --file frontend/Dockerfile \
             --build-arg VITE_SUPABASE_URL="$VITE_SUPABASE_URL" \
             --build-arg VITE_SUPABASE_ANON_KEY="$VITE_SUPABASE_ANON_KEY" \
-            --tag ai-mind-frontend:ci \
+            --tag ai-receptionist-frontend:ci \
             .
 
   deploy:
@@ -102,7 +102,7 @@ jobs:
           SERVER_USER: ${{ secrets.SERVER_USER }}
         run: |
           scp "frontend-${GITHUB_SHA}.tar.gz" \
-            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-mind-frontend-${GITHUB_SHA}.tar.gz"
+            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-receptionist-frontend-${GITHUB_SHA}.tar.gz"
 
       - name: Build and restart frontend
         env:
@@ -116,8 +116,8 @@ jobs:
           SHA="$1"
           SUPABASE_URL="$2"
           SUPABASE_ANON_KEY="$3"
-          ARCHIVE="/tmp/ai-mind-frontend-${SHA}.tar.gz"
-          RELEASE="/opt/ai-mind/frontend-releases/${SHA}"
+          ARCHIVE="/tmp/ai-receptionist-frontend-${SHA}.tar.gz"
+          RELEASE="/opt/ai-receptionist/frontend-releases/${SHA}"
 
           mkdir -p "$RELEASE"
           tar -xzf "$ARCHIVE" -C "$RELEASE"
@@ -127,18 +127,18 @@ jobs:
             -f frontend/Dockerfile \
             --build-arg VITE_SUPABASE_URL="$SUPABASE_URL" \
             --build-arg VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            -t "ai-mind-frontend:${SHA}" \
+            -t "ai-receptionist-frontend:${SHA}" \
             .
 
-          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-frontend 2>/dev/null || true)"
+          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-receptionist-frontend 2>/dev/null || true)"
 
-          docker network inspect ai-mind >/dev/null 2>&1 || docker network create ai-mind
-          docker network connect ai-mind ai-mind-backend >/dev/null 2>&1 || true
+          docker network inspect ai-receptionist >/dev/null 2>&1 || docker network create ai-receptionist
+          docker network connect ai-receptionist ai-receptionist-backend >/dev/null 2>&1 || true
 
           run_frontend() {
             docker run -d \
-              --name ai-mind-frontend \
-              --network ai-mind \
+              --name ai-receptionist-frontend \
+              --network ai-receptionist \
               --restart unless-stopped \
               --publish 127.0.0.1:8080:8080 \
               --log-opt max-size=10m \
@@ -146,8 +146,8 @@ jobs:
               "$1"
           }
 
-          docker rm -f ai-mind-frontend >/dev/null 2>&1 || true
-          run_frontend "ai-mind-frontend:${SHA}"
+          docker rm -f ai-receptionist-frontend >/dev/null 2>&1 || true
+          run_frontend "ai-receptionist-frontend:${SHA}"
 
           HEALTHY=false
           for attempt in $(seq 1 30); do
@@ -160,8 +160,8 @@ jobs:
           done
 
           if [ "$HEALTHY" != "true" ]; then
-            docker logs --tail 100 ai-mind-frontend || true
-            docker rm -f ai-mind-frontend >/dev/null 2>&1 || true
+            docker logs --tail 100 ai-receptionist-frontend || true
+            docker rm -f ai-receptionist-frontend >/dev/null 2>&1 || true
 
             if [ -n "$OLD_IMAGE" ]; then
               run_frontend "$OLD_IMAGE"
@@ -170,6 +170,6 @@ jobs:
             exit 1
           fi
 
-          ln -sfn "$RELEASE" /opt/ai-mind/frontend-current
+          ln -sfn "$RELEASE" /opt/ai-receptionist/frontend-current
           rm -f "$ARCHIVE"
           REMOTE

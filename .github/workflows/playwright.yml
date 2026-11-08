@@ -2,9 +2,9 @@ name: Playwright Tests
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
   test:
@@ -19,45 +19,45 @@ jobs:
       TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Validate E2E configuration
-      shell: bash
-      run: |
-        missing=()
-        for name in SUPABASE_URL SUPABASE_ANON_KEY TEST_USER_EMAIL TEST_USER_PASSWORD; do
-          if [ -z "${!name:-}" ]; then
-            missing+=("$name")
+      - name: Validate E2E configuration
+        shell: bash
+        run: |
+          missing=()
+          for name in SUPABASE_URL SUPABASE_ANON_KEY TEST_USER_EMAIL TEST_USER_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+
+          if [ "${#missing[@]}" -ne 0 ]; then
+            printf '::error title=Missing GitHub Actions secrets::Configure: %s\n' "${missing[*]}"
+            exit 1
           fi
-        done
 
-        if [ "${#missing[@]}" -ne 0 ]; then
-          printf '::error title=Missing GitHub Actions secrets::Configure: %s\n' "${missing[*]}"
-          exit 1
-        fi
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22'
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 10
 
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v3
-      with:
-        version: 10
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
 
-    - name: Install Workspace Dependencies
-      run: pnpm install --frozen-lockfile
+      - name: Install Playwright Browsers
+        run: pnpm --filter @ai-receptionist/e2e exec playwright install --with-deps
 
-    - name: Install Playwright Browsers
-      run: pnpm --filter @ai-mind/e2e exec playwright install --with-deps
+      - name: Run Playwright tests
+        run: pnpm --filter @ai-receptionist/e2e test
 
-    - name: Run Playwright tests
-      run: pnpm --filter @ai-mind/e2e test
-
-    - uses: actions/upload-artifact@v4
-      if: ${{ !cancelled() }}
-      with:
-        name: playwright-report
-        path: e2e/playwright-report/
-        retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: e2e/playwright-report/
+          retention-days: 30

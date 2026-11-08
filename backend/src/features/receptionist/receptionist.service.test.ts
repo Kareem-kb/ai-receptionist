@@ -298,7 +298,7 @@ describe('the agent loop is bounded and hands off when it is not', () => {
     await streamReceptionistTurn({ text: 'I have pain', threadId: 'limit-thread' });
 
     const [, config] = mocks.stream.mock.calls.at(-1) ?? [];
-    expect(config?.recursionLimit).toBe(8);
+    expect(config?.recursionLimit).toBe(14);
   });
 
   it('replies with a human handoff instead of a raw recursion failure', async () => {

@@ -1,5 +1,3 @@
-import { tool } from '@langchain/core/tools';
-import { z } from 'zod';
 import { getDoctorRoutingOptions } from '@/features/catalog/doctor-routing.service.js';
 import {
   listActivePromotions,
@@ -7,6 +5,8 @@ import {
   resolveService,
 } from '@/features/catalog/service-resolution.service.js';
 import { hasOfferIntent, hasPriceIntent } from '@/features/receptionist/agent/price-grounding.js';
+import { tool } from '@langchain/core/tools';
+import { z } from 'zod';
 import { executeReceptionistTool } from './tool-result.js';
 
 export const resolveServiceTool = tool(
@@ -41,15 +41,22 @@ export const resolveServiceTool = tool(
         .string()
         .uuid()
         .nullable()
+        .default(null)
         .describe('Approved service ID from a preceding resolve_service result, otherwise null.'),
-      department: z.string().nullable().describe('Known catalog department, otherwise null.'),
+      department: z
+        .string()
+        .nullable()
+        .default(null)
+        .describe('Known catalog department, otherwise null.'),
       includePricing: z
         .boolean()
+        .default(false)
         .describe(
           'True when the patient asks about price, cost, insurance, inclusions, or package value.'
         ),
       includeOffers: z
         .boolean()
+        .default(false)
         .describe('True when the patient asks about a promotion, discount, or offer.'),
     }),
   }
@@ -97,15 +104,16 @@ export const findQualifiedDoctorsTool = tool(
     schema: z
       .object({
         mode: z.enum(['match_need', 'by_name', 'by_department', 'by_language', 'by_rank']),
-        patientNeed: z.string().min(2).nullable(),
-        doctorName: z.string().min(2).nullable(),
-        doctorRank: z.string().min(2).nullable(),
-        spokenLanguage: z.string().min(2).nullable(),
+        patientNeed: z.string().min(2).nullable().default(null),
+        doctorName: z.string().min(2).nullable().default(null),
+        doctorRank: z.string().min(2).nullable().default(null),
+        spokenLanguage: z.string().min(2).nullable().default(null),
         language: z.enum(['en', 'ar']),
-        department: z.string().nullable(),
+        department: z.string().nullable().default(null),
         serviceIds: z
           .array(z.string().uuid())
           .nullable()
+          .default(null)
           .describe('Approved service IDs from resolve_service, otherwise null.'),
       })
       .superRefine((value, context) => {

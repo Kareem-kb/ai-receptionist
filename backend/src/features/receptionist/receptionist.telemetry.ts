@@ -1,11 +1,18 @@
 export const getText = (content: unknown): string =>
   typeof content === 'string' ? content : JSON.stringify(content ?? '');
 
+const KNOWN_AGENT_MODELS = ['gemini-3.8-flash', 'gpt-5.6-terra'] as const;
+
 export const getModelName = (message: Record<string, unknown>): string => {
   const metadata = message.response_metadata as Record<string, unknown> | undefined;
   const value = metadata?.model_name ?? metadata?.model ?? metadata?.modelName;
-  if (typeof value === 'string') return value.includes('gpt-5.6-terra') ? 'gpt-5.6-terra' : value;
-  return 'gpt-5.6-terra';
+  if (typeof value === 'string') {
+    for (const known of KNOWN_AGENT_MODELS) {
+      if (value.includes(known)) return known;
+    }
+    return value;
+  }
+  return KNOWN_AGENT_MODELS[0];
 };
 
 const numericUsage = (value: unknown): number => {

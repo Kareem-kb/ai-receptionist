@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-mind-production
+  group: ai-receptionist-production
   cancel-in-progress: false
 
 jobs:
@@ -35,16 +35,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: pnpm --filter @ai-mind/backend build
+        run: pnpm --filter @ai-receptionist/backend build
 
       - name: Lint
-        run: pnpm --filter @ai-mind/backend lint
+        run: pnpm --filter @ai-receptionist/backend lint
 
       - name: Test
-        run: pnpm --filter @ai-mind/backend test
+        run: pnpm --filter @ai-receptionist/backend test
 
       - name: Build production Docker image
-        run: docker build --file backend/Dockerfile --tag ai-mind-backend:ci .
+        run: docker build --file backend/Dockerfile --tag ai-receptionist-backend:ci .
 
   deploy:
     needs: verify
@@ -77,7 +77,7 @@ jobs:
           SERVER_USER: ${{ secrets.SERVER_USER }}
         run: |
           scp "backend-${GITHUB_SHA}.tar.gz" \
-            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-mind-backend-${GITHUB_SHA}.tar.gz"
+            "${SERVER_USER}@${SERVER_HOST}:/tmp/ai-receptionist-backend-${GITHUB_SHA}.tar.gz"
 
       - name: Build and restart backend
         env:
@@ -89,8 +89,8 @@ jobs:
           set -euo pipefail
 
           SHA="$1"
-          ARCHIVE="/tmp/ai-mind-backend-${SHA}.tar.gz"
-          RELEASE="/opt/ai-mind/releases/${SHA}"
+          ARCHIVE="/tmp/ai-receptionist-backend-${SHA}.tar.gz"
+          RELEASE="/opt/ai-receptionist/releases/${SHA}"
 
           mkdir -p "$RELEASE"
           tar -xzf "$ARCHIVE" -C "$RELEASE"
@@ -101,31 +101,31 @@ jobs:
           # the archive, so this never overwrites it. Guarded because releases
           # predating the ops/ packaging do not contain the directory.
           if [ -d "$RELEASE/ops/db" ]; then
-            mkdir -p /opt/ai-mind/db
-            cp -a "$RELEASE/ops/db/." /opt/ai-mind/db/
+            mkdir -p /opt/ai-receptionist/db
+            cp -a "$RELEASE/ops/db/." /opt/ai-receptionist/db/
           fi
 
-          docker build --pull -f backend/Dockerfile -t "ai-mind-backend:${SHA}" .
+          docker build --pull -f backend/Dockerfile -t "ai-receptionist-backend:${SHA}" .
 
-          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-mind-backend 2>/dev/null || true)"
+          OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' ai-receptionist-backend 2>/dev/null || true)"
 
-          docker network inspect ai-mind >/dev/null 2>&1 || docker network create ai-mind
+          docker network inspect ai-receptionist >/dev/null 2>&1 || docker network create ai-receptionist
 
           run_backend() {
             docker run -d \
-              --name ai-mind-backend \
-              --network ai-mind \
+              --name ai-receptionist-backend \
+              --network ai-receptionist \
               --restart unless-stopped \
               --init \
-              --env-file /opt/ai-mind/shared/backend.env \
+              --env-file /opt/ai-receptionist/shared/backend.env \
               --publish 127.0.0.1:3000:3000 \
               --log-opt max-size=10m \
               --log-opt max-file=3 \
               "$1"
           }
 
-          docker rm -f ai-mind-backend >/dev/null 2>&1 || true
-          run_backend "ai-mind-backend:${SHA}"
+          docker rm -f ai-receptionist-backend >/dev/null 2>&1 || true
+          run_backend "ai-receptionist-backend:${SHA}"
 
           HEALTHY=false
           for attempt in $(seq 1 30); do
@@ -137,8 +137,8 @@ jobs:
           done
 
           if [ "$HEALTHY" != "true" ]; then
-            docker logs --tail 100 ai-mind-backend || true
-            docker rm -f ai-mind-backend >/dev/null 2>&1 || true
+            docker logs --tail 100 ai-receptionist-backend || true
+            docker rm -f ai-receptionist-backend >/dev/null 2>&1 || true
 
             if [ -n "$OLD_IMAGE" ]; then
               run_backend "$OLD_IMAGE"
@@ -147,6 +147,6 @@ jobs:
             exit 1
           fi
 
-          ln -sfn "$RELEASE" /opt/ai-mind/current
+          ln -sfn "$RELEASE" /opt/ai-receptionist/current
           rm -f "$ARCHIVE"
           REMOTE

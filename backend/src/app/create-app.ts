@@ -48,7 +48,7 @@ export function createApp() {
   app.use('/api/widget', widgetRouter);
   app.use(messagingRouter);
   app.get('/', (_req, res) => {
-    res.json({ status: 'ok', message: 'AI Mind is running.' });
+    res.json({ status: 'ok', message: 'AI Receptionist is running.' });
   });
   app.post(
     '/api/chat',

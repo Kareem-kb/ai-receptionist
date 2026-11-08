@@ -29,7 +29,7 @@ export default function ResetPasswordPage({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    document.title = `${t("resetPassword.title")} | AI Mind`;
+    document.title = `${t("resetPassword.title")} | AI Receptionist`;
   }, [t]);
 
   const submit = async (event: FormEvent) => {

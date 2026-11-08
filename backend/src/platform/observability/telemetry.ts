@@ -1,8 +1,8 @@
 import { pool } from '@/platform/database/pool.js';
 import type { Channel } from '@/shared/contracts.js';
 
-export const PROMPT_VERSION = 'lean-receptionist-v7';
-export const AGENT_VERSION = 'langgraph-single-model-v6';
+export const PROMPT_VERSION = 'lean-receptionist-v8';
+export const AGENT_VERSION = 'langgraph-single-model-v7';
 
 export interface ModelUsageTotals {
   inputTokens: number;
@@ -25,6 +25,8 @@ export interface AiRunToolEvent {
 }
 
 const PRICING: Record<string, { input: number; cachedInput: number; output: number }> = {
+  // Gemini Developer API intro rates (through Dec 31, 2026) — they double from Jan 1, 2027.
+  'gemini-3.8-flash': { input: 0.375, cachedInput: 0.0375, output: 1.875 },
   'gpt-5.6-terra': { input: 2.0, cachedInput: 0.2, output: 12.0 },
 };
 

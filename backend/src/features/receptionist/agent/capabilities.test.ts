@@ -58,10 +58,11 @@ describe('lean receptionist graph', () => {
     expect(prompt).not.toContain('Three options may use one flat hyphen list');
   });
 
-  it('uses one GPT-5.6 Terra model and no responder model', () => {
+  it('uses one Gemini 3.8 Flash model and no responder model', () => {
     const graph = readFileSync(new URL('./graph.ts', import.meta.url), 'utf8');
-    expect(graph).toContain("MODEL_NAME = 'gpt-5.6-terra'");
-    expect(graph).toContain('useResponsesApi: true');
+    expect(graph).toContain("DEFAULT_AGENT_MODEL = 'gemini-3.8-flash'");
+    expect(graph).toContain("MODEL_PROVIDER = 'google'");
+    expect(graph).toContain("thinkingLevel: 'low'");
     expect(graph).toContain('bindTools(tools');
     expect(graph).toContain("forcedToolModel('list_services')");
     expect(graph).toContain("forcedToolModel('list_active_promotions')");
@@ -69,7 +70,7 @@ describe('lean receptionist graph', () => {
     expect(graph).toContain("forcedToolModel('none')");
     expect(graph).toContain('hasServiceDiscoveryResult(state.messages)');
     expect(graph).toContain('new ToolNode(tools');
-    expect(graph).not.toMatch(/ChatGoogleGenerativeAI|responderModel|responderNode/);
+    expect(graph).not.toMatch(/responderModel|responderNode/);
     expect(graph.match(/initChatModel\(/g)).toHaveLength(1);
   });
 });

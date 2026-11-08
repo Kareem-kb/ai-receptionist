@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Provisions ai-mind databases inside the ai-mind-db PostgreSQL container.
+# Provisions ai-receptionist databases inside the ai-receptionist-db PostgreSQL container.
 #
 # Mirrors the release-gate application order:
 #   auth shim -> schema files (order declared by config.toml) -> seed.sql
 #
 # Usage (on the server):
-#   ./provision.sh --database-dir /opt/ai-mind/db/database
+#   ./provision.sh --database-dir /opt/ai-receptionist/db/database
 #
 # Options:
 #   --database-dir DIR   path to a copy of backend/database (required)
-#   --databases "a b"    databases to provision (default: "ai_mind ai_mind_dev")
-#   --container NAME     postgres container name (default: ai-mind-db)
+#   --databases "a b"    databases to provision (default: "ai_receptionist ai_receptionist_dev")
+#   --container NAME     postgres container name (default: ai-receptionist-db)
 #   --db-user USER       superuser inside the container (default: postgres)
 #
 # Environment (both optional; the owner link is skipped when either is unset):
-#   AI_MIND_OWNER_AUTH_ID    the Supabase Auth UUID of the dashboard owner
-#   AI_MIND_OWNER_EMAIL      that user's email address
+#   AI_RECEPTIONIST_OWNER_AUTH_ID    the Supabase Auth UUID of the dashboard owner
+#   AI_RECEPTIONIST_OWNER_EMAIL      that user's email address
 #
 # The owner UUID must be Supabase's real one: the frontend presents a JWT whose
 # sub claim is that UUID, and auth.middleware.ts matches it against
@@ -25,9 +25,9 @@
 # untouched. Drop a database explicitly to re-provision it from scratch.
 set -euo pipefail
 
-CONTAINER="ai-mind-db"
+CONTAINER="ai-receptionist-db"
 DB_USER="postgres"
-DATABASES="ai_mind ai_mind_dev"
+DATABASES="ai_receptionist ai_receptionist_dev"
 DATABASE_DIR=""
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -82,21 +82,21 @@ domain_table_count() {
 link_owner() { # link_owner <database>
   local db="$1"
 
-  if [[ -z "${AI_MIND_OWNER_AUTH_ID:-}" || -z "${AI_MIND_OWNER_EMAIL:-}" ]]; then
-    echo "    AI_MIND_OWNER_AUTH_ID / AI_MIND_OWNER_EMAIL not set — skipping owner link"
+  if [[ -z "${AI_RECEPTIONIST_OWNER_AUTH_ID:-}" || -z "${AI_RECEPTIONIST_OWNER_EMAIL:-}" ]]; then
+    echo "    AI_RECEPTIONIST_OWNER_AUTH_ID / AI_RECEPTIONIST_OWNER_EMAIL not set — skipping owner link"
     echo "    (nobody can reach the dashboard until an owner is linked)"
     return 0
   fi
 
-  if [[ ! "$AI_MIND_OWNER_AUTH_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
-    echo "AI_MIND_OWNER_AUTH_ID must be a UUID, got: $AI_MIND_OWNER_AUTH_ID" >&2
+  if [[ ! "$AI_RECEPTIONIST_OWNER_AUTH_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+    echo "AI_RECEPTIONIST_OWNER_AUTH_ID must be a UUID, got: $AI_RECEPTIONIST_OWNER_AUTH_ID" >&2
     return 1
   fi
 
-  echo "    linking dashboard owner $AI_MIND_OWNER_EMAIL"
+  echo "    linking dashboard owner $AI_RECEPTIONIST_OWNER_EMAIL"
   docker exec -i "$CONTAINER" psql -U "$DB_USER" -d "$db" -v ON_ERROR_STOP=1 \
-    -v owner_id="$AI_MIND_OWNER_AUTH_ID" \
-    -v owner_email="$AI_MIND_OWNER_EMAIL" >/dev/null <<'SQL'
+    -v owner_id="$AI_RECEPTIONIST_OWNER_AUTH_ID" \
+    -v owner_email="$AI_RECEPTIONIST_OWNER_EMAIL" >/dev/null <<'SQL'
 INSERT INTO auth.users (id, email)
 SELECT :'owner_id'::uuid, :'owner_email'
  WHERE NOT EXISTS (
@@ -163,5 +163,5 @@ done
 
 echo
 echo "Provisioning complete. Verify with:"
-echo "  docker exec -it $CONTAINER psql -U $DB_USER -d ai_mind -c '\\dx'"
-echo "  docker exec -it $CONTAINER psql -U $DB_USER -d ai_mind -c 'SELECT count(*) FROM catalog.services;'"
+echo "  docker exec -it $CONTAINER psql -U $DB_USER -d ai_receptionist -c '\\dx'"
+echo "  docker exec -it $CONTAINER psql -U $DB_USER -d ai_receptionist -c 'SELECT count(*) FROM catalog.services;'"

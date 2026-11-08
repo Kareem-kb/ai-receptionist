@@ -1,11 +1,11 @@
-# AI Mind Frontend
+# AI Receptionist Frontend
 
 The React administration dashboard is part of the root pnpm workspace. Run frontend commands from the repository root:
 
 ```bash
-pnpm --filter @ai-mind/frontend dev
-pnpm --filter @ai-mind/frontend test
-pnpm --filter @ai-mind/frontend build
+pnpm --filter @ai-receptionist/frontend dev
+pnpm --filter @ai-receptionist/frontend test
+pnpm --filter @ai-receptionist/frontend build
 ```
 
 Route features live under `src/features`, dashboard composition lives under `src/app`, and reusable framework primitives live under `src/shared`.
@@ -32,7 +32,7 @@ Build from the repository root so the workspace lockfile is available:
 docker build -f frontend/Dockerfile \
   --build-arg VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
   --build-arg VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY \
-  -t ai-mind-frontend .
+  -t ai-receptionist-frontend .
 ```
 
-The image listens on port `8080`, exposes `/healthz`, falls back to `index.html` for React Router paths, and proxies `/api` to `BACKEND_UPSTREAM` (default `http://ai-mind-backend:3000`). Place it behind the VPS HTTPS reverse proxy. Because Vite variables are build-time values, rebuild the image when either public Supabase value changes.
+The image listens on port `8080`, exposes `/healthz`, falls back to `index.html` for React Router paths, and proxies `/api` to `BACKEND_UPSTREAM` (default `http://ai-receptionist-backend:3000`). Place it behind the VPS HTTPS reverse proxy. Because Vite variables are build-time values, rebuild the image when either public Supabase value changes.

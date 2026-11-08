@@ -50,8 +50,8 @@ docker run -d --name gate-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 pgvector
 Then set two values in `backend/.env`:
 
 ```bash
-RELEASE_GATE_ADMIN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
-OPENAI_API_KEY=sk-...
+RELEASE_GATE_ADMIN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5433/postgres
+GOOGLE_API_KEY=...
 ```
 
 Everything else (signing secrets) is generated fresh each run.
@@ -64,7 +64,7 @@ Everything else (signing secrets) is generated fresh each run.
 
 ```bash
 # From the repo root:
-pnpm --filter @ai-mind/backend test:release-gate
+pnpm --filter @ai-receptionist/backend test:release-gate
 
 # Or from backend/:
 pnpm test:release-gate
@@ -74,7 +74,7 @@ Expect **30–40 minutes** — it uses the real model, and each scenario waits f
 replies. To run just one:
 
 ```bash
-pnpm --filter @ai-mind/backend test:release-gate -- --reporter verbose \
+pnpm --filter @ai-receptionist/backend test:release-gate -- --reporter verbose \
   --filter "contested slot"
 ```
 
@@ -89,13 +89,13 @@ RELEASE_GATE_KEEP_DATABASE=true
 The test output prints the database name:
 
 ```
-[release-gate] disposable database: ai_mind_release_gate_abc123def456
+[release-gate] disposable database: ai_receptionist_release_gate_abc123def456
 ```
 
 Then inspect it yourself:
 
 ```bash
-psql $RELEASE_GATE_ADMIN_DATABASE_URL -c "\\c ai_mind_release_gate_abc123def456"
+psql $RELEASE_GATE_ADMIN_DATABASE_URL -c "\\c ai_receptionist_release_gate_abc123def456"
 ```
 
 Normally it's deleted automatically, even when a test fails.
@@ -115,7 +115,7 @@ of that file, shared by the gate and `ops/db/provision.sh`.
 | Variable                          | Required | What it does                                                                     |
 | --------------------------------- | -------- | -------------------------------------------------------------------------------- |
 | `RELEASE_GATE_ADMIN_DATABASE_URL` | Yes      | Connection used to create/drop the throwaway database                            |
-| `OPENAI_API_KEY`                  | Yes      | Real model key. The gate will not accept a mock.                                 |
+| `GOOGLE_API_KEY`                  | Yes      | Real model key. The gate will not accept a mock.                                 |
 | `RELEASE_GATE_ALLOW_MANAGED_HOST` | No       | Set to `i-know-this-is-disposable` to override the safety block on managed hosts |
 | `RELEASE_GATE_KEEP_DATABASE`      | No       | `true` keeps the throwaway database for debugging                                |
 | `RELEASE_GATE_SKIP_SUPABASE_SHIM` | No       | `true` when the server already has real Supabase auth objects                    |

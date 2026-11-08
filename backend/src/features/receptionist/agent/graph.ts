@@ -49,7 +49,13 @@ import { hasProtectedActionIntent } from './protected-action-intent.js';
 import { hasServiceDiscoveryResult, shouldForceServiceDiscovery } from './service-discovery.js';
 import { repairSlotTokenArgument } from './slot-token-recovery.js';
 
-export const MODEL_NAME = 'gpt-5.6-terra';
+// AGENT_CHAT_MODEL overrides the default without a code change (config-driven
+// model selection). Provider stays Google for now: thinking tokens are billed
+// as output, so they are capped explicitly.
+const DEFAULT_AGENT_MODEL = 'gemini-3.8-flash';
+const MODEL_PROVIDER = 'google';
+
+export const MODEL_NAME = process.env.AGENT_CHAT_MODEL?.trim() || DEFAULT_AGENT_MODEL;
 
 const estimateTokens = (value: unknown): number =>
   typeof value === 'string'
@@ -92,10 +98,8 @@ export const createReceptionistAgent = async (dependencies: ReceptionistAgentDep
   const model =
     dependencies.model ??
     (await initChatModel(MODEL_NAME, {
-      modelProvider: 'openai',
-      useResponsesApi: true,
-      reasoning: { effort: 'low' },
-      verbosity: 'low',
+      modelProvider: MODEL_PROVIDER,
+      thinkingLevel: 'low',
     }));
   // One factory so every forced tool choice is spelled exactly once. A typo in
   // a duplicated literal would compile, pass types, and silently drop the
